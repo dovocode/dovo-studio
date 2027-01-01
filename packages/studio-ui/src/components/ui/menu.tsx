@@ -60,10 +60,10 @@ export function MenuCheckboxItem({
   return (
     <DropdownMenu.CheckboxItem
       checked={checked}
-      className={cn(menuItemClassName, 'pl-7', className)}
+      className={cn(menuItemClassName, 'ps-7', className)}
       {...props}
     >
-      <span className="pointer-events-none absolute left-2 flex size-3.5 items-center justify-center text-ink-accent">
+      <span className="pointer-events-none absolute start-2 flex size-3.5 items-center justify-center text-ink-accent">
         <DropdownMenu.ItemIndicator>
           <Check className="size-3.5" aria-hidden />
         </DropdownMenu.ItemIndicator>
@@ -95,7 +95,7 @@ export function MenuSubTrigger({
   return (
     <DropdownMenu.SubTrigger className={cn(menuItemClassName, className)} {...props}>
       {children}
-      <ChevronRight className="ml-auto size-3.5 text-ink-secondary" aria-hidden />
+      <ChevronRight className="ms-auto size-3.5 text-ink-secondary rtl:rotate-180" aria-hidden />
     </DropdownMenu.SubTrigger>
   )
 }

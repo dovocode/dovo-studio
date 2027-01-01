@@ -1,5 +1,5 @@
 /* Workbench Hierarchy, Thread List, Change Summary, Segmented Controls & Thread Info.
- * Strictly layered in @layer patterns. Zero :root:root, zero !important, zero #hex. */
+ * Workbench patterns use the shared design tokens. */
 
 @layer patterns {
   .studio-navigation-label {
@@ -405,11 +405,8 @@
     box-shadow: none;
   }
   /* A narrow sidebar moves the tools to their own line instead of covering the field. */
-  .studio-thread-sidebar-controls > :has(> .studio-thread-search) {
+  .studio-thread-sidebar-controls :has(> .studio-thread-search) {
     flex-wrap: wrap;
-  }
-  .studio-thread-search {
-    min-width: min(100%, 7.5rem);
   }
   .studio-thread-search input:not([aria-invalid='true']) {
     border: 1px solid var(--border-hairline);
@@ -436,10 +433,10 @@
     border-color: var(--border-focus);
     box-shadow: 0 0 0 2px color-mix(in oklch, var(--border-focus) 14%, transparent);
   }
-  .studio-thread-sidebar-controls .studio-thread-new:hover,
-  .studio-browser-library-button:is(:hover, [data-open]),
-  .studio-thread-computer:hover,
-  .studio-thread-toolbar > button:is(:hover, [data-open], [aria-expanded='true']) {
+  .studio-thread-sidebar-controls .studio-thread-new:is(:hover, :focus-visible),
+  .studio-browser-library-button:is(:hover, :focus-visible, [data-open]),
+  .studio-thread-computer:is(:hover, :focus-visible),
+  .studio-thread-toolbar > button:is(:hover, :focus-visible, [data-open], [aria-expanded='true']) {
     border-color: transparent;
     background-color: var(--control-bg-hover);
   }
@@ -616,7 +613,7 @@
   .studio-task-sidebar .studio-thread-child[aria-current='true']::before {
     content: '';
     position: absolute;
-    left: 2px;
+    inset-inline-start: 2px;
     top: 50%;
     width: 2px;
     height: 16px;
@@ -628,7 +625,7 @@
   /* The page row's own tab paints over this bar and has no border to offset it. */
   .studio-workspace-row[data-workspace-kind='page'][data-highlighted]::before {
     z-index: var(--z-raised, 1);
-    left: 3px;
+    inset-inline-start: 3px;
   }
   .studio-navigation[aria-label='Main navigation']
     .studio-navigation-item[aria-current='page']::before,
@@ -636,7 +633,7 @@
     .studio-navigation-item[aria-pressed='true']:not([data-tools-pane-control])::before {
     content: '';
     position: absolute;
-    left: -6px;
+    inset-inline-start: -6px;
     top: 50%;
     width: 2px;
     height: 16px;
@@ -725,7 +722,7 @@
     visibility: hidden;
   }
   .studio-thread-row[data-settled-action] .studio-thread-actions {
-    right: var(--space-2);
+    inset-inline-end: var(--space-2);
   }
   .studio-thread-row[data-row-actions],
   .studio-workspace-row {
@@ -769,7 +766,7 @@
     .studio-thread-card::before {
     position: absolute;
     inset-block: 8px;
-    left: 2px;
+    inset-inline-start: 2px;
     width: 2px;
     border-radius: var(--radius-pill);
     background-color: var(--status-warning-ink);
@@ -808,13 +805,15 @@
   }
   .studio-thread-actions {
     border-radius: var(--radius-sm);
-    padding-left: var(--space-3);
+    padding-inline-start: var(--space-3);
     background: linear-gradient(
-      to right,
+      var(--action-fade-direction, to right),
       transparent,
-      var(--studio-row-action-bg) 12px,
-      var(--studio-row-action-bg)
+      var(--studio-row-action-bg) var(--space-3)
     );
+  }
+  .studio-thread-actions:where([dir='rtl'] *) {
+    --action-fade-direction: to left;
   }
   .studio-thread-actions > button {
     border-radius: var(--radius-sm);
@@ -1124,7 +1123,7 @@
     gap: var(--space-1);
     padding: var(--space-1) var(--space-2);
     border-radius: var(--radius-sm);
-    color: var(--ink-tertiary);
+    color: var(--ink-secondary);
     font-size: var(--type-caption-meta-size);
     line-height: var(--type-caption-meta-line);
     font-weight: 500;
@@ -1133,13 +1132,16 @@
   .studio-list-section-header::-webkit-details-marker {
     display: none;
   }
-  .studio-list-section-header:hover {
+  .studio-list-section-header:is(:hover, :focus-visible) {
     background-color: var(--control-bg-hover);
   }
   .studio-list-section-chevron {
     flex-shrink: 0;
     transform: rotate(-90deg);
     transition: transform var(--motion-fast) var(--ease-fast);
+  }
+  .studio-list-section-chevron:dir(rtl) {
+    transform: rotate(90deg);
   }
   .studio-list-section[open] > .studio-list-section-header > .studio-list-section-chevron {
     transform: rotate(0deg);
@@ -1509,5 +1511,41 @@
   [data-task-row-key]:focus-within,
   [data-task-row-key]:has([data-open]) {
     content-visibility: visible;
+  }
+}
+
+@layer utilities {
+  @media (prefers-reduced-motion: no-preference) {
+    .studio-thread-row .studio-thread-actions {
+      transition-property: opacity, translate;
+    }
+    .studio-thread-row:not(:hover, :has(:focus-visible))
+      .studio-thread-actions:where([dir='rtl'] *):not(:has([data-open])) {
+      translate: calc(-1 * var(--space-0_5));
+    }
+  }
+  .dovo-dialog-content:has(> .studio-task-sidebar) {
+    inset-inline: auto var(--space-2);
+
+    > [data-slot='dialog-title'] {
+      padding-inline: var(--space-4) calc(var(--touch-target) + var(--space-4));
+    }
+    > .dovo-dialog-close-anchor {
+      inset-inline: var(--space-2);
+      top: var(--space-2);
+    }
+    > .dovo-dialog-close-anchor [data-dialog-close] {
+      inset-inline: auto 0;
+    }
+  }
+  .studio-list-section-header > .tabular-nums {
+    opacity: 1;
+    color: var(--ink-secondary);
+  }
+  .studio-list-section-header > .tabular-nums.ml-auto {
+    margin-inline: auto 0;
+  }
+  .studio-thread-sidebar-controls .studio-thread-search {
+    min-width: min(100%, 9rem);
   }
 }

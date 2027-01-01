@@ -968,6 +968,7 @@ export function runtimeSnapshot(
       orchestratorPreflightSupported: true,
       threadBarrierSnapshotsSupported: true,
       lockedUseSelfTestSupported: true,
+      panicRelockPauseAllAgentsSupported: true,
       dictationUnloadSupported: true,
       dictationM4aSupported: true,
       runtimeDictationLivePreviewSupported: true,

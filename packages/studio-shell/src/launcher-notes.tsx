@@ -374,7 +374,7 @@ export function LauncherNotes({
                   <button
                     type="button"
                     aria-label={`Delete ${note.title}`}
-                    className="opacity-60 hover:opacity-100"
+                    className="opacity-60 hover:opacity-100 focus-visible:opacity-100"
                     onClick={() => deleteNote(note.id)}
                   >
                     <X size={11} />
@@ -391,7 +391,7 @@ export function LauncherNotes({
       <div className="flex min-h-0 flex-1 flex-col gap-2 p-3">
         <input
           aria-label="Note title"
-          className="border-none bg-transparent px-1 text-sm font-semibold text-ink-primary placeholder:text-ink-tertiary focus:outline-none"
+          className="border-none bg-transparent px-1 text-sm font-semibold text-ink-primary placeholder:text-ink-tertiary focus-visible:outline-2 focus-visible:outline-border-focus"
           placeholder="Note title…"
           value={current.title}
           onChange={(e) => updateCurrent({ title: e.target.value })}

@@ -2,7 +2,7 @@ import { runtimeComputerName, runtimePreferencesSchema, type RuntimeProfile } fr
 import { useCallback } from 'react'
 import { useSelectedWorkspace } from '../workspace-selector'
 import type { ComputerChange, ComputerValue } from './apply-to-computers'
-import { errorText } from './apply-to-computers'
+import { errorText } from '../error-text'
 import {
   preferenceValue,
   replacePreference,

@@ -6,12 +6,14 @@ import { Switch } from '../../ui/controls/switch'
 import { useAction } from '../../ui/controls/use-action'
 import { useTheme } from '../../ui/theme'
 import { useRuntime } from './provider'
+import { unsupportedFeatureText } from './runtime-support'
 
 /** Opt in to a QR-paired computer's own LAN and VPN addresses. */
 export function LocalNetworkSetting() {
   const uiText = useInterfaceText()
   const { styles } = useTheme()
-  const { profile, snapshot, setLocalNetworkEffect } = useRuntime()
+  const runtime = useRuntime()
+  const { profile, snapshot, setLocalNetworkEffect } = runtime
   const { busy, error, act } = useAction()
   if (!profile || !canUseLocalNetwork(profile.connection)) return null
   const enabled = profile.connection.localNetwork === true
@@ -34,7 +36,11 @@ export function LocalNetworkSetting() {
           ? uiText(
               'Connect directly over LAN or VPN when this computer answers, and use Dovo Connect when you are away. Local connections can use HTTP without Dovo Connect encryption.',
             )
-          : uiText('Update Dovo on this computer to connect over its local network.')}
+          : unsupportedFeatureText(
+              runtime,
+              uiText('Update Dovo on this computer to connect over its local network.'),
+              uiText,
+            )}
       </Text>
       {!!error && (
         <Text accessibilityRole="alert" style={styles.error}>

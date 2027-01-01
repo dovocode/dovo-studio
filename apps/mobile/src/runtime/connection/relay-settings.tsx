@@ -11,6 +11,7 @@ import {
   type RuntimeConnectionMode,
 } from '@dovo/protocol'
 import { useRuntime } from './provider'
+import { unsupportedFeatureText } from './runtime-support'
 import { Choice } from '../../ui/controls/choice'
 import { Icon } from '../../ui/controls/icon'
 import { Field } from '../../ui/controls/field'
@@ -26,7 +27,8 @@ export function RelaySettings({ onBusyChange }: { onBusyChange?: (busy: boolean)
 function RelaySettingsContent({ onBusyChange }: { onBusyChange?: (busy: boolean) => void }) {
   const uiText = useInterfaceText()
 
-  const { profile, snapshot, connected, call, refresh } = useRuntime()
+  const runtime = useRuntime()
+  const { profile, snapshot, connected, call, refresh } = runtime
   const { styles, colors } = useTheme()
   const { busy, error, act } = useAction()
   useEffect(() => {
@@ -127,9 +129,13 @@ function RelaySettingsContent({ onBusyChange }: { onBusyChange?: (busy: boolean)
       {!!status?.urls.length && <Text style={styles.muted}>{status.urls.join('\n')}</Text>}
       {!snapshot?.relaySetupSupported ? (
         <Text style={styles.muted}>
-          <InterfaceText>
-            {'Use a separately paired device with an updated runtime to change relay settings.'}
-          </InterfaceText>
+          {unsupportedFeatureText(
+            runtime,
+            uiText(
+              'Use a separately paired device with an updated runtime to change relay settings.',
+            ),
+            uiText,
+          )}
         </Text>
       ) : (
         <>

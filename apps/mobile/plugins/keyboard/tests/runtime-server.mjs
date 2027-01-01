@@ -33,7 +33,13 @@ const answer = (_request, response) =>
   response.end(
     JSON.stringify({ answer: 'forty-two', text: ' hello ', models: [{ id: 'quick', name: 'Q' }] }),
   )
-const good = await start({ runtimeId: 'mac', respond: answer })
+const good = await start({
+  runtimeId: 'mac',
+  respond: (request, response) =>
+    request.url === '/api/locked-use/panic-relock'
+      ? response.end(JSON.stringify({ ok: true, relocked: true }))
+      : answer(request, response),
+})
 const other = await start({ runtimeId: 'other', respond: answer })
 const dropping = await start({ runtimeId: 'mac', respond: (request) => request.socket.destroy() })
 const redirecting = await start({
@@ -42,6 +48,16 @@ const redirecting = await start({
     response.writeHead(307, { location: other.address + request.url })
     response.end()
   },
+})
+const pausing = await start({
+  runtimeId: 'mac',
+  respond: (_request, response) =>
+    response.end(JSON.stringify({ ok: true, relocked: true, pausedAllAgents: true })),
+})
+const refusing = await start({
+  runtimeId: 'mac',
+  respond: (_request, response) =>
+    response.end(JSON.stringify({ ok: false, error: 'Relock is not confirmed' })),
 })
 const down = await start({ runtimeId: 'mac', respond: answer })
 await new Promise((resolve) => down.server.close(resolve))
@@ -53,5 +69,7 @@ console.log(
     dropping: dropping.address,
     redirecting: redirecting.address,
     down: down.address,
+    pausing: pausing.address,
+    refusing: refusing.address,
   }),
 )

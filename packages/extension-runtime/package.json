@@ -5,6 +5,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./error-text": "./src/error-text.ts",
+    "./testing": "./src/testing.ts",
     "./bot-computer": "./src/bot-computer/index.ts",
     "./live-thumbnails": "./src/bot-computer/live-thumbnails.ts",
     "./remote-desktop-viewer": "./src/remote-desktop-view.tsx",

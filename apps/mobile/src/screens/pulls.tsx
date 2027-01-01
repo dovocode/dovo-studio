@@ -66,6 +66,7 @@ import { CreatePull } from '../scm/pulls/list/create-pull'
 import { useNavigation } from '../shell/navigation'
 import { pullHref } from '../shell/source-route'
 import { invalidatePullList } from '../scm/pulls/list/pull-list-invalidation'
+import { userErrorMessage } from '../runtime/diagnostics/error-message'
 const pullPreferences = createDetailDrafts<{
   repositoryId: string
   state: string
@@ -121,7 +122,9 @@ export default function PullsScreen() {
   const setRepository = (value: string) => {
     void chooseSource(value)
       .then(() => setField('repositoryId', value))
-      .catch((error: unknown) => Alert.alert(uiText('Could not choose source'), String(error)))
+      .catch((error: unknown) =>
+        Alert.alert(uiText('Could not choose source'), userErrorMessage(error, uiText)),
+      )
   }
   const setState = (value: string) => setField('state', value)
   const setSearch = (value: string) => setField('search', value)
@@ -1120,7 +1123,9 @@ export default function PullsScreen() {
                 void runClientEffect(
                   nativeEffect(() => openAppLink(rowActions.url, true)).pipe(
                     Effect.catch((error) =>
-                      nativeEffect(() => Alert.alert(uiText('Could not open PR'), String(error))),
+                      nativeEffect(() =>
+                        Alert.alert(uiText('Could not open PR'), userErrorMessage(error, uiText)),
+                      ),
                     ),
                   ),
                 )

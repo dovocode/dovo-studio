@@ -29,6 +29,7 @@ import { ConversationVisibilityContext } from './conversation-visibility'
 import { openAppLink } from './open-link'
 import { readTextWithLimit } from './read-text-limit'
 import * as Clipboard from 'expo-clipboard'
+import { userErrorMessage } from '../../runtime/diagnostics/error-message'
 
 const NON_TEXT_FILE =
   /\.(?:pdf|html?|svg|png|jpe?g|webp|gif|heic|heif|ico|mp4|mov|webm|m4v|mp3|wav|m4a|ogg|zip|tar|gz|tgz|7z|rar|woff2?|ttf|otf|bin|exe|dmg|apk|ipa)(?:$|[?#])/i
@@ -80,7 +81,7 @@ export function TemplateCard({
           if (onUse) onUse(prompt)
           else
             void Clipboard.setStringAsync(prompt).catch((error: unknown) =>
-              Alert.alert(uiText('Could not copy prompt'), String(error)),
+              Alert.alert(uiText('Could not copy prompt'), userErrorMessage(error, uiText)),
             )
         }}
       />
@@ -258,7 +259,8 @@ export function RichFile({
   const launch = (download: boolean) => {
     if (url && mounted.current && currentKey.current === key)
       void openAppLink(url + (local && download ? '?download=1' : ''), true).catch(
-        (cause: unknown) => Alert.alert(uiText('Could not open file'), String(cause)),
+        (cause: unknown) =>
+          Alert.alert(uiText('Could not open file'), userErrorMessage(cause, uiText)),
       )
   }
   const copySource = () => {
@@ -267,7 +269,9 @@ export function RichFile({
       .then(() => {
         if (mounted.current) setCopied(true)
       })
-      .catch((cause: unknown) => Alert.alert(uiText('Could not copy'), String(cause)))
+      .catch((cause: unknown) =>
+        Alert.alert(uiText('Could not copy'), userErrorMessage(cause, uiText)),
+      )
   }
   const hairline = highContrast ? 1 : 0.5
   const borderColor = colors.border ?? colors.surface

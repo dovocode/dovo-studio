@@ -51,13 +51,21 @@ function writePersistedBounds(bounds: SettingsWindowBounds) {
   }
 }
 
-function displayWorkAreas() {
+function settingsWindowBounds(saved?: SettingsWindowBounds) {
+  let area: Electron.Rectangle
   try {
-    if (typeof screen?.getAllDisplays !== 'function') return []
-    return screen.getAllDisplays().map((display) => display.workArea)
+    area = saved ? screen.getDisplayMatching(saved).workArea : screen.getPrimaryDisplay().workArea
   } catch {
-    return []
+    return SETTINGS_WINDOW_DEFAULTS
   }
+  if (area.width <= 0 || area.height <= 0) return SETTINGS_WINDOW_DEFAULTS
+  const defaults = {
+    width: Math.min(SETTINGS_WINDOW_DEFAULTS.width, area.width),
+    height: Math.min(SETTINGS_WINDOW_DEFAULTS.height, area.height),
+    minWidth: Math.min(SETTINGS_WINDOW_DEFAULTS.minWidth, area.width),
+    minHeight: Math.min(SETTINGS_WINDOW_DEFAULTS.minHeight, area.height),
+  }
+  return saved ? { ...defaults, ...clampSettingsWindowBounds(saved, [area], defaults) } : defaults
 }
 
 /** Single reusable desktop Settings window. Repeated requests focus and deep-link it in place. */
@@ -117,15 +125,8 @@ export function registerSettingsWindow(rendererPath: string, preload: string) {
     const colors =
       readWindowColors(app.getPath('userData')) ??
       defaultWindowColors(nativeTheme.shouldUseDarkColors)
-    const clampedBounds = lastBounds
-      ? clampSettingsWindowBounds(lastBounds, displayWorkAreas(), SETTINGS_WINDOW_DEFAULTS)
-      : undefined
     const window = createStudioWindow({
-      width: SETTINGS_WINDOW_DEFAULTS.width,
-      height: SETTINGS_WINDOW_DEFAULTS.height,
-      ...clampedBounds,
-      minWidth: SETTINGS_WINDOW_DEFAULTS.minWidth,
-      minHeight: SETTINGS_WINDOW_DEFAULTS.minHeight,
+      ...settingsWindowBounds(lastBounds),
       title: `${app.getName()} · Settings`,
       show: false,
       backgroundColor: colors.background,

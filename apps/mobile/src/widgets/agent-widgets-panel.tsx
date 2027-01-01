@@ -14,6 +14,7 @@ import { Action } from '../ui/controls/action'
 import { Icon } from '../ui/controls/icon'
 import { IconButton } from '../ui/controls/icon-button'
 import { useTheme } from '../ui/theme'
+import { userErrorMessage } from '../runtime/diagnostics/error-message'
 
 const widgetInteractResponseSchema = mutableStruct({
   outcome: mutableStruct({
@@ -58,7 +59,7 @@ export function AgentWidgetsPanel({
         }
       }
     } catch (cause) {
-      Alert.alert(uiText('Agent widgets'), cause instanceof Error ? cause.message : String(cause))
+      Alert.alert(uiText('Agent widgets'), userErrorMessage(cause, uiText))
     }
   }
 

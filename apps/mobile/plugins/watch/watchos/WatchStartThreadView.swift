@@ -69,20 +69,63 @@ private struct WatchRecentThreadRow: View {
         .foregroundStyle(WatchPalette.text)
         .lineLimit(2)
       Text("\(thread.projectName) · \(thread.machineName)")
-        .font(.system(size: 11))
+        .font(.caption2)
         .foregroundStyle(WatchPalette.muted)
         .lineLimit(1)
       if let status {
         HStack(spacing: 4) {
           WatchStatusDot(color: status.color)
           Text(status.label)
-            .font(.system(size: 11, weight: .semibold))
+            .font(.caption2.weight(.semibold))
             .foregroundStyle(status.color)
         }
       }
     }
     .watchCard()
     .accessibilityElement(children: .combine)
+  }
+}
+
+/// The replies that the computer accepts for this question. The full form stays on the iPhone.
+private struct WatchQuestionReply: View {
+  let item: DovoWatchAttentionItem
+  @ObservedObject var manager: DovoWatchSessionManager
+
+  var body: some View {
+    Group {
+      switch item.question?.mode {
+      case "choice":
+        VStack(spacing: 6) {
+          ForEach(item.question?.choices ?? [], id: \.value) { choice in
+            Button {
+              reply(choice.value)
+            } label: {
+              Text(choice.label)
+                .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            .tint(WatchPalette.accent)
+          }
+        }
+      case "text":
+        TextFieldLink(prompt: Text("Dictate reply…")) {
+          Label("Dictate reply", systemImage: "mic.fill")
+            .font(.caption2)
+        } onSubmit: { spoken in
+          reply(spoken)
+        }
+      default:
+        Text("Answer on iPhone")
+          .font(.caption2.weight(.semibold))
+          .foregroundStyle(WatchPalette.muted)
+      }
+    }
+    .disabled(manager.busyAttentionId != nil)
+    .padding(.top, 2)
+  }
+
+  private func reply(_ answer: String) {
+    Task { await manager.answerQuestion(item, answer: answer) }
   }
 }
 
@@ -116,10 +159,10 @@ struct WatchStartThreadView: View {
                     .tint(.black)
                 } else {
                   Image(systemName: "mic.fill")
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.body.weight(.semibold))
                 }
                 Text(manager.isSending ? "Starting…" : "Start Thread")
-                  .font(.system(size: 15, weight: .semibold))
+                  .font(.body.weight(.semibold))
               }
               .frame(maxWidth: .infinity)
               .padding(.vertical, 10)
@@ -137,7 +180,7 @@ struct WatchStartThreadView: View {
               }
             }
             .buttonStyle(.plain)
-            .disabled(manager.isSending)
+            .disabled(manager.isSending || manager.pendingDraft != nil)
             .id(WatchFocusTarget.start)
 
             if let status = manager.statusMessage {
@@ -150,8 +193,8 @@ struct WatchStartThreadView: View {
 
             if let draft = manager.pendingDraft, !manager.isSending {
               VStack(alignment: .leading, spacing: 6) {
-                Text("Saved draft")
-                  .font(.system(size: 11, weight: .semibold))
+                Text(manager.draftQueued ? "Queued for iPhone" : "Saved draft")
+                  .font(.caption2.weight(.semibold))
                   .foregroundStyle(WatchPalette.warning)
                 Text(draft.prompt)
                   .font(.caption2)
@@ -168,6 +211,7 @@ struct WatchStartThreadView: View {
                   }
                   .buttonStyle(.bordered)
                 }
+                .disabled(manager.draftQueued)
               }
               .watchCard(
                 fill: WatchPalette.warning.opacity(0.14),
@@ -188,36 +232,40 @@ struct WatchStartThreadView: View {
                       .foregroundStyle(WatchPalette.text)
                       .lineLimit(2)
                     Text("\(card.machineName) · \(card.urgency)")
-                      .font(.system(size: 11))
+                      .font(.caption2)
                       .foregroundStyle(
                         card.urgency == "critical" ? WatchPalette.error : WatchPalette.muted
                       )
                       .lineLimit(1)
                     if !card.summary.isEmpty {
                       Text(card.summary)
-                        .font(.system(size: 11))
+                        .font(.caption2)
                         .foregroundStyle(WatchPalette.muted)
                         .lineLimit(2)
                     }
+                    if card.kind == "question",
+                      card.actionChoices?.contains(where: { $0.id == "answer" }) == true
+                    {
+                      if let question = manager.visibleAttentionItems.first(where: {
+                        $0.kind == "question" && $0.id == card.id && $0.runtimeId == card.runtimeId
+                      }) {
+                        WatchQuestionReply(item: question, manager: manager)
+                      } else {
+                        Text("Answer on iPhone")
+                      }
+                    }
                     HStack(spacing: 4) {
-                      Button("Approve") {
-                        Task { await manager.resolveDecisionDeckItem(card, decision: "approve") }
+                      ForEach(card.actionChoices ?? []) { choice in
+                        if choice.id == "snooze" ||
+                          (card.kind == "approval" && ["approve", "deny"].contains(choice.id)) {
+                          Button(choice.label) {
+                            Task { await manager.resolveDecisionDeckItem(card, decision: choice.id) }
+                          }
+                          .buttonStyle(.bordered)
+                          .tint(choice.id == "deny" ? WatchPalette.error : WatchPalette.accent)
+                          .disabled(manager.busyAttentionId != nil)
+                        }
                       }
-                      .buttonStyle(.borderedProminent)
-                      .tint(WatchPalette.success)
-                      .foregroundStyle(manager.busyAttentionId == nil ? .black : WatchPalette.muted)
-                      .disabled(manager.busyAttentionId != nil)
-                      Button("Snooze") {
-                        Task { await manager.resolveDecisionDeckItem(card, decision: "snooze") }
-                      }
-                      .buttonStyle(.bordered)
-                      .disabled(manager.busyAttentionId != nil)
-                      Button("Deny") {
-                        Task { await manager.resolveDecisionDeckItem(card, decision: "deny") }
-                      }
-                      .buttonStyle(.bordered)
-                      .tint(WatchPalette.error)
-                      .disabled(manager.busyAttentionId != nil)
                     }
                     .padding(.top, 2)
                   }
@@ -230,7 +278,7 @@ struct WatchStartThreadView: View {
 
             if !manager.visibleAttentionItems.isEmpty {
               VStack(alignment: .leading, spacing: 6) {
-                Text("Needs You (\(manager.visibleAttentionItems.count))")
+                Text("Needs You (\(manager.pendingCount))")
                   .font(.caption2.weight(.semibold))
                   .foregroundStyle(WatchPalette.warning)
                   .padding(.top, 2)
@@ -241,12 +289,12 @@ struct WatchStartThreadView: View {
                       .foregroundStyle(WatchPalette.text)
                       .lineLimit(2)
                     Text("\(item.threadTitle) · \(item.machineName)")
-                      .font(.system(size: 11))
+                      .font(.caption2)
                       .foregroundStyle(WatchPalette.muted)
                       .lineLimit(1)
                     if !item.detail.isEmpty {
                       Text(item.detail)
-                        .font(.system(size: 11))
+                        .font(.caption2)
                         .foregroundStyle(WatchPalette.muted)
                         .lineLimit(2)
                     }
@@ -268,28 +316,10 @@ struct WatchStartThreadView: View {
                       }
                       .padding(.top, 2)
                     } else if item.kind == "question" {
-                      HStack(spacing: 6) {
-                        Button("Yes") {
-                          Task { await manager.answerQuestion(item, answer: "Yes") }
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .tint(WatchPalette.accent)
-                        .foregroundStyle(manager.busyAttentionId == nil ? .black : WatchPalette.muted)
-                        .disabled(manager.busyAttentionId != nil)
-                        Button("Continue") {
-                          Task { await manager.answerQuestion(item, answer: "Continue") }
-                        }
+                      WatchQuestionReply(item: item, manager: manager)
+                    } else if item.kind == "secureInput" {
+                      Button("Open on iPhone") { manager.openOnPhone(item) }
                         .buttonStyle(.bordered)
-                        .disabled(manager.busyAttentionId != nil)
-                      }
-                      .padding(.top, 2)
-                      TextFieldLink(prompt: Text("Dictate reply…")) {
-                        Label("Dictate reply", systemImage: "mic.fill")
-                          .font(.caption2)
-                      } onSubmit: { spoken in
-                        Task { await manager.answerQuestion(item, answer: spoken) }
-                      }
-                      .disabled(manager.busyAttentionId != nil)
                     }
                   }
                   .watchCard(
@@ -352,7 +382,7 @@ struct WatchStartThreadView: View {
             if manager.catalog?.machines.isEmpty == false {
               VStack(alignment: .leading, spacing: 6) {
                 if panicArmed {
-                  Text("Pause all agents and relock every computer?")
+                  Text(manager.panicCopy.confirmation)
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(WatchPalette.error)
                   HStack(spacing: 6) {
@@ -375,9 +405,9 @@ struct WatchStartThreadView: View {
                   } label: {
                     HStack(spacing: 6) {
                       Image(systemName: "hand.raised.fill")
-                        .font(.system(size: 13, weight: .semibold))
-                      Text("Pause All Agents & Relock")
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.footnote.weight(.semibold))
+                      Text(manager.panicCopy.button)
+                        .font(.footnote.weight(.semibold))
                     }
                     .frame(maxWidth: .infinity)
                     .foregroundStyle(WatchPalette.error)
@@ -443,21 +473,21 @@ struct WatchStartThreadView: View {
     return Button(action: action) {
       HStack(spacing: 8) {
         Image(systemName: icon)
-          .font(.system(size: 12, weight: .medium))
+          .font(.footnote.weight(.medium))
           .foregroundStyle(WatchPalette.accent)
-          .frame(width: 16)
+          .frame(minWidth: 16)
         VStack(alignment: .leading, spacing: 1) {
           Text(title)
-            .font(.system(size: 11))
+            .font(.caption2)
             .foregroundStyle(WatchPalette.muted)
           value
             .foregroundStyle(WatchPalette.text)
-            .font(.system(size: 13, weight: .medium))
+            .font(.footnote.weight(.medium))
             .lineLimit(1)
         }
         Spacer(minLength: 2)
         Image(systemName: "chevron.right")
-          .font(.system(size: 10, weight: .semibold))
+          .font(.caption2.weight(.semibold))
           .foregroundStyle(.tertiary)
       }
       .watchCard()

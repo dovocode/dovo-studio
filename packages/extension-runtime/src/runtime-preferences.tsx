@@ -7,6 +7,7 @@ import {
   studioPeerAccessSetting,
   normalizeBranchPrefix,
   runtimePreferencesSchema,
+  runtimeReachability,
   preferenceSaveInput,
   taskModelSelectionSchema,
   artifactRetentionChoices,
@@ -118,8 +119,13 @@ function selectWorktreeCapabilities(store: WorkspaceContextValue) {
 const selectStudioPeerRegistrationEnabled = (store: WorkspaceContextValue) =>
   store.snapshot?.studioPeerRegistrationEnabled
 
-const selectRemoteDesktopSupported = (store: WorkspaceContextValue) =>
-  store.snapshot?.remoteDesktopEnabled !== undefined
+function selectRemoteDesktopSupport(store: WorkspaceContextValue) {
+  return {
+    supported: store.snapshot?.remoteDesktopEnabled !== undefined,
+    loaded: store.connected && !!store.snapshot,
+    reachability: runtimeReachability({ connected: store.connected, error: store.syncError }),
+  }
+}
 
 /** Loads and saves the computer's own preferences; saves send only the changed fields. */
 function useRuntimePreferences(onSaved?: () => void) {
@@ -1484,9 +1490,21 @@ export function StudioToolsPreferences() {
 }
 
 export function RemoteDesktopPreferences() {
-  const remoteDesktopSupported = useSelectedWorkspaceExact(selectRemoteDesktopSupported)
+  const uiText = useInterfaceText()
+  const { supported, loaded, reachability } = useSelectedWorkspace(selectRemoteDesktopSupport)
   const host = useStudioHost()
-  if (!remoteDesktopSupported)
+  if (!supported && !loaded)
+    return (
+      <p
+        role="status"
+        className="rounded-lg border bg-muted/30 px-4 py-3 text-xs text-muted-foreground"
+      >
+        {reachability === 'offline'
+          ? uiText('Reconnect this computer to use remote desktop.')
+          : uiText('Connecting…')}
+      </p>
+    )
+  if (!supported)
     return (
       <div
         role="status"

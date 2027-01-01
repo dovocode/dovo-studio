@@ -78,6 +78,14 @@ it('keeps command examples and layout separators unchanged', () => {
   }
 })
 
+it('uses the English catalog copy even when the translation key still has older wording', () => {
+  const messages = Object.keys(en).map((source) =>
+    interfaceText(source, 'en-US', { value0: 'Jan', value1: 'Mar' }),
+  )
+  expect(messages).toContain('Jan to Mar · Usage totals include deleted threads.')
+  expect(messages).toContain('Automatic (from Connect)')
+})
+
 it('inserts user values literally and leaves unspecified placeholders intact', () => {
   expect(interfaceText('Folder: {value0}', 'en-US', { value0: '$&{value1}<b>Settings</b>' })).toBe(
     'Folder: $&{value1}<b>Settings</b>',

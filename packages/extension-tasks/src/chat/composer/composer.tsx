@@ -2817,8 +2817,8 @@ export function Composer({
                         </span>
                         <span className="h-1 w-full overflow-hidden rounded-full bg-muted">
                           <span
-                            className="block h-full bg-primary transition-[width] duration-150"
-                            style={{ width: `${percent}%` }}
+                            className="block h-full origin-left bg-primary transition-transform duration-150 motion-reduce:transition-none"
+                            style={{ transform: `scaleX(${percent / 100})` }}
                           />
                         </span>
                       </span>
@@ -2889,19 +2889,17 @@ export function Composer({
           {!editing && (
             <ComposerDraftRecovery
               text={composerDraft.recoveryText}
-              hasCurrentDraft={Boolean(composerDraft.controller.text.trim())}
+              current={composerDraft.controller}
+              hasCurrentDraft={composerDraft.hasText}
+              onStash={async (currentText) => {
+                if (!stashRuntimeId)
+                  throw new Error('Connect this thread to a computer to stash your current draft.')
+                await stashDraftText(draftStashScope(stashRuntimeId, task.id), currentText)
+              }}
               onRestore={(recovered) => {
-                const currentText = composerDraft.controller.text
-                const scope = stashRuntimeId ? draftStashScope(stashRuntimeId, task.id) : ''
-                void (
-                  currentText.trim() && scope
-                    ? stashDraftText(scope, currentText).catch(() => {})
-                    : Promise.resolve()
-                ).then(() => {
-                  setDraft(recovered)
-                  composerDraft.discardRecovery()
-                  input.current?.focus()
-                })
+                setDraft(recovered)
+                composerDraft.discardRecovery()
+                input.current?.focus()
               }}
               onAppend={(recovered) => {
                 const currentText = composerDraft.controller.text

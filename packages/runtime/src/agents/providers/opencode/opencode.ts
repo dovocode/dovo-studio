@@ -1,3 +1,4 @@
+import { failedProbe } from '../shared/probe.js'
 import { readOpencodeJob } from './opencode-job-preview.js'
 import { readOpenCodeServerLimits } from './opencode-limits.js'
 import { checkedPolicyRun, toolPolicyDisposition } from '../shared/permission-policy.js'
@@ -97,10 +98,10 @@ const remoteAdapter = {
         available: true,
         detail: 'OpenCode v1 Serve is reachable.',
       }
-    } catch {
+    } catch (error) {
       return {
         provider: 'opencode',
-        available: false,
+        ...failedProbe(error),
         detail: 'Start opencode serve on the runtime host or set its URL.',
       }
     }
@@ -722,7 +723,7 @@ export function createOpenCodeAdapter(servers = new OpenCodeServers()): AgentAda
       } catch (error) {
         return {
           provider: 'opencode',
-          available: false,
+          ...failedProbe(error),
           detail: error instanceof Error ? error.message : 'OpenCode could not start',
         }
       }

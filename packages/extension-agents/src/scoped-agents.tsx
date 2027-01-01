@@ -1,5 +1,6 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useAppPreferences, updateAppPreferences, useConfirmation } from '@dovo/studio-core'
+import { errorText } from '@dovo/extension-tasks/error-text'
 import { Disclosure } from '@dovo/studio-ui'
 import { useEffect, useState } from 'react'
 import { Activity, Copy, Star, Plus, RotateCcw, Trash2 } from 'lucide-react'
@@ -16,6 +17,7 @@ import {
   providerDisplayName,
   runtimeComputerName,
   runtimeDefaultsSchema,
+  runtimeReachability,
   builtInAgentDefinition,
   type Agent,
   type Repository,
@@ -38,16 +40,25 @@ export function ScopedAgents({
 }) {
   const uiText = useInterfaceText()
 
-  const { snapshot, workspace, request, connected, refreshRuntimes, runtimes, activeRuntimeId } =
-    useSelectedWorkspace((store: WorkspaceContextValue) => ({
-      snapshot: store.snapshot,
-      workspace: store.workspace,
-      request: store.request,
-      connected: store.connected,
-      refreshRuntimes: store.refreshRuntimes,
-      runtimes: store.runtimes,
-      activeRuntimeId: store.activeRuntimeId,
-    }))
+  const {
+    snapshot,
+    workspace,
+    request,
+    connected,
+    syncError,
+    refreshRuntimes,
+    runtimes,
+    activeRuntimeId,
+  } = useSelectedWorkspace((store: WorkspaceContextValue) => ({
+    snapshot: store.snapshot,
+    workspace: store.workspace,
+    request: store.request,
+    connected: store.connected,
+    syncError: store.syncError,
+    refreshRuntimes: store.refreshRuntimes,
+    runtimes: store.runtimes,
+    activeRuntimeId: store.activeRuntimeId,
+  }))
   const { globalModelPreferences, globalModelPreferencesUpdatedAt } = useAppPreferences()
   const [settings, setSettings] = useApplicationState<
     typeof scopedSettingsResultSchema.Type | null
@@ -80,7 +91,7 @@ export function ScopedAgents({
         }
       })
       .catch((error: unknown) => {
-        if (current) setError(message(error))
+        if (current) setError(errorText(error))
       })
     return () => {
       current = false
@@ -113,24 +124,28 @@ export function ScopedAgents({
   const origins = scopedAgentEntries(snapshot?.defaults, repository, workspace.agents, scope)
   const inherited = settings?.inherited.agents ?? []
   const agents = [...new Map([...inherited, ...own].map((agent) => [agent.id, agent])).values()]
-  if (!snapshot?.scopedAgentsSupported)
+  if (!snapshot?.scopedAgentsSupported) {
+    const computer = runtimeComputerName(
+      runtimes.find((entry) => entry.profile.id === activeRuntimeId) ?? { snapshot },
+    )
     return (
       <div
         role="status"
         className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2 px-4 py-3 text-xs text-muted-foreground"
       >
         <p>
-          Update Dovo on{' '}
-          {runtimeComputerName(
-            runtimes.find((entry) => entry.profile.id === activeRuntimeId) ?? { snapshot },
-          )}{' '}
-          to manage agent profiles at every settings level.
+          {connected && snapshot
+            ? `Update Dovo on ${computer} to manage agent profiles at every settings level.`
+            : runtimeReachability({ connected, error: syncError }) === 'offline'
+              ? `${computer} is offline. Reconnect it to manage its agent profiles.`
+              : uiText('Connecting…')}
         </p>
         <Button variant="outline" size="sm" onClick={onOpenRuntime}>
           Open Devices & runtime
         </Button>
       </div>
     )
+  }
   const selected = agents.find((agent) => agent.id === selectedId) ?? agents[0]
   const local = selected && own.some((entry) => entry.id === selected.id)
   const inheritedSelected = selected && inherited.some((entry) => entry.id === selected.id)
@@ -247,7 +262,7 @@ export function ScopedAgents({
       await refreshRuntimes()
     }
     void run()
-      .catch((error: unknown) => setError(message(error)))
+      .catch((error: unknown) => setError(errorText(error)))
       .finally(() => setBusy(false))
   }
   return (
@@ -499,7 +514,7 @@ export function ScopedAgents({
                                 : '',
                             ),
                           )
-                          .catch((error: unknown) => setError(message(error)))
+                          .catch((error: unknown) => setError(errorText(error)))
                       }}
                     >
                       {inheritedSelected ? (
@@ -632,5 +647,3 @@ export function ScopedAgents({
     </section>
   )
 }
-
-const message = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause))

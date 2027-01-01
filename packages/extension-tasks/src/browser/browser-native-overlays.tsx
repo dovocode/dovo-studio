@@ -394,7 +394,7 @@ export function BrowserActionBanners({
           <Languages size={14} className="shrink-0 text-primary" />
           <span className="font-medium">Translate page</span>
           <Select value={targetLanguage} onValueChange={onTargetLanguageChange}>
-            <SelectTrigger className="h-6 w-32 text-xs">
+            <SelectTrigger aria-label="Translate to" className="h-6 w-32 text-xs">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>

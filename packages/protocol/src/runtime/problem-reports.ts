@@ -222,6 +222,7 @@ export function problemReportTargets(overviews: readonly RuntimeOverview[]) {
     const supported = overview.snapshot?.problemReportsSupported === true
     return {
       profile: overview.profile,
+      connected: overview.connected,
       snapshot: overview.snapshot,
       scratch,
       supported,

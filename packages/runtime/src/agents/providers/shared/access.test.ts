@@ -246,11 +246,24 @@ it('uses the host Claude CLI instead of the SDK bundled executable', async () =>
   await claudeAdapter.run(custom)
   expect(captured.options[1].pathToClaudeCodeExecutable).toBe('/custom path/claude')
 })
+it('keeps an inconclusive executable probe retryable', async () => {
+  vi.mocked(executableAvailable).mockResolvedValue(undefined)
+  const input = run('ask')
+  input.agent.endpoint = join(tmpdir(), 'dovo-unresponsive-claude')
+  expect(await claudeAdapter.probe(input.agent)).toMatchObject({
+    available: false,
+    transient: true,
+  })
+})
+
 it('reports missing Claude CLI for discovery, model listing and execution', async () => {
   vi.mocked(executableAvailable).mockResolvedValue(false)
   const input = run('ask')
   input.agent.endpoint = join(tmpdir(), 'dovo-missing-claude-executable')
-  expect(await claudeAdapter.probe(input.agent)).toMatchObject({ available: false })
+  expect(await claudeAdapter.probe(input.agent)).toMatchObject({
+    available: false,
+    transient: false,
+  })
   await expect(claudeAdapter.run(input)).rejects.toThrow('Install Claude Code on this runtime host')
   await expect(claudeModels(input.agent)).rejects.toThrow(
     'Install Claude Code on this runtime host',

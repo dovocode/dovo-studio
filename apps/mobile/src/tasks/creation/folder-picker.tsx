@@ -22,6 +22,7 @@ import { Icon, type IconName } from '../../ui/controls/icon'
 import { Text } from '../../ui/content/text'
 import { useTheme } from '../../ui/theme'
 import { RuntimeScope, useRuntime } from '../../runtime/connection/provider'
+import { connectionStatusText } from '../../runtime/connection/runtime-support'
 import { Action } from '../../ui/controls/action'
 import { ProjectTransferDialog } from '../../scm/connections/project-transfer'
 import { AddProject } from '../../screens/repositories'
@@ -30,6 +31,7 @@ import {
   diagnoseComputerStartBlocker,
   recommendEligibleComputer,
   computerCandidate,
+  computerRepository,
   type ComputerSelectionRequirements,
 } from './computer-eligibility'
 
@@ -52,7 +54,7 @@ export function ProjectMark({ repository, size = 22 }: { repository: Repository;
       }}
     >
       {icon ? (
-        <Image source={{ uri: icon }} style={{ width: size, height: size }} />
+        <Image accessible={false} source={{ uri: icon }} style={{ width: size, height: size }} />
       ) : (
         <Text style={{ fontSize: size * 0.42, color: colors.onSaturated, fontWeight: '700' }}>
           {projectIconInitials(repository)}
@@ -500,7 +502,9 @@ export function FolderPicker({
               <RuntimeIcon icon={source.snapshot?.runtimeIcon} size={18} />
               <View style={{ flex: 1 }}>
                 <Text style={styles.text}>{runtimeComputerName(source)}</Text>
-                {!source.connected && <Text style={styles.muted}>{uiText('Offline')}</Text>}
+                {!source.connected && (
+                  <Text style={styles.muted}>{connectionStatusText(source, uiText)}</Text>
+                )}
               </View>
               <Icon name="down" size={14} />
             </Pressable>
@@ -517,23 +521,21 @@ export function FolderPicker({
           </Text>
           {(() => {
             const targets = sources.map((source) => {
-              const sourceRepos =
-                source.profile.id === runtime.activeId
-                  ? repositories
-                  : (source.snapshot?.workspace.repositories ?? [])
-              const target = sourceRepos.find((item) =>
-                autoProject || selected?.kind === 'scratch'
-                  ? item.kind === 'scratch'
-                  : selected?.gitIdentity
-                    ? item.gitIdentity === selected.gitIdentity
-                    : source.profile.id === runtime.activeId && item.id === value,
+              const active = source.profile.id === runtime.activeId
+              return computerRepository(
+                active ? repositories : (source.snapshot?.workspace.repositories ?? []),
+                autoProject ? undefined : selected,
+                active,
               )
-              return target
             })
             const serverCandidates = sources.map((source, index) =>
               computerCandidate(source, targets[index]),
             )
-            const needs = { ...requirements, projectName: selected?.name, requireProject: true }
+            const needs = {
+              ...requirements,
+              projectName: selected?.name,
+              requireProject: !!selected,
+            }
             const recommendation = recommendEligibleComputer(serverCandidates, needs)
             return (
               <>
@@ -579,7 +581,13 @@ export function FolderPicker({
                             {runtimeComputerName(source)}
                             {isRecommended && multipleMachines ? uiText(' · Recommended') : ''}
                           </Text>
-                          {!diagnosis.ok && <Text style={styles.muted}>{diagnosis.message}</Text>}
+                          {!diagnosis.ok && (
+                            <Text style={styles.muted}>
+                              {diagnosis.kind === 'offline'
+                                ? connectionStatusText(source, uiText, diagnosis.message)
+                                : diagnosis.message}
+                            </Text>
+                          )}
                         </View>
                         {source.profile.id === runtime.activeId && (
                           <Icon name="check" size={17} color={colors.accent} />

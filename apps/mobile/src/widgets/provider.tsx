@@ -36,6 +36,7 @@ export function selectActiveWidgetRows(
 export function buildAndroidShortcutsPayload(rows: ReturnType<typeof selectActiveWidgetRows>) {
   const targets = rows.slice(0, 4).map((row) => ({
     id: row.task.id,
+    runtimeId: row.runtimeId,
     title: row.task.title,
   }))
   const waitingCount = rows.filter((row) => row.needsInput).length
@@ -100,8 +101,8 @@ export function TaskWidgetProvider({ children }: { children: ReactNode }) {
     const timer = setTimeout(() => {
       void androidShareInbox
         .publishShortcuts?.(androidPayload.targetsJson, androidPayload.waitingCount)
-        .then(() => {
-          if (!disposed) writtenAndroid.current = androidPayload.key
+        .then((success) => {
+          if (success === true && !disposed) writtenAndroid.current = androidPayload.key
         })
         .catch(() => {})
     }, 1000)

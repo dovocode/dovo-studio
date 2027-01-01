@@ -49,7 +49,10 @@ export function dryRunStepEffect(kind: string): 'pure' | 'external' {
 }
 
 export type DryRunContext = {
-  workspace: Pick<Workspace, 'agents' | 'repositories'> & { tasks: readonly TaskSummary[] }
+  workspace: Pick<Workspace, 'agents' | 'repositories'> & {
+    tasks: readonly TaskSummary[]
+    agentsFor?: (repositoryId: string) => Workspace['agents']
+  }
   now?: number
   /** The managed-policy message when webhook tasks are blocked. */
   webhookBlocked?: string
@@ -328,7 +331,10 @@ export function dryRunAutomation(
         )
     } else {
       const repositories = context.workspace.repositories
-      const agent = resolveTaskAgent({ ...data, id: node.id }, context.workspace.agents)
+      const agent = resolveTaskAgent(
+        { ...data, id: node.id },
+        context.workspace.agentsFor?.(data.repositoryId) ?? context.workspace.agents,
+      )
       inputs.push(
         { name: 'Destination', value: 'New thread for this run' },
         {

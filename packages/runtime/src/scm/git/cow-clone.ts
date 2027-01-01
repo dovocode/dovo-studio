@@ -48,6 +48,7 @@ const LOCKFILE_CANDIDATES = [
 
 const probeCache = new Map<string, Promise<CowCapability>>()
 const devCapabilityCache = new Map<number, Omit<CowCapability, 'sameVolume'>>()
+const DEFINITIVE_UNSUPPORTED_COW_CODES = new Set(['ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'ENOTTY'])
 
 function missing(error: unknown) {
   return error instanceof Error && 'code' in error && error.code === 'ENOENT'
@@ -130,7 +131,9 @@ export function probeFilesystemCopyOnWriteSync(targetDir: string): FilesystemCow
         method: 'none',
         reason: code,
       }
-      devCapabilityCache.set(targetDev, cap)
+      if (DEFINITIVE_UNSUPPORTED_COW_CODES.has(code)) {
+        devCapabilityCache.set(targetDev, cap)
+      }
       return { supported: false, method: 'none', reason: code }
     }
   } finally {
@@ -209,7 +212,7 @@ export async function probeCopyOnWrite(
           method: 'none',
           reason: code,
         }
-        if (code !== 'EACCES' && code !== 'EPERM' && code !== 'EROFS') {
+        if (DEFINITIVE_UNSUPPORTED_COW_CODES.has(code)) {
           devCapabilityCache.set(dstStat.dev, cap)
         }
         return { ...cap, sameVolume: true }
@@ -218,7 +221,10 @@ export async function probeCopyOnWrite(
       }
     })()
     probeCache.set(cacheKey, run)
-    return run
+    const result = await run
+    if (!result.supported && !DEFINITIVE_UNSUPPORTED_COW_CODES.has(result.reason ?? ''))
+      probeCache.delete(cacheKey)
+    return result
   } catch (error) {
     const code = error instanceof Error && 'code' in error ? String(error.code) : 'stat-failed'
     return {

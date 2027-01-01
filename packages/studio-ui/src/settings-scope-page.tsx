@@ -38,7 +38,8 @@ export function SettingsScopePage({
   const uiText = useInterfaceText()
 
   const host = useStudioHost()
-  const { target, setTarget, sources, source, scope, repository } = useSettingsTarget()
+  const { target, setTarget, sources, source, pendingComputer, scope, repository } =
+    useSettingsTarget()
   const editable = source?.connected === true && (supportsEditing?.(source.snapshot) ?? true)
   const saveHint = editable
     ? typeof saveInfo === 'function'
@@ -46,12 +47,15 @@ export function SettingsScopePage({
       : saveInfo
     : undefined
   const projects = settingsProjectChoices(sources, target.environmentId)
-  const summary = settingsScopeSummary(scope, { project: repository?.name, computer: source?.name })
+  const summary = settingsScopeSummary(scope, {
+    project: repository?.name,
+    computer: (source ?? pendingComputer)?.name,
+  })
   const projectName = target.projectId
     ? (repository?.name ??
       settingsProjectChoices(sources, '').find((project) => project.id === target.projectId)
         ?.name ??
-      'unavailable project')
+      (pendingComputer ? 'selected project' : 'unavailable project'))
     : uiText('all projects')
   const computerName = target.environmentId
     ? (sources.find((entry) => entry.profile.id === target.environmentId)?.name ??
@@ -157,7 +161,11 @@ export function SettingsScopePage({
                 <option value="">{uiText('All projects')}</option>
                 {target.projectId &&
                   !projects.some((project) => project.id === target.projectId) && (
-                    <option value={target.projectId}>Project unavailable on this computer</option>
+                    <option value={target.projectId}>
+                      {pendingComputer
+                        ? 'Loading selected project…'
+                        : 'Project unavailable on this computer'}
+                    </option>
                   )}
                 {projects.map((project) => (
                   <option key={project.id} value={project.id}>
@@ -210,11 +218,13 @@ export function SettingsScopePage({
     >
       {!source ? (
         <p role="status" className="text-sm text-muted-foreground">
-          {sources.length
-            ? uiText(
-                'This project is not available on the selected computer. Choose another target.',
-              )
-            : uiText('Connect a computer to configure defaults and project tools.')}
+          {pendingComputer
+            ? `Waiting for ${pendingComputer.name} to load the selected project…`
+            : sources.length
+              ? uiText(
+                  'This project is not available on the selected computer. Choose another target.',
+                )
+              : uiText('Connect a computer to configure defaults and project tools.')}
         </p>
       ) : (
         <WorkspaceScope

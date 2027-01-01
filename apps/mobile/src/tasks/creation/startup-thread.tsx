@@ -11,6 +11,7 @@ import {
   type Task,
 } from '@dovo/protocol'
 import { RuntimeScope, useRuntime } from '../../runtime/connection/provider'
+import { isAwaitingWorkspace } from '../../runtime/connection/runtime-support'
 import { Text } from '../../ui/content/text'
 import { Action } from '../../ui/controls/action'
 import { useTheme } from '../../ui/theme'
@@ -114,7 +115,9 @@ export function StartupThread({
     return (
       <View style={styles.content}>
         <Text style={styles.title}>
-          <InterfaceText>{'Connect a computer'}</InterfaceText>
+          {(entry ? [entry] : runtime.overviews).some(isAwaitingWorkspace)
+            ? uiText('Connecting to your computers.')
+            : uiText('Connect a computer')}
         </Text>
         <Text style={styles.muted}>
           <InterfaceText>{'A computer needs to be online to start a thread.'}</InterfaceText>

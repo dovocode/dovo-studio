@@ -84,7 +84,7 @@ export function RouteError({ error, retry }: ErrorBoundaryProps) {
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 8 }}>
         <Action label={uiText('Copy diagnostics')} secondary onPress={() => void copy()} />
         <Action label={uiText('Try again')} onPress={() => void retry()} />
-        <Action label={uiText('Go to tasks')} secondary onPress={() => router.replace('/')} />
+        <Action label={uiText('Go to threads')} secondary onPress={() => router.replace('/')} />
       </View>
     </ScrollView>
   )

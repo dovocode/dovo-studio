@@ -16,7 +16,7 @@ export function createPullTaskEffect(
   return runtimeProgram(
     Effect.gen(function* () {
       const input = decode(pullTaskInputSchema, value)
-      if (input.agentId && !s.store.get().agents.some((a) => a.id === input.agentId))
+      if (input.agentId && !s.store.agentsFor(repositoryId).some((a) => a.id === input.agentId))
         throw new HttpError(400, 'Choose an existing agent')
       const scope =
         input.expectedDestination !== undefined

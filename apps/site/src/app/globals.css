@@ -1,2 +1,4 @@
-@import '@dovo/web-ui/styles.css';
+@import './layers.css';
+@import '@dovo/design/tokens.css';
+@import './primitives.css';
 @import './site.css' layer(components);

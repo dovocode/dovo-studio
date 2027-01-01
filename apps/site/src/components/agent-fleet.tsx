@@ -71,22 +71,6 @@ const stages = [
       'You review what ships',
     ],
   },
-  {
-    name: 'Do',
-    title: 'One goal. Do leads the fleet.',
-    description:
-      'Coming soon: give Do your goal. The Do agent plans the work, coordinates a possible fleet of 256 agents across your runtimes, gathers their findings and coordinates the next steps. You keep the direction and final approval.',
-    count: 'Coming soon · Do + 256 possible agents',
-    event: [
-      'You give Do the goal',
-      'Do breaks the goal into focused work',
-      'Do dispatches agents across runtimes',
-      'Agents delegate implementation and checks',
-      'Findings return to Do',
-      'Do coordinates the next steps',
-      'You review what ships',
-    ],
-  },
 ] as const
 
 const threads = [
@@ -160,7 +144,7 @@ const activities = [
   'Applying feedback',
   'Preparing handoff',
 ]
-const fleetSize = [1, 4, 16, 64, 256]
+const fleetSize = [1, 4, 16, 64]
 
 function FleetThread({
   index,
@@ -200,7 +184,7 @@ function FleetThread({
           <span>{progress}%</span>
         </div>
         <div className="fleet-task-progress" aria-hidden="true">
-          <i style={{ width: `${progress}%` }} />
+          <i style={{ transform: `scaleX(${progress / 100})` }} />
         </div>
       </div>
       {stage >= 2 && (
@@ -231,22 +215,6 @@ function FleetThread({
                   <i />
                   <i />
                 </div>
-                {stage === 4 && (
-                  <div className="fleet-nested-team" aria-label="Four nested agents">
-                    <span>↓ 4 agents</span>
-                    <div>
-                      {Array.from({ length: 4 }, (_, worker) => (
-                        <i
-                          className="fleet-worker"
-                          key={worker}
-                          style={{
-                            animationDelay: `${-(sequence * 4 + childIndex + worker) * 0.17}s`,
-                          }}
-                        />
-                      ))}
-                    </div>
-                  </div>
-                )}
               </div>
             ))}
           </div>
@@ -258,35 +226,22 @@ function FleetThread({
 
 function MobileFleet({ stage, beat, running }: { stage: number; beat: number; running: boolean }) {
   const groups = stage === 0 ? 1 : 4
-  const offset = stage === 4 ? 60 : 0
   const paths =
     stage === 0
       ? ['M180 46V125']
-      : stage === 4
-        ? [
-            'M180 46V66',
-            'M180 106V124H88V146',
-            'M180 124H272V146',
-            'M88 290V314',
-            'M272 290V314',
-            'M164 216H196',
-            'M164 384H196',
-            'M164 276L196 326',
-            'M196 276L164 326',
-          ]
-        : [
-            'M180 46V64H88V86',
-            'M180 64H272V86',
-            ...(stage === 3
-              ? ['M88 230V254', 'M272 230V254']
-              : ['M180 64V242H88V254', 'M180 242H272V254']),
-            ...(stage === 3
-              ? ['M164 156H196', 'M164 324H196', 'M164 216L196 266', 'M196 216L164 266']
-              : []),
-          ]
+      : [
+          'M180 46V64H88V86',
+          'M180 64H272V86',
+          ...(stage === 3
+            ? ['M88 230V254', 'M272 230V254']
+            : ['M180 64V242H88V254', 'M180 242H272V254']),
+          ...(stage === 3
+            ? ['M164 156H196', 'M164 324H196', 'M164 216L196 266', 'M196 216L164 266']
+            : []),
+        ]
   return (
     <div className="fleet-mobile-flow" aria-hidden="true" data-agents={fleetSize[stage]}>
-      <svg viewBox={stage === 4 ? '0 0 360 480' : '0 0 360 420'} fill="none">
+      <svg viewBox="0 0 360 420" fill="none">
         <defs>
           <marker
             id="fleet-mobile-arrow"
@@ -312,32 +267,6 @@ function MobileFleet({ stage, beat, running }: { stage: number; beat: number; ru
         <text x="180" y="33" textAnchor="middle" className="mobile-flow-you">
           YOU
         </text>
-        {stage === 4 && (
-          <g className="mobile-dovo-orchestrator">
-            <rect
-              x="110"
-              y="66"
-              width="140"
-              height="40"
-              rx="8"
-              fill="var(--site-accent-surface-raised)"
-              stroke="var(--site-accent-bright)"
-            />
-            <circle
-              className="mobile-do-node orchestrator"
-              cx="127"
-              cy="86"
-              r="5"
-              fill="var(--site-accent-bright)"
-            />
-            <text x="180" y="84" textAnchor="middle" className="mobile-flow-you">
-              DO
-            </text>
-            <text x="180" y="98" textAnchor="middle" className="mobile-flow-detail">
-              Plan · Coordinate
-            </text>
-          </g>
-        )}
         {paths.map((path, index) => (
           <g key={path}>
             <path d={path} className="fleet-link" markerEnd="url(#fleet-mobile-arrow)" />
@@ -354,7 +283,7 @@ function MobileFleet({ stage, beat, running }: { stage: number; beat: number; ru
         ))}
         {Array.from({ length: groups }, (_, index) => {
           const x = stage === 0 ? 80 : index % 2 === 0 ? 12 : 196
-          const y = (stage === 0 ? 125 : index < 2 ? 86 : 254) + offset
+          const y = stage === 0 ? 125 : index < 2 ? 86 : 254
           const width = stage === 0 ? 200 : 152
           const label =
             stage >= 3
@@ -380,26 +309,18 @@ function MobileFleet({ stage, beat, running }: { stage: number; beat: number; ru
                     d="M26 56V120M59 56V120M92 56V120M125 56V120"
                     stroke="var(--site-border-accent-subtle)"
                   />
-                  {Array.from({ length: stage === 4 ? 64 : 16 }, (_, node) => (
+                  {Array.from({ length: 16 }, (_, node) => (
                     <circle
                       key={node}
-                      className={`mobile-fleet-node ${stage === 4 ? (node % 16 === 0 ? 'parent' : 'child') : node < 4 ? 'parent' : 'child'}`}
-                      cx={
-                        stage === 4
-                          ? 17 + (Math.floor(node / 16) % 2) * 70 + (node % 4) * 14
-                          : 26 + (node % 4) * 33
-                      }
-                      cy={
-                        stage === 4
-                          ? 46 + Math.floor(node / 32) * 42 + Math.floor((node % 16) / 4) * 10
-                          : 56 + Math.floor(node / 4) * 21
-                      }
-                      r={stage === 4 ? (node % 16 === 0 ? 3.5 : 2.5) : node < 4 ? 6 : 4}
+                      className={`mobile-fleet-node ${node < 4 ? 'parent' : 'child'}`}
+                      cx={26 + (node % 4) * 33}
+                      cy={56 + Math.floor(node / 4) * 21}
+                      r={node < 4 ? 6 : 4}
                       style={{ animationDelay: `${-(node + index) * 0.13}s` }}
                     />
                   ))}
                   <text x="12" y="137" className="mobile-flow-detail">
-                    {stage === 4 ? '64 agents / runtime' : '4 threads + 12 subagents'}
+                    4 threads + 12 subagents
                   </text>
                 </>
               ) : (
@@ -443,16 +364,14 @@ function MobileFleet({ stage, beat, running }: { stage: number; beat: number; ru
             </g>
           )
         })}
-        <text x="180" y={415 + offset} textAnchor="middle" className="mobile-flow-detail">
-          {stage === 4
-            ? 'Your goal → Do → Fleet → Your review'
-            : stage === 3
-              ? 'Brief → Build → Test → Review → Handoff'
-              : stage === 2
-                ? 'Four threads. Twelve focused subagents.'
-                : stage === 1
-                  ? 'Four independent threads working together.'
-                  : 'Start with an idea. Keep the direction.'}
+        <text x="180" y={415} textAnchor="middle" className="mobile-flow-detail">
+          {stage === 3
+            ? 'Brief → Build → Test → Review → Handoff'
+            : stage === 2
+              ? 'Four threads. Twelve focused subagents.'
+              : stage === 1
+                ? 'Four independent threads working together.'
+                : 'Start with an idea. Keep the direction.'}
         </text>
       </svg>
       <div className="mobile-flow-legend">
@@ -466,7 +385,7 @@ function MobileFleet({ stage, beat, running }: { stage: number; beat: number; ru
             Subagent
           </span>
         )}
-        <span>→ {stage === 4 ? 'Do coordinates' : stage === 3 ? 'Handoffs' : 'Direction'}</span>
+        <span>→ {stage === 3 ? 'Handoffs' : 'Direction'}</span>
       </div>
     </div>
   )
@@ -566,19 +485,14 @@ export function AgentFleet() {
             >
               <span>0{index + 1}</span>
               {item.name}
-              {index >= 3 && (
-                <small className="fleet-soon">{index === 3 ? 'Experimental' : 'Soon'}</small>
-              )}
+              {index === 3 && <small className="fleet-soon">Experimental</small>}
               <i
                 aria-hidden="true"
                 className={index < stage ? 'complete' : ''}
                 style={{
-                  width:
-                    index < stage
-                      ? '100%'
-                      : stage === index
-                        ? `${((beat + 1) / stageLength) * 100}%`
-                        : '0%',
+                  transform: `scaleX(${
+                    index < stage ? 1 : stage === index ? (beat + 1) / stageLength : 0
+                  })`,
                 }}
               />
             </Button>
@@ -588,12 +502,8 @@ export function AgentFleet() {
           <div>
             <p className="eyebrow">0{stage + 1} / FLEET EVOLUTION</p>
             <h3>{current.title}</h3>
-            {stage >= 3 && (
-              <span className="fleet-future">
-                {stage === 4
-                  ? 'Coming soon · Do fleet orchestration'
-                  : 'Available · Experimental Studio Tools'}
-              </span>
+            {stage === 3 && (
+              <span className="fleet-future">Available · Experimental Studio Tools</span>
             )}
             <p>{current.description}</p>
             {stage === 3 && (
@@ -642,36 +552,14 @@ export function AgentFleet() {
             <div className="fleet-scale">
               <strong>{fleetSize[stage]}</strong>
               <span>
-                {stage === 4 ? 'possible agents' : `active ${stage === 0 ? 'agent' : 'agents'}`}
-                <small>{stage === 4 ? '1 → 4 → 16 → 64 → 256' : '1 → 4 → 16 → 64'}</small>
+                {`active ${stage === 0 ? 'agent' : 'agents'}`}
+                <small>1 → 4 → 16 → 64</small>
               </span>
             </div>
           </div>
           <FleetWebGL stage={stage} running={running} reduced={reduced} onReady={setWebglReady} />
           <MobileFleet stage={stage} beat={beat} running={running && !webglReady} />
           <div className="fleet-diagram">
-            {stage === 4 && (
-              <div className="fleet-dovo-orchestrator">
-                <span className="status-dot" />
-                <div>
-                  <strong>Do</strong>
-                  <small>Plan the work · Delegate across runtimes · Gather findings</small>
-                </div>
-                <span className="fleet-dovo-status">
-                  {
-                    [
-                      'Planning',
-                      'Delegating',
-                      'Coordinating',
-                      'Reviewing findings',
-                      'Routing feedback',
-                      'Assembling results',
-                      'Awaiting your review',
-                    ][beat]
-                  }
-                </span>
-              </div>
-            )}
             {stage >= 3 && (
               <svg
                 className="fleet-connections"
@@ -694,7 +582,6 @@ export function AgentFleet() {
                   </marker>
                 </defs>
                 {[
-                  ...(stage === 4 ? ['M700 60V105H350V155', 'M700 105H1050V155'] : []),
                   'M620 190H780',
                   'M620 610H780',
                   'M350 360V440',
@@ -748,9 +635,7 @@ export function AgentFleet() {
                       {stage === 0
                         ? '01'
                         : stage >= 3
-                          ? stage === 4
-                            ? '64'
-                            : '16'
+                          ? '16'
                           : String(fleetSize[stage]).padStart(2, '0')}{' '}
                       AGENTS
                     </span>
@@ -770,13 +655,11 @@ export function AgentFleet() {
               ))}
             </div>
             <div className="fleet-handoff-label">
-              {stage === 4
-                ? 'YOU SET THE GOAL → DO COORDINATES → THE FLEET EXECUTES'
-                : stage === 3
-                  ? 'BRIEF → DELEGATE → BUILD → TEST → REVIEW → HAND OFF'
-                  : stage >= 2
-                    ? 'FOCUSED SUBTASKS. SIMULTANEOUS PROGRESS.'
-                    : 'EVERY THREAD HAS ITS OWN CONTEXT.'}
+              {stage === 3
+                ? 'BRIEF → DELEGATE → BUILD → TEST → REVIEW → HAND OFF'
+                : stage >= 2
+                  ? 'FOCUSED SUBTASKS. SIMULTANEOUS PROGRESS.'
+                  : 'EVERY THREAD HAS ITS OWN CONTEXT.'}
             </div>
           </div>
           <div className="fleet-activity" aria-hidden="true">

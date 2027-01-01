@@ -1,7 +1,7 @@
 @layer reset, tokens, themes, skins, theme, base, layouts, components, primitives, patterns, utilities;
 
 /* Studio Decorative Skin Overlays, Ambient Flyers & Custom Skin Studio Patterns.
- * Zero hardcoded #hex, rgb(), !important, :root:root, or sRGB color-mix.
+ * Use theme tokens and perceptual color mixing throughout.
  * Core material physics & built-in skin palettes compile in @dovo/design/kernel.css (@layer skins). */
 
 @layer patterns {
@@ -4759,6 +4759,8 @@
     animation: studio-fly-ltr 18s linear -12s infinite;
   }
 
+  :root[data-skin][data-motion='reduce'] .startup-draft .startup-heading::after,
+  :root[data-skin][data-motion='reduce'] .task-composer .studio-composer::before,
   :root[data-skin][data-motion='reduce']
     :is(
       .studio-winter-aurora-ribbon,
@@ -4775,15 +4777,13 @@
       .studio-oceanic-bubble,
       .studio-arcade-sweep,
       .studio-arcade-glyph,
-      .startup-draft .startup-heading::after,
       .studio-warcraft-hearth-underglow,
       .studio-cod-radar-sweep,
       .studio-cod-radar-beam,
       .studio-cod-live-dot,
       .studio-custom-aurora-ribbon,
       .studio-custom-sweep,
-      .studio-flyer-strobe,
-      .task-composer .studio-composer::before
+      .studio-flyer-strobe
     ) {
     animation: none;
     transform: none;
@@ -4863,6 +4863,8 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
+    :root[data-skin][data-motion='system'] .startup-draft .startup-heading::after,
+    :root[data-skin][data-motion='system'] .task-composer .studio-composer::before,
     :root[data-skin][data-motion='system']
       :is(
         .studio-winter-aurora-ribbon,
@@ -4879,15 +4881,13 @@
         .studio-oceanic-bubble,
         .studio-arcade-sweep,
         .studio-arcade-glyph,
-        .startup-draft .startup-heading::after,
         .studio-warcraft-hearth-underglow,
         .studio-cod-radar-sweep,
         .studio-cod-radar-beam,
         .studio-cod-live-dot,
         .studio-custom-aurora-ribbon,
         .studio-custom-sweep,
-        .studio-flyer-strobe,
-        .task-composer .studio-composer::before
+        .studio-flyer-strobe
       ) {
       animation: none;
       transform: none;

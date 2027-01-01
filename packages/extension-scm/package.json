@@ -11,7 +11,8 @@
     "./connections": "./src/connections/forge-connections.tsx",
     "./pull-detail": "./src/pulls/detail/detail.tsx",
     "./work-drafts": "./src/work/work-drafts.ts",
-    "./repository-actions": "./src/connections/repository-actions.tsx"
+    "./repository-actions": "./src/connections/repository-actions.tsx",
+    "./verify-command": "./src/verify-command.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json --noEmit"

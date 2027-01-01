@@ -41,7 +41,7 @@ import {
   summarizeScorecardRecommendation as summarizeRecommendation,
 } from '@dovo/studio-core/model-scorecard-view'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { useRuntime } from '../../runtime/connection/provider'
+import { RuntimeScope, useRuntime } from '../../runtime/connection/provider'
 import { MobileMeshwareChannelCard } from '../../meshware/meshware-channel-card'
 import { MobileMissionProgramCard } from '../../missions/mission-program-card'
 import { MobileSovereignAppCard } from '../../sovereign-apps/sovereign-app-card'
@@ -196,7 +196,19 @@ function CollapsibleToolSection({
   )
 }
 
+/** Every record here belongs to one computer, so another computer starts with a fresh screen. */
 export default function FrontierLabsScreen() {
+  const { activeId } = useRuntime()
+  return activeId ? (
+    <RuntimeScope key={activeId} runtimeId={activeId}>
+      <FrontierLabs />
+    </RuntimeScope>
+  ) : (
+    <FrontierLabs />
+  )
+}
+
+function FrontierLabs() {
   const uiText = useInterfaceText()
   const { activeId, connected, call, snapshot } = useRuntime()
   const { colors, styles } = useTheme()

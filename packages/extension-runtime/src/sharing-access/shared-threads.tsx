@@ -3,6 +3,7 @@ import {
   mutableArray,
   mutableStruct,
   runtimeComputerName,
+  runtimeReachability,
   threadGuestShareSchema,
   type RuntimeOverview,
 } from '@dovo/protocol'
@@ -10,8 +11,8 @@ import { useConfirmation, useStudioHost, useToast } from '@dovo/studio-core'
 import { Badge, Button, SettingsGroup } from '@dovo/studio-ui'
 import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
 import { Schema } from 'effect'
-import { useEffect, useEffectEvent, useState } from 'react'
-import { errorText } from '../computer-settings/apply-to-computers'
+import { useEffect, useRef, useState } from 'react'
+import { errorText } from '../error-text'
 import { useSelectedWorkspace } from '../workspace-selector'
 import {
   filterSharedThreads,
@@ -26,25 +27,32 @@ const linksSchema = mutableStruct({
 })
 const revokedSchema = mutableStruct({ ok: Schema.Boolean, revoked: Schema.Boolean })
 
+/** One finished read, tagged with the computers it asked so it never stands in for others. */
+type SharesRead = {
+  computers: string
+  rows: readonly SharedThreadRow[]
+  errors: readonly string[]
+}
+
 /** Lists every active guest share across threads and computers. */
 export function SharedThreads({ runtimes }: { runtimes: readonly RuntimeOverview[] }) {
   const uiText = useInterfaceText()
   const host = useStudioHost()
   const toast = useToast()
   const readRuntime = useSelectedWorkspace((store) => store.readRuntime)
-  const [rows, setRows] = useState<readonly SharedThreadRow[]>()
+  const [lastRead, setLastRead] = useState<SharesRead>()
   const [filter, setFilter] = useState<'all' | 'expiring-soon'>('all')
   const [nowMs, setNowMs] = useState(() => Date.now())
-  const [errors, setErrors] = useState<readonly string[]>([])
+  const [actionErrors, setActionErrors] = useState<readonly string[]>([])
   const [busy, setBusy] = useState(false)
   useEffect(() => {
     const timer = setInterval(() => setNowMs(Date.now()), 60_000)
     return () => clearInterval(timer)
   }, [])
-  const confirm = useConfirmation(JSON.stringify([rows?.map(({ id }) => id), busy]))
   const supported = runtimes.filter(
     (entry) => entry.connected && entry.snapshot?.sharedLinksManagerSupported,
   )
+  const unread = runtimes.filter((entry) => !entry.connected || !entry.snapshot)
   const outdated = runtimes.filter(
     (entry) => entry.connected && entry.snapshot && !entry.snapshot.sharedLinksManagerSupported,
   )
@@ -71,45 +79,54 @@ export function SharedThreads({ runtimes }: { runtimes: readonly RuntimeOverview
       ),
     }
   }
-  const load = useEffectEvent(async () => {
-    const next = await read()
-    setRows(next.rows)
-    setErrors(next.errors)
-  })
   const supportedIds = supported.map((entry) => entry.profile.id).join()
+  const shares = lastRead?.computers === supportedIds ? lastRead : undefined
+  const rows = shares?.rows
+  const confirm = useConfirmation(JSON.stringify([rows?.map(({ id }) => id), busy]))
+  const newestRead = useRef(0)
+  const load = async () => {
+    const current = ++newestRead.current
+    const next = await read()
+    if (current === newestRead.current) setLastRead({ computers: supportedIds, ...next })
+  }
+  // An action can outlive the computers it started with. Its reload must ask the ones shown now.
+  const latestLoad = useRef(load)
+  latestLoad.current = load
   useEffect(() => {
-    void load()
+    setActionErrors([])
+    if (supportedIds) void latestLoad.current()
+    return () => {
+      newestRead.current++
+    }
   }, [supportedIds])
-  const stop = async (shares: readonly SharedThreadRow[]) => {
+  const stop = async (selected: readonly SharedThreadRow[]) => {
     const accepted = await confirm({
       title:
-        shares.length === 1
+        selected.length === 1
           ? uiText('Stop sharing this thread?')
-          : uiText('Stop sharing {value0} threads?', { value0: shares.length }),
+          : uiText('Stop sharing {value0} threads?', { value0: selected.length }),
       description: uiText('Guests lose access now. Share the thread again to give a new code.'),
-      details: shares.map(title).join('\n'),
+      details: selected.map(title).join('\n'),
       confirmLabel: uiText('Stop sharing'),
       destructive: true,
     })
     if (!accepted) return
     setBusy(true)
     const results = await Promise.allSettled(
-      shares.map(async ({ id, computerId }) => {
+      selected.map(async ({ id, computerId }) => {
         const target = supported.find((entry) => entry.profile.id === computerId)
         if (!target) throw new Error('Reconnect this computer first.')
         await readRuntime(target.profile, '/api/share/links/revoke', { id }, revokedSchema, 'POST')
       }),
     )
-    const next = await read()
-    setRows(next.rows)
-    setErrors([
-      ...results.flatMap((result, index) =>
+    setActionErrors(
+      results.flatMap((result, index) =>
         result.status === 'rejected'
-          ? [`${title(shares[index]!)}: ${errorText(result.reason)}`]
+          ? [`${title(selected[index]!)}: ${errorText(result.reason)}`]
           : [],
       ),
-      ...next.errors,
-    ])
+    )
+    await latestLoad.current()
     setBusy(false)
   }
   const title = (row: SharedThreadRow) => row.title || uiText('Deleted thread')
@@ -117,6 +134,8 @@ export function SharedThreads({ runtimes }: { runtimes: readonly RuntimeOverview
     new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
   const expiringRows = rows ? filterSharedThreads(rows, 'expiring-soon', nowMs) : []
   const visibleRows = rows ? filterSharedThreads(rows, filter, nowMs) : undefined
+  const readEveryComputer = supported.length > 0 && supported.length === runtimes.length
+  const errors = [...actionErrors, ...(shares?.errors ?? [])]
   return (
     <SettingsGroup
       title={uiText('Shared threads')}
@@ -225,7 +244,7 @@ export function SharedThreads({ runtimes }: { runtimes: readonly RuntimeOverview
                 onClick={() =>
                   void copyTextToClipboard(row.token).then(
                     () => toast.notify({ title: uiText('Guest code copied.') }),
-                    (cause: unknown) => setErrors([errorText(cause)]),
+                    (cause: unknown) => setActionErrors([errorText(cause)]),
                   )
                 }
               >
@@ -266,13 +285,32 @@ export function SharedThreads({ runtimes }: { runtimes: readonly RuntimeOverview
           </Button>
         </div>
       )}
-      {!rows?.length && (
-        <p className="px-4 py-4 text-xs text-muted-foreground">
-          {rows || !supported.length
-            ? uiText('No shared threads on the computers shown.')
-            : uiText('Loading…')}
+      {!shares && supported.length > 0 && (
+        <p role="status" className="px-4 py-4 text-xs text-muted-foreground">
+          {uiText('Loading…')}
         </p>
       )}
+      {shares && readEveryComputer && !shares.rows.length && !shares.errors.length && (
+        <p role="status" className="px-4 py-4 text-xs text-muted-foreground">
+          {uiText('No shared threads on the computers shown.')}
+        </p>
+      )}
+      {!runtimes.length && (
+        <p className="px-4 py-4 text-xs text-muted-foreground">{uiText('Connect a computer')}</p>
+      )}
+      {unread.map((entry) => (
+        <p
+          key={entry.profile.id}
+          role="status"
+          className="px-4 py-2.5 text-xs text-muted-foreground"
+        >
+          {runtimeReachability(entry) === 'offline'
+            ? uiText('{value0} is offline. Reconnect it to list its shared threads.', {
+                value0: runtimeComputerName(entry),
+              })
+            : `${runtimeComputerName(entry)} · ${uiText('Connecting…')}`}
+        </p>
+      ))}
       {!!outdated.length && (
         <p className="px-4 py-2.5 text-xs text-muted-foreground">
           {uiText('Update Dovo on {value0} to list its shared threads.', {

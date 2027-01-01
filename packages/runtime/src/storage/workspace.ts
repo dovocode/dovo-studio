@@ -830,6 +830,13 @@ export class WorkspaceStore {
     if (!this.runtimeId) return 'unavailable'
     return { runtimeId: this.runtimeId, botId }
   }
+  taskAgent(task: TaskMetadata) {
+    // ID-only legacy tasks still follow their saved agent after scoped presets replace the picker.
+    return (
+      resolveTaskAgent(task, this.workspace.agents) ??
+      resolveTaskAgent(task, this.agentsFor(task.repositoryId))
+    )
+  }
   agentsFor(repositoryId?: string) {
     return resolveScopedAgents(
       this.runtimeDefaults.peek(),
@@ -1197,6 +1204,7 @@ export class WorkspaceStore {
         !task.harness &&
         task.agentId &&
         (!previous ||
+          previous.harness ||
           previous.agentId !== task.agentId ||
           previous.repositoryId !== task.repositoryId ||
           !agentsUnchanged)
@@ -1207,15 +1215,14 @@ export class WorkspaceStore {
         const scoped = resolveScopedSettings(getDefaults(), repository).agents?.some(
           (agent) => agent.id === task.agentId,
         )
-        if (selected && scoped)
+        if (selected && (scoped || !parsed.agents.some((agent) => agent.id === task.agentId)))
           task = {
             ...task,
             agentName: selected.name,
             agentIcon: selected.icon,
             harness: decode(taskHarnessSchema, selected),
           }
-      }
-      if (task.agentId && task.harness && previous?.agentId !== task.agentId) {
+      } else if (task.agentId && task.harness && previous?.agentId !== task.agentId) {
         const selected = resolveScopedAgents(
           getDefaults(),
           repoById(task.repositoryId),

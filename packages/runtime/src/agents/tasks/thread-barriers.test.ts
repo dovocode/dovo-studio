@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vite-plus/test'
+import { describe, expect, it, vi } from 'vite-plus/test'
 import Database from 'better-sqlite3'
 import type { ThreadObservedSnapshot } from '@dovo/protocol'
 import { ThreadWaitBarrierStore, runThreadWaitBarrierTool } from './thread-barriers.js'
+import { setupBotRuntime } from '../../testing/bots.js'
 import type { Services } from '../../services.js'
 
 describe('ThreadWaitBarrierStore & MCP tool', () => {
@@ -220,4 +221,26 @@ describe('ThreadWaitBarrierStore & MCP tool', () => {
     expect(ids({ status: 'cancelled', destinationTaskId: 'mine' })).toEqual([])
     expect(store.list()).toHaveLength(200)
   })
+})
+
+it('uses the project defaults and a stable ID for new barrier threads', async () => {
+  const f = await setupBotRuntime()
+  const s = f.runtime.services
+  const repo = await s.scratch.ensure()
+  const source = s.tasks.create({
+    title: 'Source',
+    agentId: '',
+    repositoryId: repo.id,
+    objective: '',
+  })
+  const send = vi.spyOn(s.tasks, 'send').mockResolvedValue({ ok: true })
+  const barrier = s.threadBarriers.create({
+    mode: 'all',
+    targets: [{ taskId: source.id, desiredStates: ['review'] }],
+    action: { kind: 'new-thread', repositoryId: repo.id, prompt: 'Prepare release' },
+  })
+  await s.threadBarriers.triggerNow(barrier.id)
+  const id = 'barrier-thread:' + barrier.id
+  expect(send).toHaveBeenCalledWith(id, expect.any(String), 'Prepare release')
+  expect(s.store.task(id)).toMatchObject(s.store.taskDefaults(repo.id))
 })

@@ -147,9 +147,15 @@ export function useSettingsTarget() {
   const ownerId =
     hasDraft && previous.current?.target === target ? previous.current.ownerId : undefined
   const resolved = resolveSettingsTarget(sources, target, activeRuntimeId, ownerId)
+  const pendingComputer =
+    !resolved.source && target.projectId
+      ? sources.find(
+          (entry) => entry.profile.id === (target.environmentId || ownerId) && !entry.snapshot,
+        )
+      : undefined
   const selectedId = resolved.source?.profile.id
   useLayoutEffect(() => {
     if (selectedId) previous.current = { target, ownerId: selectedId }
   }, [target, selectedId])
-  return { ...context, sources, ...resolved }
+  return { ...context, sources, pendingComputer, ...resolved }
 }

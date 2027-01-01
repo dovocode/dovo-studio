@@ -368,7 +368,11 @@ function TaskListRowView({
       {displayProject?.kind === 'scratch' ? (
         <MessageCircleDashed size={settled ? 14 : minimal ? 16 : 18} color={generalDotColor} />
       ) : icon ? (
-        <Image source={{ uri: icon }} style={{ width: badgeSize, height: badgeSize }} />
+        <Image
+          accessible={false}
+          source={{ uri: icon }}
+          style={{ width: badgeSize, height: badgeSize }}
+        />
       ) : (
         <View
           style={{

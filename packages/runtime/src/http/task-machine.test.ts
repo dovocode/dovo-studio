@@ -5,6 +5,7 @@ import {
   decode,
   taskSchema,
   taskMachineDraftState,
+  SCRATCH_PROJECT_ID,
   defaultTaskHarness,
   type Task,
 } from '@dovo/protocol'
@@ -200,6 +201,20 @@ it.each(['scratch', 'folder'] as const)(
       (await post('/api/tasks/draft-receive', { task, gitIdentity: '', projectKind: kind })).status,
     ).toBe(200)
     expect(s.store.task(task.id).draft).toBe('Keep this question')
+    const managed = { ...task, id: 'managed-moving', repositoryId: SCRATCH_PROJECT_ID }
+    expect(s.store.get().repositories.some((repo) => repo.id === SCRATCH_PROJECT_ID)).toBe(false)
+    expect(
+      (
+        await post('/api/tasks/draft-receive', {
+          task: managed,
+          gitIdentity: '',
+          projectKind: kind,
+        })
+      ).status,
+    ).toBe(kind === 'scratch' ? 200 : 409)
+    expect(s.store.get().tasks.find((item) => item.id === managed.id)?.draft).toBe(
+      kind === 'scratch' ? task.draft : undefined,
+    )
     expect(
       (
         await post('/api/tasks/draft-receive', {

@@ -50,3 +50,70 @@ export function harnessAvailabilityCandidates(
     ...agents.map((agent) => ({ id: `agent:${agent.id}`, agent })),
   ]
 }
+
+export function isHarnessAvailabilityCacheable(choices: readonly HarnessAvailability[number][]) {
+  return choices.length > 0 && choices.some((item) => item.available)
+}
+
+export type HarnessAvailabilityProbeState = {
+  readonly key: string
+  readonly loading: boolean
+  readonly error: string
+}
+
+export type HarnessAvailabilityResolutionInput = {
+  readonly connected: boolean
+  readonly active: boolean
+  readonly key: string
+  readonly fallbackKey: string
+  readonly exactChoices: HarnessAvailability | null
+  readonly fallbackChoices: HarnessAvailability | null
+  readonly exactFresh: boolean
+  readonly fallbackFresh: boolean
+  readonly state: HarnessAvailabilityProbeState
+  readonly sandboxed?: boolean
+}
+
+export function resolveHarnessAvailability({
+  connected,
+  active,
+  key,
+  fallbackKey,
+  exactChoices,
+  fallbackChoices,
+  exactFresh,
+  fallbackFresh,
+  state,
+  sandboxed = false,
+}: HarnessAvailabilityResolutionInput) {
+  const choices = exactChoices ?? fallbackChoices
+  const settled = state.key === key && !state.loading && !state.error
+  const hasAvailable = choices !== null && isHarnessAvailabilityCacheable(choices)
+  const usable =
+    connected &&
+    choices !== null &&
+    (exactFresh ||
+      (fallbackKey !== key && exactChoices === null && fallbackFresh) ||
+      settled ||
+      hasAvailable)
+  const ready = (usable ? choices : []).filter((item) => item.available)
+  return {
+    claudeAutoLimits: new Map(
+      ready.flatMap(({ id, claudeAutoDisabledBy }) =>
+        claudeAutoDisabledBy && !sandboxed ? [[id, claudeAutoDisabledBy] as const] : [],
+      ),
+    ),
+    available: new Set(
+      ready
+        .filter((item) => !sandboxed || item.sandbox?.supported !== false)
+        .map((item) => item.id),
+    ),
+    /** Why a harness cannot run in the sandbox, or what it needs there. */
+    sandboxNotes: sandboxed
+      ? ready.flatMap((item) => (item.sandbox?.note ? [{ id: item.id, ...item.sandbox }] : []))
+      : [],
+    loading: active && connected && !usable && (state.key !== key || state.loading),
+    loaded: usable,
+    error: state.key === key ? state.error : '',
+  }
+}

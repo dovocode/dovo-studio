@@ -37,6 +37,7 @@ import {
   type Agent,
 } from '@dovo/protocol'
 import { permissionPolicyUIIssue } from '../../agents/permission-policy'
+import { touchTarget } from '../../ui/touch-target'
 import { FileDropTarget } from './file-drop-target'
 import { MachineHandoffNotice } from '../detail/machine-handoff-notice'
 import { changeTaskProject, changeTaskAutoProject } from '@dovo/protocol'
@@ -150,6 +151,7 @@ import {
   useCarMode,
   useMobilePreferences,
 } from '../../runtime/preferences/app-preferences'
+import { userErrorMessage } from '../../runtime/diagnostics/error-message'
 
 export function Composer({
   task,
@@ -716,10 +718,7 @@ export function Composer({
       dismissComposerKeyboard()
       router.push(taskHref(activeId, chat.id))
     } catch (cause) {
-      Alert.alert(
-        uiText('Could not start side chat'),
-        cause instanceof Error ? cause.message : String(cause),
-      )
+      Alert.alert(uiText('Could not start side chat'), userErrorMessage(cause, uiText))
     } finally {
       asideRequest.current = false
       setAsideBusy(false)
@@ -2025,7 +2024,7 @@ export function Composer({
                       void attachmentPicker.upload([image]).catch((cause: unknown) => {
                         Alert.alert(
                           uiText('Could not attach dropped files'),
-                          cause instanceof Error ? cause.message : String(cause),
+                          userErrorMessage(cause, uiText),
                         )
                       })
                     }}
@@ -2330,7 +2329,11 @@ export function Composer({
                   onLongPress={() => router.push('/settings/speech')}
                   menuActions={dictationMenuActions}
                 />
-                <View ref={messageTrigger} collapsable={false} style={{ width: 44, height: 44 }}>
+                <View
+                  ref={messageTrigger}
+                  collapsable={false}
+                  style={{ width: touchTarget, height: touchTarget }}
+                >
                   <IconButton
                     variant="filled"
                     destructive={!editing && task.status === 'running' && !hasInput}

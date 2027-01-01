@@ -331,10 +331,9 @@ export function useAppearance(onWindowColors?: (colors: WindowColors) => unknown
       console.warn('Could not update window colours', error),
     )
     if (typeof document !== 'undefined') {
-      const meta =
-        document.querySelector('meta[name="theme-color"]:not([media])') ??
-        document.querySelector('meta[name="theme-color"]')
-      meta?.setAttribute('content', effectiveColors.background)
+      for (const meta of document.querySelectorAll('meta[name="theme-color"]')) {
+        meta.setAttribute('content', effectiveColors.background)
+      }
     }
   }, [effectiveColors, highContrast, mode, onWindowColors, resolvedSkin.kind, skin])
 

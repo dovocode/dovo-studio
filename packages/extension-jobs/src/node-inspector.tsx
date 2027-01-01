@@ -143,24 +143,26 @@ export function NodeInspector({
                   onChange={(event) => field({ runAt: event.target.value })}
                 />
               </FormField>
-              <FormField label="Time zone">
-                <div className="flex gap-1.5">
-                  <Input
-                    list={tzListId}
-                    value={data.timezone}
-                    onChange={(event) => field({ timezone: event.target.value })}
-                  />
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    className="shrink-0"
-                    onClick={() => field({ timezone: systemTimezone })}
-                  >
-                    Use local
-                  </Button>
+              <div className="flex items-end gap-1.5">
+                <div className="min-w-0 flex-1">
+                  <FormField label="Time zone">
+                    <Input
+                      list={tzListId}
+                      value={data.timezone}
+                      onChange={(event) => field({ timezone: event.target.value })}
+                    />
+                  </FormField>
                 </div>
-              </FormField>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="shrink-0"
+                  onClick={() => field({ timezone: systemTimezone })}
+                >
+                  Use local
+                </Button>
+              </div>
               <p className="text-muted-foreground">
                 Runs once at this time, or when this computer next comes online. The trigger turns
                 off after the run starts.
@@ -214,24 +216,26 @@ export function NodeInspector({
                   onChange={(event) => field({ schedule: event.target.value })}
                 />
               </FormField>
-              <FormField label="Time zone">
-                <div className="flex gap-1.5">
-                  <Input
-                    list={tzListId}
-                    value={data.timezone}
-                    onChange={(event) => field({ timezone: event.target.value })}
-                  />
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    className="shrink-0"
-                    onClick={() => field({ timezone: systemTimezone })}
-                  >
-                    Use local
-                  </Button>
+              <div className="flex items-end gap-1.5">
+                <div className="min-w-0 flex-1">
+                  <FormField label="Time zone">
+                    <Input
+                      list={tzListId}
+                      value={data.timezone}
+                      onChange={(event) => field({ timezone: event.target.value })}
+                    />
+                  </FormField>
                 </div>
-              </FormField>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="shrink-0"
+                  onClick={() => field({ timezone: systemTimezone })}
+                >
+                  Use local
+                </Button>
+              </div>
               {data.schedule.trim() && (
                 <div className="rounded-md bg-muted/40 p-2 text-micro">
                   {schedulePreview.error ? (
@@ -287,8 +291,8 @@ export function NodeInspector({
                   }
                 />
               </FormField>
-              <FormField label="Event arguments (JSON)">
-                <div className="space-y-1">
+              <div className="space-y-1">
+                <FormField label="Event arguments (JSON)">
                   <Textarea
                     aria-label="Event arguments (JSON)"
                     className="font-mono text-xs"
@@ -302,37 +306,37 @@ export function NodeInspector({
                       })
                     }
                   />
-                  <div className="flex items-center justify-between gap-2 text-micro">
-                    {mcpArgsValidation.valid ? (
-                      <span className="text-muted-foreground">Valid JSON</span>
-                    ) : (
-                      <span role="alert" className="text-destructive">
-                        {mcpArgsValidation.error}
-                      </span>
-                    )}
-                    <Button
-                      type="button"
-                      size="xs"
-                      variant="ghost"
-                      disabled={
-                        !mcpArgsValidation.valid || !(data.mcpEvent?.argumentsJson ?? '').trim()
+                </FormField>
+                <div className="flex items-center justify-between gap-2 text-micro">
+                  {mcpArgsValidation.valid ? (
+                    <span className="text-muted-foreground">Valid JSON</span>
+                  ) : (
+                    <span role="alert" className="text-destructive">
+                      {mcpArgsValidation.error}
+                    </span>
+                  )}
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="ghost"
+                    disabled={
+                      !mcpArgsValidation.valid || !(data.mcpEvent?.argumentsJson ?? '').trim()
+                    }
+                    onClick={() => {
+                      if (mcpArgsValidation.valid) {
+                        field({
+                          mcpEvent: {
+                            ...(data.mcpEvent ?? defaultMcpEventTrigger),
+                            argumentsJson: mcpArgsValidation.formatted,
+                          },
+                        })
                       }
-                      onClick={() => {
-                        if (mcpArgsValidation.valid) {
-                          field({
-                            mcpEvent: {
-                              ...(data.mcpEvent ?? defaultMcpEventTrigger),
-                              argumentsJson: mcpArgsValidation.formatted,
-                            },
-                          })
-                        }
-                      }}
-                    >
-                      Format JSON
-                    </Button>
-                  </div>
+                    }}
+                  >
+                    Format JSON
+                  </Button>
                 </div>
-              </FormField>
+              </div>
             </>
           )}
           {data.trigger === 'github' &&
@@ -558,8 +562,8 @@ export function NodeInspector({
               onChange={(event) => field({ objective: event.target.value })}
             />
           </FormField>
-          <FormField label={uiText('Result schema (optional)')}>
-            <div className="space-y-1">
+          <div className="space-y-1">
+            <FormField label={uiText('Result schema (optional)')}>
               <Textarea
                 aria-label={uiText('Result schema (optional)')}
                 className="font-mono text-xs"
@@ -569,39 +573,39 @@ export function NodeInspector({
                 disabled={!snapshot?.automationStepResultsSupported}
                 onChange={(event) => field({ resultSchema: event.target.value || undefined })}
               />
-              {!!data.resultSchema?.trim() && (
-                <div className="flex items-center justify-between gap-2 text-micro">
-                  {resultSchemaValidation.valid ? (
-                    <span className="text-muted-foreground">Valid JSON</span>
-                  ) : (
-                    <span role="alert" className="text-destructive">
-                      {resultSchemaValidation.error}
-                    </span>
-                  )}
-                  <Button
-                    type="button"
-                    size="xs"
-                    variant="ghost"
-                    disabled={
-                      !snapshot?.automationStepResultsSupported || !resultSchemaValidation.valid
+            </FormField>
+            {!!data.resultSchema?.trim() && (
+              <div className="flex items-center justify-between gap-2 text-micro">
+                {resultSchemaValidation.valid ? (
+                  <span className="text-muted-foreground">Valid JSON</span>
+                ) : (
+                  <span role="alert" className="text-destructive">
+                    {resultSchemaValidation.error}
+                  </span>
+                )}
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="ghost"
+                  disabled={
+                    !snapshot?.automationStepResultsSupported || !resultSchemaValidation.valid
+                  }
+                  onClick={() => {
+                    if (resultSchemaValidation.valid) {
+                      field({ resultSchema: resultSchemaValidation.formatted })
                     }
-                    onClick={() => {
-                      if (resultSchemaValidation.valid) {
-                        field({ resultSchema: resultSchemaValidation.formatted })
-                      }
-                    }}
-                  >
-                    Format JSON
-                  </Button>
-                </div>
-              )}
-            </div>
+                  }}
+                >
+                  Format JSON
+                </Button>
+              </div>
+            )}
             <p className="text-muted-foreground">
               {snapshot?.automationStepResultsSupported
                 ? uiText('Enter a JSON Schema for the final reply. Leave blank to keep plain text.')
                 : uiText('Update this runtime to validate step results.')}
             </p>
-          </FormField>
+          </div>
           <fieldset disabled={!snapshot?.automationStepInputsSupported} className="space-y-2">
             <legend>Inputs from preceding tasks</legend>
             {!snapshot?.automationStepInputsSupported && (

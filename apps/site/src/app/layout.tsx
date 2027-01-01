@@ -37,7 +37,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         </a>
         <header className="site-header wrap">
           <Link href="/" className="brand" aria-label="Dovo Studio home">
-            <Image src="/dovo-logo.png" width={32} height={32} alt="" />
+            <Image src="/dovo-logo.png" width={32} height={32} alt="" priority />
             <span>
               Dovo <span className="brand-muted">Studio</span>
             </span>
@@ -50,7 +50,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             <a className="source-nav" href={repository}>
               GitHub <span aria-hidden="true">↗</span>
             </a>
-            <Button asChild size="touch">
+            <Button asChild variant="outline" size="touch">
               <Link href="/download/">
                 Download <span aria-hidden="true">↓</span>
               </Link>
@@ -61,7 +61,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <footer className="site-footer wrap">
           <div>
             <strong>Dovo Studio</strong>
-            <p>Your agents. Your code. Your rules.</p>
+            <p>Run coding agents on your own computers.</p>
           </div>
           <nav aria-label="Footer navigation">
             <Link href="/download/">Downloads</Link>

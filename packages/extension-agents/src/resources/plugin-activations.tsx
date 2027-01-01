@@ -1,3 +1,4 @@
+import { errorText } from '@dovo/extension-tasks/error-text'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useId, useState } from 'react'
 import {
@@ -67,7 +68,7 @@ export function PluginActivations({
         if (active) setInstalled(state.plugins)
       },
       (cause: unknown) => {
-        if (active) setError(cause instanceof Error ? cause.message : String(cause))
+        if (active) setError(errorText(cause))
       },
     )
     return () => {

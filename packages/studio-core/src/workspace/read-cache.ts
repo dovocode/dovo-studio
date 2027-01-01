@@ -546,7 +546,7 @@ async function migrateRecoveryEntries(
   })
   return prefix
 }
-export const browserMutationStorage: MutationStorage = {
+export const browserMutationStorage = {
   async recoverWorkspaceEdit(connection, edit) {
     await migrateRecoveryEntries(connection, edit)
   },
@@ -599,4 +599,4 @@ export const browserMutationStorage: MutationStorage = {
         reject(failure ?? tx.error ?? new Error('Saved action write was interrupted'))
     })
   },
-}
+} satisfies MutationStorage

@@ -48,6 +48,7 @@ import { SettingsChoice as Choice } from './settings-controls'
 import { Icon } from '../ui/controls/icon'
 import { designTokens } from '@dovo/design'
 import { Text } from '../ui/content/text'
+import { touchTarget } from '../ui/touch-target'
 import { ScreenHeader } from '../ui/layout/screen-header'
 import { useSettingsTheme as useTheme, SettingsPage } from './settings-theme'
 import { SettingsGroup, SettingsSwitchRow, settingsInset } from './settings-group'
@@ -845,11 +846,10 @@ export default function AppearanceScreen() {
                       accessibilityRole="button"
                       accessibilityLabel={uiText('Text size {value0} pt', { value0: String(size) })}
                       accessibilityState={{ selected: current }}
-                      hitSlop={{ top: 6, bottom: 6 }}
                       onPress={() => updateMobilePreferences({ uiTextSize: size })}
                       style={{
                         flex: 1,
-                        height: 32,
+                        height: touchTarget,
                         justifyContent: 'center',
                         alignItems: 'center',
                       }}

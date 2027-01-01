@@ -13,13 +13,10 @@ export function FeatureShowcase() {
         <p>Build, preview, remember and review. Keep the next step close to the task.</p>
       </div>
       <div className="capability-grid">
-        {featureCatalog.map((feature, index) => (
+        {featureCatalog.map((feature) => (
           <article className={`capability-card capability-${feature.id}`} key={feature.id}>
             <div className="capability-heading">
               <span className="eyebrow">{feature.category}</span>
-              <span className="capability-number" aria-hidden="true">
-                {String(index + 1).padStart(2, '0')}
-              </span>
             </div>
             <h3>{feature.title}</h3>
             <p>{feature.description}</p>

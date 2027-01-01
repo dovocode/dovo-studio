@@ -23,30 +23,35 @@ export function quitGuard(
   ask: (names: string[]) => Promise<number>,
   quit: () => void,
 ) {
+  let generation = 0
   let pending: ReturnType<typeof setTimeout> | undefined
-  const defer = () => {
+  const checkWork = async () => {
+    try {
+      return await inspect()
+    } catch {
+      return ['Could not verify local work.']
+    }
+  }
+  const defer = (attempt: number) => {
     pending = setTimeout(async () => {
-      try {
-        if ((await inspect()).length) {
-          defer()
-          return
-        }
-      } catch {
-        defer()
-        return
-      }
+      const work = await checkWork()
+      if (attempt !== generation) return
       pending = undefined
-      quit()
+      if (work.length) defer(attempt)
+      else quit()
     }, 5000)
     pending.unref()
   }
   return async () => {
+    const attempt = ++generation
     clearTimeout(pending)
     pending = undefined
-    const work = await inspect().catch(() => ['Could not verify local work.'])
+    const work = await checkWork()
+    if (attempt !== generation) return false
     if (!work.length) return true
     const answer = await ask(work)
-    if (answer === 1) defer()
+    if (attempt !== generation) return false
+    if (answer === 1) defer(attempt)
     return answer === 2
   }
 }

@@ -133,14 +133,19 @@ export function searchHtmlArtifactText(
   return matches
 }
 
+const pasteLineBreak = /\r\n|[\r\n]/g
+
+export function normalizeSingleLinePaste(text: string): string {
+  return text.replace(pasteLineBreak, ' ')
+}
+
 /** #28 (GHSA-4hwh-wx3w-3fqg): Treat carriage returns (\r) and newlines (\n) as line endings in paste protection. */
 export function classifyTerminalPasteRisk(
   text: string,
   bracketedPasteEnabled: boolean,
 ): { needsConfirmation: boolean; reason?: string; lineCount: number } {
-  const hasLineBreak = /[\r\n]/.test(text)
-  const lineCount = text.split(/\r\n|\r|\n/).length
-  if (!bracketedPasteEnabled && hasLineBreak) {
+  const lineCount = text.split(pasteLineBreak).length
+  if (!bracketedPasteEnabled && lineCount > 1) {
     return {
       needsConfirmation: true,
       reason: 'Paste contains newline or carriage return characters without bracketed paste mode.',

@@ -194,6 +194,34 @@ try {
           nodes: v.nodes.map((n) => ({ target: n.target, summary: n.failureSummary })),
         })),
       )
+      const brokenIdRefs = await page.evaluate(() => {
+        const root = document.querySelector('#storybook-root')
+        if (!root) return []
+        const broken = []
+        for (const el of root.querySelectorAll(
+          '[aria-describedby], [aria-labelledby], label[for]',
+        )) {
+          if (!(el instanceof HTMLElement)) continue
+          const rect = el.getBoundingClientRect()
+          if (rect.width === 0 || rect.height === 0) continue
+          for (const attr of ['aria-describedby', 'aria-labelledby', 'for']) {
+            const raw = el.getAttribute(attr)?.trim()
+            if (!raw) continue
+            const missing = raw.split(/\s+/).filter((id) => id && !document.getElementById(id))
+            if (missing.length) broken.push({ tag: el.tagName.toLowerCase(), attr, missing })
+          }
+        }
+        return broken
+      })
+      if (brokenIdRefs.length) {
+        violations.push({
+          id: 'valid-aria-idrefs',
+          nodes: brokenIdRefs.map((ref) => ({
+            target: [ref.tag],
+            summary: `${ref.attr} references missing id(s): ${ref.missing.join(', ')}`,
+          })),
+        })
+      }
       if (violations.length) accessibilityFailures.push({ story: story.id, mode, violations })
     }
     checks++

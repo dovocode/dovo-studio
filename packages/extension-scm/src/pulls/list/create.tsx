@@ -1,6 +1,8 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useVerifiedRead } from '../../connections/verified-read'
 import { integrationMutationError } from '../../connections/mutation-error'
+import { runVerificationCommand } from '../../verify-command'
+import { verificationTarget } from './verification-checkout'
 import {
   pullPageSchema,
   pullDetailSchema,
@@ -36,10 +38,6 @@ import {
   Textarea,
 } from '@dovo/studio-ui'
 const describedSchema = mutableStruct({ title: Schema.String, body: Schema.String })
-const verifyRunResultSchema = mutableStruct({
-  id: Schema.optional(Schema.String),
-  exitCode: Schema.optional(Schema.NullOr(Schema.Number)),
-})
 export function CreatePull({
   initialRepositoryId,
   initialParent,
@@ -102,43 +100,44 @@ export function CreatePull({
   const { prePushVerifyEnabled, prePushVerifyCommands } = useAppPreferences()
   const verifyCommand = prePushVerifyCommands[repositoryId] ?? ''
   const [verifyBusy, setVerifyBusy] = useApplicationState(false)
-  const [verifyStatus, setVerifyStatus] = useApplicationState('')
-  const verifyTaskId =
-    sourceTask ||
-    workspace.tasks.find((task) => task.repositoryId === repositoryId && !task.example)?.id ||
-    ''
+  const [verifyTaskId, setVerifyTaskId] = useApplicationState('')
+  const verifyTarget = verificationTarget(
+    workspace.tasks,
+    workspace.repositories.find((repo) => repo.id === repositoryId),
+    head,
+    verifyTaskId || sourceTask,
+  )
+  // A result only describes the project, branch, checkout and command that produced it.
+  const verifyScope = JSON.stringify([
+    repositoryId,
+    head.trim(),
+    verifyTarget.checkout?.taskId,
+    verifyCommand.trim(),
+  ])
+  const [verification, setVerification] = useApplicationState<{
+    scope: string
+    status: string
+    output: string
+  } | null>(null)
+  const shownVerification = verification?.scope === verifyScope ? verification : null
   const runProjectVerify = async (): Promise<boolean> => {
+    if (!verifyTarget.checkout) return false
     const command = verifyCommand.trim()
-    if (!command || !verifyTaskId || !connected) return true
+    const scope = verifyScope
     setVerifyBusy(true)
-    setVerifyStatus(`Running verification: ${command}…`)
-    try {
-      const result = await request(
-        '/api/terminals/run',
-        {
-          taskId: verifyTaskId,
-          command,
-          newTerminal: true,
-          check: true,
-          waitMs: 60000,
-          title: 'Pre-PR verify',
-        },
-        verifyRunResultSchema,
-      )
-      if (typeof result.exitCode === 'number' && result.exitCode !== 0) {
-        setVerifyStatus(`Verification failed (exit ${result.exitCode}).`)
-        return false
-      }
-      setVerifyStatus('Verification passed.')
-      return true
-    } catch (cause) {
-      setVerifyStatus(
-        `Verification failed: ${cause instanceof Error ? cause.message : String(cause)}`,
-      )
-      return false
-    } finally {
-      setVerifyBusy(false)
-    }
+    setVerification({ scope, status: `Running verification: ${command}…`, output: '' })
+    const result = await runVerificationCommand(request, {
+      taskId: verifyTarget.checkout.taskId,
+      command,
+      title: 'Pre-PR verify',
+    })
+    setVerifyBusy(false)
+    setVerification({
+      scope,
+      status: result.passed ? 'Verification passed.' : result.reason,
+      output: result.passed ? '' : result.output,
+    })
+    return result.passed
   }
   const [busy, setBusy] = useApplicationState(false)
   const pending = useRef(false)
@@ -240,12 +239,13 @@ export function CreatePull({
     setBusy(true)
     setError('')
     try {
-      if (prePushVerifyEnabled && verifyCommand.trim() && verifyTaskId) {
-        const verified = await runProjectVerify()
-        if (!verified) {
-          setError('Pre-push verification failed. Fix or disable it before creating the PR.')
-          return
-        }
+      if (prePushVerifyEnabled && verifyCommand.trim() && !(await runProjectVerify())) {
+        setError(
+          !verifyTarget.checkout && verifyTarget.options.length
+            ? 'The PR was not created because more than one checkout has its branch. Choose where to verify.'
+            : 'The PR was not created because verification did not pass. Fix it or turn it off to continue.',
+        )
+        return
       }
       const result = await request(
         '/api/scm/pulls/create',
@@ -304,6 +304,7 @@ export function CreatePull({
                 onValueChange={(value) => {
                   setRepository(value)
                   setSourceTask('')
+                  setVerifyTaskId('')
                   setParent(undefined)
                   setBase('')
                   setHead(workspace.repositories.find((repo) => repo.id === value)?.branch ?? '')
@@ -324,6 +325,7 @@ export function CreatePull({
                   disabled={busy}
                   onValueChange={(id) => {
                     setSourceTask(id)
+                    setVerifyTaskId('')
                     const task = sourceTasks.find((task) => task.id === id)
                     if (!task?.workItem || !task.checkoutBranch) return
                     setTitle(task.workItem.title)
@@ -371,61 +373,63 @@ export function CreatePull({
                 </p>
               )}
             </FormField>
-            <FormField label={uiText('Title')}>
-              <div className="flex gap-2">
-                <Input
-                  aria-label="New PR title"
-                  autoFocus
-                  value={title}
-                  disabled={busy}
-                  maxLength={300}
-                  onChange={(e) => setTitle(e.target.value)}
-                />
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="shrink-0 gap-1"
-                  disabled={busy || describing || !connected || !head.trim() || !base.trim()}
-                  title="Write the title and description from the branch’s changes and its thread"
-                  onClick={() => {
-                    const seq = ++describeSeq.current
-                    const startedContext = { repositoryId, head, base, sourceTask }
-                    const startedTitleRev = titleEditRev.current
-                    const startedBodyRev = bodyEditRev.current
-                    setDescribing(true)
-                    setError('')
-                    void request(
-                      '/api/scm/pulls/describe',
-                      { repositoryId, head, base, ...(sourceTask ? { taskId: sourceTask } : {}) },
-                      describedSchema,
-                    )
-                      .then((result) => {
-                        if (!mounted.current || describeSeq.current !== seq) return
-                        const cur = describeContext.current
-                        if (
-                          cur.repositoryId !== startedContext.repositoryId ||
-                          cur.head !== startedContext.head ||
-                          cur.base !== startedContext.base ||
-                          cur.sourceTask !== startedContext.sourceTask
-                        )
-                          return
-                        if (titleEditRev.current === startedTitleRev) setTitleState(result.title)
-                        if (bodyEditRev.current === startedBodyRev) setBodyState(result.body)
-                      })
-                      .catch((cause: unknown) => {
-                        if (!mounted.current || describeSeq.current !== seq) return
-                        setError(cause instanceof Error ? cause.message : String(cause))
-                      })
-                      .finally(() => {
-                        if (mounted.current && describeSeq.current === seq) setDescribing(false)
-                      })
-                  }}
-                >
-                  <Sparkles className="size-3.5" />
-                  {describing ? 'Writing…' : 'Write'}
-                </Button>
+            <div className="flex items-end gap-2">
+              <div className="min-w-0 flex-1">
+                <FormField label={uiText('Title')}>
+                  <Input
+                    aria-label="New PR title"
+                    autoFocus
+                    value={title}
+                    disabled={busy}
+                    maxLength={300}
+                    onChange={(e) => setTitle(e.target.value)}
+                  />
+                </FormField>
               </div>
-            </FormField>
+              <Button
+                type="button"
+                variant="outline"
+                className="shrink-0 gap-1"
+                disabled={busy || describing || !connected || !head.trim() || !base.trim()}
+                title="Write the title and description from the branch’s changes and its thread"
+                onClick={() => {
+                  const seq = ++describeSeq.current
+                  const startedContext = { repositoryId, head, base, sourceTask }
+                  const startedTitleRev = titleEditRev.current
+                  const startedBodyRev = bodyEditRev.current
+                  setDescribing(true)
+                  setError('')
+                  void request(
+                    '/api/scm/pulls/describe',
+                    { repositoryId, head, base, ...(sourceTask ? { taskId: sourceTask } : {}) },
+                    describedSchema,
+                  )
+                    .then((result) => {
+                      if (!mounted.current || describeSeq.current !== seq) return
+                      const cur = describeContext.current
+                      if (
+                        cur.repositoryId !== startedContext.repositoryId ||
+                        cur.head !== startedContext.head ||
+                        cur.base !== startedContext.base ||
+                        cur.sourceTask !== startedContext.sourceTask
+                      )
+                        return
+                      if (titleEditRev.current === startedTitleRev) setTitleState(result.title)
+                      if (bodyEditRev.current === startedBodyRev) setBodyState(result.body)
+                    })
+                    .catch((cause: unknown) => {
+                      if (!mounted.current || describeSeq.current !== seq) return
+                      setError(cause instanceof Error ? cause.message : String(cause))
+                    })
+                    .finally(() => {
+                      if (mounted.current && describeSeq.current === seq) setDescribing(false)
+                    })
+                }}
+              >
+                <Sparkles className="size-3.5" />
+                {describing ? 'Writing…' : 'Write'}
+              </Button>
+            </div>
             <div className="grid gap-4 sm:grid-cols-2">
               <FormField label="Head branch">
                 <Input
@@ -484,7 +488,7 @@ export function CreatePull({
                     <ShieldCheck aria-hidden="true" className="size-3.5 text-status-info" />
                     <span>Pre-push / pre-PR verification command</span>
                   </label>
-                  {verifyCommand.trim() && verifyTaskId && (
+                  {verifyCommand.trim() && verifyTarget.checkout && (
                     <Button
                       type="button"
                       size="sm"
@@ -512,10 +516,45 @@ export function CreatePull({
                   }
                   className="h-7 font-mono text-xs"
                 />
-                {verifyStatus && (
+                {verifyTarget.options.length > 1 ? (
+                  <FormField label="More than one checkout has this branch">
+                    <ChoicePicker
+                      aria-label="Verification checkout"
+                      value={verifyTarget.checkout?.taskId ?? ''}
+                      disabled={busy || verifyBusy}
+                      onValueChange={setVerifyTaskId}
+                    >
+                      <option value="">Choose where to verify…</option>
+                      {verifyTarget.options.map((option) => (
+                        <option key={option.taskId} value={option.taskId}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </ChoicePicker>
+                  </FormField>
+                ) : (
+                  verifyCommand.trim() &&
+                  head.trim() && (
+                    <p aria-label="Verification target" className="text-micro text-ink-secondary">
+                      {verifyTarget.checkout
+                        ? `Runs in ${verifyTarget.checkout.label}`
+                        : `No thread in this project has ${head.trim()} checked out. Open a thread on that branch, or turn off verification.`}
+                    </p>
+                  )
+                )}
+                {shownVerification && (
                   <p role="status" className="text-micro text-ink-secondary">
-                    {verifyStatus}
+                    {shownVerification.status}
                   </p>
+                )}
+                {shownVerification?.output && (
+                  <pre
+                    aria-label="Verification output"
+                    tabIndex={0}
+                    className="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded border border-border-hairline bg-surface-l1 p-2 font-mono text-micro text-ink-primary"
+                  >
+                    {shownVerification.output}
+                  </pre>
                 )}
               </div>
             )}

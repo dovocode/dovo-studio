@@ -85,6 +85,12 @@ beforeEach(async () => {
   await Promise.resolve()
 })
 
+it('points to speech settings when Apple Speech is unavailable', async () => {
+  await expect(call('start', event(), 'recording', 'auto', 'apple')).rejects.toThrow(
+    'Settings → Conversation & input → Speech',
+  )
+})
+
 it('rejects untrusted senders and subframes before exposing local state or starting work', async () => {
   expect(() => call('status', event(1, 'https://untrusted.test'))).toThrow('Untrusted')
   const child = event()

@@ -168,6 +168,39 @@ try {
   assert.equal(await button('Save draft').count(), 0)
   await button('thread').click()
   await button('Recover draft: a.txt').click()
+  // Cancel undoes this editing session only. The draft saved before it stays.
+  const editor = page.getByRole('textbox', { name: 'File editor' })
+  await button('Resume editing').click()
+  assert.equal(await editor.inputValue(), 'dirty source')
+  await editor.fill('dirty source, then a mistake')
+  await button('Cancel').click()
+  await button('Save draft').waitFor()
+  assert.equal(await page.getByText('dirty source', { exact: true }).count(), 1)
+  await button('Resume editing').click()
+  await editor.fill('original')
+  await button('Cancel').click()
+  await button('Resume editing').click()
+  assert.equal(await editor.inputValue(), 'dirty source', 'Undoing by hand, then Cancel')
+  await button('Cancel').click()
+  // Both Discard buttons keep the draft until the separate confirmation is clicked.
+  await button('Discard').click()
+  await button('Keep draft').click()
+  await button('Discard draft: a.txt').click()
+  await button('Keep draft').click()
+  await button('Save draft').waitFor()
+  assert.equal(await page.evaluate(() => window.drafts.unsafe), true)
+  await button('Discard').click()
+  await button('Discard permanently').click()
+  await button('Edit').click()
+  assert.equal(await editor.inputValue(), 'original')
+  await editor.fill('new mistake')
+  await button('Cancel').click()
+  await button('Edit').waitFor()
+  assert.equal(await button('Save draft').count(), 0, 'Cancel without an earlier draft leaves none')
+  await button('Edit').click()
+  await editor.fill('dirty source')
+  await button('b.txt').click()
+  await button('Recover draft: a.txt').click()
   await page.evaluate(() => (window.fail = true))
   await button('Save draft').click()
   await page.getByText('save failed', { exact: true }).first().waitFor()
@@ -239,6 +272,8 @@ try {
     true,
   )
   await button('Discard draft: a.txt').click()
+  assert.equal(await page.evaluate(() => window.drafts.unsafe), true)
+  await button('Discard permanently').click()
   assert.equal(await page.evaluate(() => window.drafts.unsafe), false)
   assert.equal(
     await page.getByText('Draft from another thread or checkout: a.txt', { exact: true }).count(),
@@ -271,7 +306,7 @@ try {
   )
   assert.deepEqual(errors, [])
   console.log(
-    'PASS batched-unmount reservation cleanup, draft projected budget, active editing under pressure, shrinking, scope visibility, download, discard, browser and Electron unload warnings and failed/inflight saves',
+    'PASS batched-unmount reservation cleanup, draft projected budget, active editing under pressure, shrinking, scope visibility, download, resume and cancel, confirmed discard, browser and Electron unload warnings and failed/inflight saves',
   )
 } finally {
   await browser.close()

@@ -29,6 +29,9 @@ import { useTheme } from '../../ui/theme'
 import { Icon } from '../../ui/controls/icon'
 import { useAction } from '../../ui/controls/use-action'
 import { ConnectionHelp } from './connection-help'
+/** `unfinished` keeps the request open after an uncertain save, so the user can check and cancel. */
+type PairingProgress = 'waiting' | 'saving' | 'unfinished'
+
 export function PairComputer({
   onPaired,
   inSheet = false,
@@ -62,12 +65,13 @@ export function PairComputer({
     [help, setHelp] = useApplicationState(false),
     [keyboard, setKeyboard] = useApplicationState(false),
     [pairError, setPairError] = useApplicationState(''),
-    [finishing, setFinishing] = useApplicationState(false),
+    [progress, setProgress] = useApplicationState<PairingProgress>('waiting'),
     [pending, setPending] = useApplicationState<{
       id: string
       secret: string
       expiresAt: string
     } | null>(null)
+  const finishing = progress === 'saving'
   useEffect(() => {
     onBusyChange?.(busy || !!pending || finishing)
   }, [busy, pending, finishing, onBusyChange])
@@ -123,7 +127,7 @@ export function PairComputer({
       }
       if (result.status === 'approved' && result.token) {
         pairingPhase.current = 'saving'
-        setFinishing(true)
+        setProgress('saving')
         const token = result.token
         yield* finalizePairing(
           mobileWorkflow(function* () {
@@ -155,7 +159,7 @@ export function PairComputer({
             forgetBootstrap()
             pairingPhase.current = 'waiting'
             if (!stopped) {
-              setFinishing(false)
+              setProgress('waiting')
               setPending(null)
               paired.current?.()
             }
@@ -165,7 +169,7 @@ export function PairComputer({
             // cancellation/new pairing rather than replaying an uncertain mutation.
             pairingPhase.current = 'cancelled'
             if (!stopped) {
-              setFinishing(false)
+              setProgress('unfinished')
               setPairError(
                 `Could not finish pairing: ${error.message} Check your saved computers before cancelling or trying a new code.`,
               )
@@ -180,7 +184,7 @@ export function PairComputer({
         onError: (error) => {
           if (!stopped) {
             if (pairingPhase.current === 'saving') pairingPhase.current = 'waiting'
-            setFinishing(false)
+            setProgress('waiting')
             setPairError(error.message)
           }
         },
@@ -204,6 +208,7 @@ export function PairComputer({
       mobileWorkflow(function* () {
         Keyboard.dismiss()
         setPairError('')
+        setProgress('waiting')
         const target = pairingAddress(address)
         if (peer) bootstrap.current = preparePeerConnection(peer)
         setAddress(target)
@@ -357,18 +362,26 @@ export function PairComputer({
       {pending ? (
         <View style={[styles.card, { gap: 12 }]}>
           <View style={[styles.row, { flexWrap: 'nowrap' }]}>
-            <ActivityIndicator color={colors.accent} />
+            {progress !== 'unfinished' && <ActivityIndicator color={colors.accent} />}
             <Text style={[styles.text, { flex: 1, fontWeight: '600' }]}>
-              {finishing ? uiText('Saving connection…') : uiText('Waiting for your computer')}
+              {progress === 'unfinished'
+                ? uiText('Not confirmed')
+                : finishing
+                  ? uiText('Saving connection…')
+                  : pairError
+                    ? uiText('Reconnecting…')
+                    : uiText('Waiting for your computer')}
             </Text>
           </View>
-          <Text style={styles.muted}>
-            <InterfaceText>
-              {
-                'Keep this screen open and the computer online. If your computer asks, approve this phone there to finish.'
-              }
-            </InterfaceText>
-          </Text>
+          {progress !== 'unfinished' && (
+            <Text style={styles.muted}>
+              <InterfaceText>
+                {
+                  'Keep this screen open and the computer online. If your computer asks, approve this phone there to finish.'
+                }
+              </InterfaceText>
+            </Text>
+          )}
           <Action
             secondary
             label={uiText('Cancel pairing')}
@@ -387,6 +400,8 @@ export function PairComputer({
                     ),
                   )
                   forgetBootstrap()
+                  setPairError('')
+                  setProgress('waiting')
                   setPending(null)
                 }),
               )

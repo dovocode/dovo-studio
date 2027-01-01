@@ -15,6 +15,7 @@ import {
   type Task,
 } from '@dovo/protocol'
 import { useRuntime } from '../runtime/connection/provider'
+import { unsupportedFeatureText } from '../runtime/connection/runtime-support'
 import { detailDraftKey } from '../runtime/state/detail-drafts'
 import { botAccentKey } from '../runtime/preferences/accent-color'
 import { Sheet } from '../ui/layout/sheet'
@@ -44,7 +45,8 @@ export function BotAvatarEditor({
 }) {
   const uiText = useInterfaceText()
 
-  const { call, connected, snapshot, profile } = useRuntime()
+  const runtime = useRuntime()
+  const { call, connected, snapshot, profile } = runtime
   const key = detailDraftKey(profile?.connection ?? null, 'bot-avatar', task.id)
   const [draft, setDraft] = useState<Draft>(
     () =>
@@ -105,7 +107,11 @@ export function BotAvatarEditor({
         <AccentColorPicker accentKey={botAccentKey(task.id)} />
         {!snapshot?.botAvatarsSupported && (
           <Text>
-            <InterfaceText>{'Update this runtime to set a Bot avatar.'}</InterfaceText>
+            {unsupportedFeatureText(
+              runtime,
+              uiText('Update this runtime to set a Bot avatar.'),
+              uiText,
+            )}
           </Text>
         )}
         <Action

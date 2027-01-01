@@ -3,8 +3,19 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
-import { extname, resolve, sep } from 'node:path'
+import { createRequire } from 'node:module'
+import { dirname, extname, resolve, sep } from 'node:path'
 import { chromium } from 'playwright'
+
+const requireFromDesignSystem = createRequire(
+  new URL('../apps/design-system/package.json', import.meta.url),
+)
+const axeSource = await readFile(
+  requireFromDesignSystem.resolve('axe-core', {
+    paths: [dirname(requireFromDesignSystem.resolve('@storybook/addon-a11y/package.json'))],
+  }),
+  'utf8',
+)
 
 const output = new URL('../apps/site/out/', import.meta.url).pathname
 const mime = {
@@ -56,7 +67,16 @@ const release = (tag, date, extra = {}) => ({
 try {
   const page = await browser.newPage()
   const errors = []
+  let homeCssBytes = 0
+  let recordingHomeCss = false
   page.on('pageerror', (error) => errors.push(error.message))
+  page.on('response', async (response) => {
+    if (!recordingHomeCss) return
+    if (response.url().endsWith('.css')) {
+      const body = await response.body().catch(() => null)
+      if (body) homeCssBytes += body.byteLength
+    }
+  })
   await page.route('https://api.github.com/repos/dovocode/dovo-studio/releases?*', (route) =>
     route.fulfill({
       json: [
@@ -70,15 +90,18 @@ try {
     }),
   )
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
-  for (const width of [320, 375, 768, 1440]) {
-    await page.setViewportSize({ width, height: 900 })
-    for (const route of ['/', '/download/', '/docs/']) {
+  for (const width of [320, 375, 640, 768, 1440]) {
+    const height = width === 640 ? 360 : 900
+    await page.setViewportSize({ width, height })
+    for (const route of ['/', '/download/', '/docs/', '/privacy/']) {
       await page.goto(origin + route)
       await page.getByRole('heading', { level: 1 }).waitFor()
-      const command = await page.locator('#server .command-panel pre').textContent()
-      assert.match(command, /--channel stable --host 0\.0\.0\.0/)
-      execFileSync('bash', ['-n', '-c', command])
-      if (route !== '/') {
+      if (route !== '/privacy/') {
+        const command = await page.locator('#server .command-panel pre').textContent()
+        assert.match(command, /--channel stable --host 0\.0\.0\.0/)
+        execFileSync('bash', ['-n', '-c', command])
+      }
+      if (route === '/download/' || route === '/docs/') {
         const homebrew = page.locator('#homebrew')
         for (const pre of await homebrew.locator('pre').all()) {
           const commands = await pre.textContent()
@@ -124,7 +147,7 @@ try {
           `Expected body background channel ${i} near ${expectedRgb[i]}, got ${bodyBg[i]}`,
         )
       }
-      if (route !== '/docs/') {
+      if (route === '/' || route === '/download/') {
         const mobile = page.getByRole('region', { name: 'Mobile availability' })
         assert.equal(await mobile.getByText('Work in progress', { exact: true }).isVisible(), true)
         assert.equal(await mobile.getByText('Coming soon', { exact: true }).isVisible(), true)
@@ -137,8 +160,60 @@ try {
       assert.equal(
         await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
         true,
-        `${route} overflows at ${width}px`,
+        `${route} overflows at ${width}x${height}`,
       )
+      if (width === 320 || width === 375) {
+        const headerOverlap = await page.evaluate(() => {
+          const brand = document.querySelector('.site-header .brand')?.getBoundingClientRect()
+          const nav = document.querySelector('.site-header nav')?.getBoundingClientRect()
+          if (!brand || !nav) return null
+          const sameRow = Math.abs(brand.top - nav.top) < Math.min(brand.height, nav.height)
+          if (sameRow && nav.left < brand.right + 6) {
+            return { brandRight: Math.round(brand.right), navLeft: Math.round(nav.left) }
+          }
+          return null
+        })
+        assert.equal(
+          headerOverlap,
+          null,
+          `${route} header brand and nav collide at ${width}px: ${JSON.stringify(headerOverlap)}`,
+        )
+        const clippedToolbarButtons = await page.evaluate(() =>
+          Array.from(document.querySelectorAll('.command-panel')).flatMap((panel) => {
+            const pr = panel.getBoundingClientRect()
+            return Array.from(panel.querySelectorAll('.command-toolbar button'))
+              .filter((btn) => {
+                const br = btn.getBoundingClientRect()
+                return br.width > 0 && (br.right > pr.right + 1 || br.left < pr.left - 1)
+              })
+              .map((btn) => ({
+                text: btn.textContent?.trim() ?? '',
+                btnRight: Math.round(btn.getBoundingClientRect().right),
+                panelRight: Math.round(pr.right),
+              }))
+          }),
+        )
+        assert.deepEqual(
+          clippedToolbarButtons,
+          [],
+          `${route} clips command toolbar buttons at ${width}px`,
+        )
+      }
+      if (width === 1440) {
+        const undersizedLinks = await page.evaluate(() => {
+          const selectors = 'header a, footer a, .docs-nav a, .text-link, .hero-explore'
+          return Array.from(document.querySelectorAll(selectors))
+            .filter((el) => {
+              const rect = el.getBoundingClientRect()
+              return rect.width > 0 && rect.height > 0 && rect.height < 24
+            })
+            .map((el) => ({
+              text: el.textContent?.trim() ?? '',
+              height: Math.round(el.getBoundingClientRect().height * 10) / 10,
+            }))
+        })
+        assert.deepEqual(undersizedLinks, [], `${route} has standalone links under 24px tall`)
+      }
     }
   }
   await page.goto(origin + '/')
@@ -253,13 +328,28 @@ try {
     /https:\/\/dovo.studio\/docs\//,
   )
   assert.deepEqual(errors, [])
+  homeCssBytes = 0
+  recordingHomeCss = true
   await page.goto(origin + '/')
+  recordingHomeCss = false
+  assert.ok(
+    homeCssBytes > 0 && homeCssBytes < 120 * 1024,
+    `Expected site CSS under 120 KB, got ${homeCssBytes} bytes`,
+  )
   await page.waitForFunction(() =>
     Array.from(document.querySelectorAll('.product-screenshot img')).every(
       (image) => image.complete && image.naturalWidth > 0,
     ),
   )
   assert.equal(await page.locator('.product-screenshot img').count(), 3)
+  const screenshotLabels = await page
+    .locator('.product-screenshot a')
+    .evaluateAll((links) => links.map((link) => link.getAttribute('aria-label')))
+  assert.equal(
+    new Set(screenshotLabels).size,
+    screenshotLabels.length,
+    `Expected unique screenshot link labels, got ${JSON.stringify(screenshotLabels)}`,
+  )
   await page.getByRole('button', { name: 'Automations', exact: false }).click()
   await page.getByRole('heading', { name: 'Make your good workflows repeatable.' }).waitFor()
   assert.equal(
@@ -268,6 +358,10 @@ try {
   )
   await page.getByRole('button', { name: 'Code & review', exact: false }).click()
   await page.getByRole('heading', { name: 'Stay in the loop. All the way to ship.' }).waitFor()
+  assert.equal(
+    await page.locator('.product-tour img').getAttribute('src'),
+    '/screenshots/review.png',
+  )
   await page.getByRole('button', { name: 'Agent workspace', exact: false }).click()
   await page.getByText('Do I need a Dovo account?', { exact: true }).click()
   assert.equal(await page.locator('.faq details[open]').count(), 1)
@@ -356,35 +450,26 @@ try {
   assert.equal(await fleet.locator('.fleet-agent').count(), 16)
   assert.equal(await fleet.locator('.fleet-child').count(), 48)
   assert.equal(await fleet.locator('.fleet-scale > strong').textContent(), '64')
+  assert.equal(await fleet.locator('.fleet-stages button').count(), 4)
+  assert.equal(await fleet.getByRole('button', { name: /05 Do/ }).count(), 0)
   await page.waitForFunction(
     () => document.querySelector('.fleet-webgl canvas')?.getAttribute('data-stage') === '3',
   )
   const runtimeLinks = Number(await fleet.locator('.fleet-webgl canvas').getAttribute('data-links'))
-  await fleet.getByRole('button', { name: /05 Do/ }).click()
-  assert.equal(await fleet.getAttribute('data-stage'), '4')
-  assert.equal(await fleet.locator('.fleet-dovo-orchestrator strong').textContent(), 'Do')
-  assert.equal(
-    await fleet.getByText('Coming soon · Do fleet orchestration', { exact: true }).isVisible(),
-    true,
-  )
-  assert.equal(await fleet.locator('.fleet-scale > strong').textContent(), '256')
+  assert.ok(runtimeLinks > 0, 'Expected WebGL links on connected runtimes stage')
   await fleet.getByRole('button', { name: 'Play animation', exact: true }).click()
   await fleet.getByRole('button', { name: 'Pause animation', exact: true }).waitFor()
   await page.waitForFunction(
     () => Number(document.querySelector('.fleet-webgl canvas')?.getAttribute('data-frames')) > 2,
   )
   assert.equal(await fleet.getAttribute('data-webgl'), 'true')
-  assert.equal(await fleet.locator('.fleet-webgl canvas').getAttribute('data-agents'), '256')
-  assert.ok(
-    Number(await fleet.locator('.fleet-webgl canvas').getAttribute('data-links')) >
-      runtimeLinks * 2,
-  )
+  assert.equal(await fleet.locator('.fleet-webgl canvas').getAttribute('data-agents'), '64')
   await page.waitForFunction(() =>
     document.querySelector('.fleet-event')?.textContent?.includes('You review what ships'),
   )
   const finalFrames = Number(await fleet.locator('.fleet-webgl canvas').getAttribute('data-frames'))
   await page.waitForTimeout(1300)
-  assert.equal(await fleet.getAttribute('data-stage'), '4')
+  assert.equal(await fleet.getAttribute('data-stage'), '3')
   assert.equal(await fleet.getAttribute('data-running'), 'true')
   assert.ok(
     Number(await fleet.locator('.fleet-webgl canvas').getAttribute('data-frames')) > finalFrames,
@@ -403,17 +488,16 @@ try {
   await page.locator('.fleet').scrollIntoViewIfNeeded()
   assert.equal(await page.locator('.fleet').getAttribute('data-running'), 'false')
   assert.equal(await page.getByRole('button', { name: 'Pause animation' }).count(), 0)
-  await page.getByRole('button', { name: /05 Do/ }).click()
-  assert.equal(await page.locator('.fleet').getAttribute('data-stage'), '4')
+  await page.getByRole('button', { name: /04 Connected runtimes/ }).click()
+  assert.equal(await page.locator('.fleet').getAttribute('data-stage'), '3')
   for (const width of [320, 375, 768, 1000, 1440]) {
     await page.setViewportSize({ width, height: 900 })
     assert.equal(await page.locator('.fleet-agent').count(), 16)
     assert.equal(await page.locator('.fleet-child').count(), 48)
-    assert.equal(await page.locator('.fleet-worker').count(), 192)
     assert.equal(await page.locator('.fleet-mobile-flow').isVisible(), false)
     assert.equal(await page.locator('.fleet-webgl').isVisible(), true)
     if (width <= 800) {
-      assert.equal(await page.locator('.mobile-fleet-node').count(), 256)
+      assert.equal(await page.locator('.mobile-fleet-node').count(), 64)
       assert.ok(
         await page
           .locator('.fleet-mobile-flow')
@@ -438,7 +522,7 @@ try {
   await page.screenshot({ path: '/tmp/dovo-site-desktop.png', fullPage: true })
   await page.setViewportSize({ width: 375, height: 812 })
   await page.screenshot({ path: '/tmp/dovo-site-mobile.png', fullPage: true })
-  for (const [stage, count] of [1, 4, 16, 64, 256].entries()) {
+  for (const [stage, count] of [1, 4, 16, 64].entries()) {
     await page.locator('.fleet-stages button').nth(stage).click()
     assert.equal(await page.locator('.mobile-fleet-node').count(), count)
     assert.equal(
@@ -452,7 +536,7 @@ try {
     )
   }
   await page.waitForFunction(
-    () => document.querySelector('.fleet-webgl canvas')?.getAttribute('data-agents') === '256',
+    () => document.querySelector('.fleet-webgl canvas')?.getAttribute('data-agents') === '64',
   )
   await page.locator('.fleet-webgl').screenshot({ path: '/tmp/dovo-fleet-webgl-mobile.png' })
   await page.locator('.fleet-webgl canvas').evaluate((canvas) => {
@@ -470,7 +554,7 @@ try {
     () => document.querySelector('.fleet')?.getAttribute('data-webgl') === 'true',
   )
   await page.waitForFunction(
-    () => document.querySelector('.fleet-webgl canvas')?.getAttribute('data-agents') === '256',
+    () => document.querySelector('.fleet-webgl canvas')?.getAttribute('data-agents') === '64',
   )
 
   const fallback = await browser.newPage({ viewport: { width: 375, height: 812 } })
@@ -483,10 +567,10 @@ try {
   })
   await fallback.emulateMedia({ reducedMotion: 'reduce' })
   await fallback.goto(origin + '/')
-  await fallback.getByRole('button', { name: /05 Do/ }).click()
+  await fallback.getByRole('button', { name: /04 Connected runtimes/ }).click()
   assert.equal(await fallback.locator('.fleet').getAttribute('data-webgl'), 'false')
   assert.equal(await fallback.locator('.fleet-mobile-flow').isVisible(), true)
-  assert.equal(await fallback.locator('.mobile-fleet-node').count(), 256)
+  assert.equal(await fallback.locator('.mobile-fleet-node').count(), 64)
   await fallback.close()
   await page.locator('.fleet').screenshot({ path: '/tmp/dovo-fleet-mobile.png' })
   assert.equal(
@@ -499,6 +583,58 @@ try {
       .evaluate((element) => element.scrollWidth <= element.clientWidth),
     true,
   )
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  for (const scheme of ['dark', 'light']) {
+    await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce', forcedColors: 'none' })
+    for (const route of ['/', '/download/', '/docs/', '/privacy/']) {
+      await page.setViewportSize({ width: 1280, height: 900 })
+      await page.goto(origin + route)
+      await page.getByRole('heading', { level: 1 }).waitFor()
+      if (scheme === 'light') {
+        await page.evaluate(() => {
+          document.documentElement.dataset.theme = 'light'
+          document.documentElement.dataset.polarity = 'light'
+        })
+      }
+      await page.evaluate(axeSource)
+      const axeViolations = await page.evaluate(async () => {
+        const result = await window.axe.run(document, {
+          runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21aa'] },
+        })
+        return result.violations.map((item) => ({
+          id: item.id,
+          impact: item.impact,
+          nodes: item.nodes.map((node) => ({ html: node.html, summary: node.failureSummary })),
+        }))
+      })
+      assert.deepEqual(axeViolations, [], `${route} (${scheme}) failed axe-core WCAG 2.1 AA checks`)
+    }
+  }
+  await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce', forcedColors: 'active' })
+  await page.goto(origin + '/download/')
+  await page.getByRole('heading', { level: 1 }).waitFor()
+  const forcedChannelDiff = await page.evaluate(() => {
+    const buttons = Array.from(document.querySelectorAll('.release-channels button'))
+    const pressed = buttons.find((b) => b.getAttribute('aria-pressed') === 'true')
+    const unpressed = buttons.find((b) => b.getAttribute('aria-pressed') === 'false')
+    if (!pressed || !unpressed) return null
+    const ps = getComputedStyle(pressed)
+    const us = getComputedStyle(unpressed)
+    return {
+      pressedHasCheck: (pressed.textContent ?? '').includes('✓'),
+      unpressedHasCheck: (unpressed.textContent ?? '').includes('✓'),
+      borderDiff:
+        ps.borderTopWidth !== us.borderTopWidth || ps.borderTopColor !== us.borderTopColor,
+      underlineDiff: ps.textDecorationLine !== us.textDecorationLine,
+    }
+  })
+  assert.ok(
+    forcedChannelDiff?.pressedHasCheck &&
+      !forcedChannelDiff.unpressedHasCheck &&
+      (forcedChannelDiff.borderDiff || forcedChannelDiff.underlineDiff),
+    `Expected non-color selected channel indicator in forced colors, got ${JSON.stringify(forcedChannelDiff)}`,
+  )
+  await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce', forcedColors: 'none' })
   console.log(
     'Dovo site: production routes, canonical URLs, responsive layouts, navigation, stable/nightly selection, published release filtering, API failure fallback, actual screenshots, WebGL rendering/pause/context recovery/fallback and fleet playback/stages/reduced motion, copyable stable/nightly Linux and Homebrew setup, and custom service instructions passed.',
   )

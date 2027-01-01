@@ -11,6 +11,12 @@ export type HarnessBrandTarget = Pick<TaskHarness, 'provider'> &
     id?: string
   }
 
+export function hasAcpLaunch(
+  agent: Pick<TaskHarness, 'acpInstallationId' | 'executablePath' | 'endpoint'>,
+) {
+  return !!agent.acpInstallationId || !!agent.executablePath?.trim() || !!agent.endpoint.trim()
+}
+
 export function isAntigravityAcp(
   installationId: string | undefined,
   command: string,

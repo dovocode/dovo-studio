@@ -429,11 +429,20 @@ export class ModelSelection {
     // while HarnessAvailabilityCache enforces the shared probe concurrency bound.
     const results = await Promise.allSettled(
       agents.map(async (agent) => {
-        if (!(await this.discovery.availability.check(agent, this.registry, false, installations)))
-          return []
         const generation = configuredModelCatalogKey(agent, this.registry, installations)
+        const available = await this.discovery.availability.check(
+          agent,
+          this.registry,
+          false,
+          installations,
+        )
+        if (available === false) return []
+        if (generation !== configuredModelCatalogKey(agent, this.registry, installations))
+          throw new HttpError(409, 'Model configuration changed during discovery. Try again.')
         const adapter = await this.registry.get(agent.provider)
         const models = adapter.models
+        if (available === undefined && !models)
+          throw new Error('Harness discovery was inconclusive')
         const catalog = models
           ? await this.discovery.catalogs.get(
               generation,

@@ -1,11 +1,8 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Button } from '@dovo/studio-ui'
 import { CheckpointDiff, HighlightedCodeExcerpt } from './saved-file-diff'
-import {
-  EditableCsvViewer,
-  InteractiveJupyterViewer,
-  type CsvDraftState,
-} from './rich-data-viewers'
+import { EditableCsvViewer, InteractiveJupyterViewer } from './rich-data-viewers'
+import { useCsvDraft } from './csv-drafts'
 import { HtmlArtifactSearchAndCommentBar } from '../chat/competitive-workspace-ui'
 import type { HtmlArtifactAnnotation } from '@dovo/protocol'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
@@ -116,7 +113,6 @@ export function SavedFilePreview({
   const [attempt, setAttempt] = useState(0)
   const [addedToDraft, setAddedToDraft] = useState(false)
   const [richView, setRichView] = useState(false)
-  const [csvDrafts, setCsvDrafts] = useState<Record<string, CsvDraftState>>({})
   const [htmlAnnotations, setHtmlAnnotations] = useState<HtmlArtifactAnnotation[]>([])
   const [selectedHtmlText, setSelectedHtmlText] = useState('')
   const isHtmlPreview = /\.html?$/i.test(file.path)
@@ -171,6 +167,7 @@ export function SavedFilePreview({
     sideThreadSnapshot?.after,
     file.path,
   ])
+  const csvDraft = useCsvDraft(ownerKey)
   const { path, before, after } = file
   const checkpointFingerprint = file.preview?.savedCheckpoint?.fingerprint
   const checkpointKey =
@@ -443,22 +440,6 @@ export function SavedFilePreview({
     </Button>
   ) : null
 
-  const activeCsvDraft = csvDrafts[ownerKey]
-  const updateCsvDraft = useCallback(
-    (next: CsvDraftState | undefined) => {
-      setCsvDrafts((prev) => {
-        if (!next) {
-          if (!(ownerKey in prev)) return prev
-          const copy = { ...prev }
-          delete copy[ownerKey]
-          return copy
-        }
-        return { ...prev, [ownerKey]: next }
-      })
-    },
-    [ownerKey],
-  )
-
   if (diff && current?.preview && (hasPatchDiff || hasFullText)) {
     if (canRichView && richView && hasFullText) {
       return (
@@ -485,11 +466,10 @@ export function SavedFilePreview({
               key={ownerKey}
               initialText={diff.after}
               filePath={file.path}
-              draft={activeCsvDraft}
-              onDraftChange={updateCsvDraft}
+              retained={csvDraft}
               onSave={
                 working && taskId && connected
-                  ? async (nextText) => {
+                  ? async (nextText, expectedContents) => {
                       await request(
                         '/api/tasks/files/write',
                         {
@@ -497,7 +477,7 @@ export function SavedFilePreview({
                           checkoutId,
                           path: file.path,
                           contents: nextText,
-                          expectedContents: diff.after,
+                          expectedContents,
                         },
                         Schema.Unknown,
                       )
@@ -524,7 +504,7 @@ export function SavedFilePreview({
       >
         {isNotebook
           ? 'Open notebook view'
-          : activeCsvDraft?.dirty
+          : csvDraft[0]
             ? 'Open table view (unsaved edits)'
             : 'Open table view'}
       </Button>

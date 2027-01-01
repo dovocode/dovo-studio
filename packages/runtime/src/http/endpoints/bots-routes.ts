@@ -542,7 +542,9 @@ export function botsRoute(request: IncomingMessage, path: string, agentAccess: b
             : input.avatar
         return yield* runtimeOperation(() => {
           // Stored-secret references in resources become the saved values again.
-          const knownAgents = new Set(s.store.get().agents.map((agent) => agent.id))
+          const knownAgents = new Set(
+            s.store.agentsFor(s.store.taskSummary(input.id).repositoryId).map((agent) => agent.id),
+          )
           if (input.backupAgentId && !knownAgents.has(input.backupAgentId))
             throw new HttpError(400, 'Choose an existing backup agent.')
           if (

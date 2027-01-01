@@ -23,6 +23,7 @@ const choiceSchema = mutableStruct({
   name: Schema.String,
 })
 export const modelCatalogSchema = mutableStruct({
+  supplementalModelsUnavailable: Schema.optional(Schema.Boolean),
   harness: Schema.optional(
     mutableStruct({
       name: Schema.String,
@@ -300,8 +301,9 @@ export function modelServiceTiers(
           {
             id: saved,
             name: `${saved} (saved)`,
-            description: 'Not advertised by the current harness',
-            disabled: true,
+            ...(catalog
+              ? { description: 'Not advertised by the current harness', disabled: true }
+              : {}),
           },
         ]
       : []),
@@ -333,7 +335,7 @@ export function daybreakChoices(
       ? [
           {
             id: saved,
-            name: `${daybreakLabels[saved]} (saved; unavailable)`,
+            name: `${daybreakLabels[saved]} ${catalog?.codex ? '(saved; unavailable)' : '(saved)'}`,
           },
         ]
       : []),

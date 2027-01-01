@@ -2211,7 +2211,7 @@ export function createServices(
           const repo = repositoryId
             ? workspace.repositories.find((r) => r.id === repositoryId)
             : workspace.repositories[0]
-          const agentId = workspace.agents[0]?.id ?? 'default'
+          const defaults = store.taskDefaults(repo?.id)
           store.update((current) =>
             current.tasks.some((t) => t.id === taskId)
               ? current
@@ -2222,8 +2222,8 @@ export function createServices(
                       id: taskId,
                       title: title?.trim() || prompt.slice(0, 72),
                       repositoryId: repo?.id ?? '',
-                      agentId,
-                      execution: repo ? 'worktree' : 'main',
+                      ...defaults,
+                      agentId: '',
                       status: 'draft',
                       draft: '',
                       example: false,

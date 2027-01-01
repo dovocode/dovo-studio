@@ -70,6 +70,7 @@ import kotlin.math.hypot
 import kotlin.math.min
 
 private const val SUGGESTION_REFRESH_DELAY_MS = 55L
+private const val QUICK_AI_PROMPT_HINT = "Type a Quick AI prompt below, then tap Run Quick AI"
 
 internal fun keyHapticConstant(strength: String, isLongPress: Boolean): Int = when {
   isLongPress -> HapticFeedbackConstants.LONG_PRESS
@@ -95,6 +96,23 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
     NEW_THREAD,
     GLOBE,
     MIC,
+    SHIFT,
+    SHIFT_FILLED,
+    CAPS_LOCK,
+    BACKSPACE,
+    RETURN,
+    SEARCH,
+    SEND,
+    CHECK,
+    ARROW_UP,
+    ARROW_RIGHT,
+    TAB_NEXT,
+    TAB_PREVIOUS,
+    CLOSE,
+    PIN,
+    PIN_FILLED,
+    TRASH,
+    PAPERCLIP,
   }
 
   private class StripIconDrawable(
@@ -124,6 +142,12 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
 
       fun x(v: Float) = left + v * s
       fun y(v: Float) = top + v * s
+      fun line(vararg points: Float, close: Boolean = false) = Path().apply {
+        moveTo(x(points[0]), y(points[1]))
+        for (i in 2 until points.size step 2) lineTo(x(points[i]), y(points[i + 1]))
+        if (close) close()
+      }
+      fun stroke(vararg points: Float) = canvas.drawPath(line(*points), strokePaint)
 
       when (icon) {
         StripIcon.TOOLS_GRID -> {
@@ -210,6 +234,83 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
           canvas.drawArc(arc, 0f, 180f, false, strokePaint)
           canvas.drawLine(x(12f), y(16.8f), x(12f), y(20.5f), strokePaint)
           canvas.drawLine(x(9f), y(20.5f), x(15f), y(20.5f), strokePaint)
+        }
+        StripIcon.SHIFT, StripIcon.SHIFT_FILLED -> {
+          val arrow = line(12f, 4f, 20f, 12.5f, 16f, 12.5f, 16f, 19.5f, 8f, 19.5f, 8f, 12.5f, 4f, 12.5f, close = true)
+          if (icon == StripIcon.SHIFT_FILLED) canvas.drawPath(arrow, fillPaint)
+          canvas.drawPath(arrow, strokePaint)
+        }
+        StripIcon.CAPS_LOCK -> {
+          val arrow = line(12f, 3f, 20f, 11f, 16f, 11f, 16f, 16f, 8f, 16f, 8f, 11f, 4f, 11f, close = true)
+          canvas.drawPath(arrow, fillPaint)
+          canvas.drawPath(arrow, strokePaint)
+          stroke(8f, 20.5f, 16f, 20.5f)
+        }
+        StripIcon.BACKSPACE -> {
+          canvas.drawPath(line(9f, 5.5f, 20.5f, 5.5f, 20.5f, 18.5f, 9f, 18.5f, 3f, 12f, close = true), strokePaint)
+          stroke(12f, 9.5f, 17f, 14.5f)
+          stroke(17f, 9.5f, 12f, 14.5f)
+        }
+        StripIcon.RETURN -> {
+          stroke(19.5f, 5.5f, 19.5f, 13f, 5f, 13f)
+          stroke(9.5f, 8.5f, 5f, 13f, 9.5f, 17.5f)
+        }
+        StripIcon.SEARCH -> {
+          canvas.drawCircle(x(10.5f), y(10.5f), 6f * s, strokePaint)
+          stroke(15f, 15f, 20f, 20f)
+        }
+        StripIcon.SEND -> canvas.drawPath(line(4f, 4.5f, 20.5f, 12f, 4f, 19.5f, 7f, 12f, close = true), fillPaint)
+        StripIcon.CHECK -> stroke(5f, 12.5f, 10f, 17.5f, 19.5f, 7f)
+        StripIcon.ARROW_UP -> {
+          stroke(12f, 19.5f, 12f, 4.5f)
+          stroke(6f, 10.5f, 12f, 4.5f, 18f, 10.5f)
+        }
+        StripIcon.ARROW_RIGHT -> {
+          stroke(4.5f, 12f, 19.5f, 12f)
+          stroke(13.5f, 6f, 19.5f, 12f, 13.5f, 18f)
+        }
+        StripIcon.TAB_NEXT -> {
+          stroke(4f, 12f, 16f, 12f)
+          stroke(11f, 7f, 16f, 12f, 11f, 17f)
+          stroke(20f, 6f, 20f, 18f)
+        }
+        StripIcon.TAB_PREVIOUS -> {
+          stroke(20f, 12f, 8f, 12f)
+          stroke(13f, 7f, 8f, 12f, 13f, 17f)
+          stroke(4f, 6f, 4f, 18f)
+        }
+        StripIcon.CLOSE -> {
+          stroke(6f, 6f, 18f, 18f)
+          stroke(18f, 6f, 6f, 18f)
+        }
+        StripIcon.PIN, StripIcon.PIN_FILLED -> {
+          val head = line(9.5f, 4f, 9.5f, 10f, 6.5f, 14f, 17.5f, 14f, 14.5f, 10f, 14.5f, 4f, close = true)
+          if (icon == StripIcon.PIN_FILLED) canvas.drawPath(head, fillPaint)
+          canvas.drawPath(head, strokePaint)
+          stroke(12f, 14f, 12f, 20.5f)
+        }
+        StripIcon.TRASH -> {
+          stroke(4.5f, 6.5f, 19.5f, 6.5f)
+          stroke(9f, 6.5f, 9f, 4f, 15f, 4f, 15f, 6.5f)
+          stroke(6.5f, 6.5f, 7.5f, 20f, 16.5f, 20f, 17.5f, 6.5f)
+          stroke(10.3f, 10f, 10.3f, 16.5f)
+          stroke(13.7f, 10f, 13.7f, 16.5f)
+        }
+        StripIcon.PAPERCLIP -> {
+          val wire = Path().apply {
+            moveTo(x(16f), y(8f))
+            lineTo(x(16f), y(15.5f))
+            arcTo(RectF(x(7f), y(11f), x(16f), y(20f)), 0f, 180f)
+            lineTo(x(7f), y(6.5f))
+            arcTo(RectF(x(7f), y(3.5f), x(13f), y(9.5f)), 180f, 180f)
+            lineTo(x(13f), y(15f))
+            arcTo(RectF(x(10f), y(13.5f), x(13f), y(16.5f)), 0f, 180f)
+            lineTo(x(10f), y(8f))
+          }
+          canvas.save()
+          canvas.rotate(45f, x(12f), y(12f))
+          canvas.drawPath(wire, strokePaint)
+          canvas.restore()
         }
       }
     }
@@ -501,8 +602,8 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
   private var renderedToolsToggle: ToolsToggleContent? = null
   private var suggestionSlots = listOf<TextView>()
   private var suggestionDividers = listOf<View>()
-  private var shiftKeyView: TextView? = null
-  private var returnKeyView: TextView? = null
+  private var shiftKeyView: ImageView? = null
+  private var returnKeyView: ImageView? = null
   private var inlineThreadPromptView: TextView? = null
   private var inlineQuickAiPromptView: TextView? = null
 
@@ -656,6 +757,25 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
       addState(intArrayOf(), roundedBg(normalColor, radiusDp, strokeColor))
     }
 
+  private fun lineIcon(icon: StripIcon, tint: Int): Drawable =
+    StripIconDrawable(icon, tint, dp(1.7f).toFloat().coerceAtLeast(2f))
+
+  private fun makePanelIconButton(icon: StripIcon, desc: String, tint: Int, onClick: () -> Unit): ImageView {
+    val p = palette()
+    return ImageView(this).apply {
+      scaleType = ImageView.ScaleType.CENTER_INSIDE
+      setPadding(dp(10f), dp(7f), dp(10f), dp(7f))
+      setImageDrawable(lineIcon(icon, tint))
+      contentDescription = desc
+      background = pressableBg(Color.TRANSPARENT, withAlpha(p.modifierBg, 0.85f), 7f)
+      layoutParams = LinearLayout.LayoutParams(dp(36f), dp(30f))
+      setOnClickListener {
+        triggerHaptic(it)
+        onClick()
+      }
+    }
+  }
+
   private fun makeStripIconButton(
     icon: StripIcon,
     desc: String,
@@ -671,7 +791,7 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
       scaleType = ImageView.ScaleType.CENTER_INSIDE
       val pad = dp(7f)
       setPadding(pad, pad, pad, pad)
-      setImageDrawable(StripIconDrawable(icon, tint, dp(1.7f).toFloat().coerceAtLeast(2f)))
+      setImageDrawable(lineIcon(icon, tint))
       contentDescription = desc
       background = pressableBg(normalFill, pressedFill, 10f, stroke)
       setOnClickListener {
@@ -777,7 +897,7 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
       scaleType = ImageView.ScaleType.CENTER_INSIDE
       val pad = dp(8f)
       setPadding(pad, pad, pad, pad)
-      setImageDrawable(StripIconDrawable(StripIcon.GLOBE, p.textSecondary, dp(1.7f).toFloat().coerceAtLeast(2f)))
+      setImageDrawable(lineIcon(StripIcon.GLOBE, p.textSecondary))
       background = pressableBg(Color.TRANSPARENT, withAlpha(p.modifierBg, 0.75f), 10f)
       contentDescription = "Next keyboard"
       layoutParams = FrameLayout.LayoutParams(dp(40f), dp(36f), Gravity.START or Gravity.CENTER_VERTICAL)
@@ -800,7 +920,7 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
       scaleType = ImageView.ScaleType.CENTER_INSIDE
       val pad = dp(8f)
       setPadding(pad, pad, pad, pad)
-      setImageDrawable(StripIconDrawable(StripIcon.MIC, p.textSecondary, dp(1.7f).toFloat().coerceAtLeast(2f)))
+      setImageDrawable(lineIcon(StripIcon.MIC, p.textSecondary))
       background = pressableBg(Color.TRANSPARENT, withAlpha(p.modifierBg, 0.75f), 10f)
       contentDescription = "Dovo Dictation"
       layoutParams = FrameLayout.LayoutParams(dp(40f), dp(36f), Gravity.END or Gravity.CENTER_VERTICAL)
@@ -990,7 +1110,7 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
         val tint = if (showBackToSuggestions) p.accentBg else p.textSecondary
         val normalFill = if (showBackToSuggestions) withAlpha(p.accentBg, 0.16f) else Color.TRANSPARENT
         val stroke = if (showBackToSuggestions) withAlpha(p.accentBg, 0.36f) else Color.TRANSPARENT
-        toggle.setImageDrawable(StripIconDrawable(icon, tint, dp(1.7f).toFloat().coerceAtLeast(2f)))
+        toggle.setImageDrawable(lineIcon(icon, tint))
         toggle.background = pressableBg(normalFill, withAlpha(p.modifierBg, 0.85f), 10f, stroke)
         toggle.contentDescription = if (showBackToSuggestions) "Back to suggestions" else "Show Dovo tools"
       }
@@ -1433,7 +1553,7 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
     return DovoPredictionEngine.extractTrailingWord(before)
   }
 
-  private fun makeChip(label: String, highlighted: Boolean, onClick: () -> Unit): TextView {
+  private fun makeChip(label: String, highlighted: Boolean, icon: StripIcon? = null, onClick: () -> Unit): TextView {
     val p = palette()
     return TextView(this).apply {
       text = label
@@ -1442,6 +1562,12 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
       ellipsize = TextUtils.TruncateAt.END
       typeface = if (highlighted) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
       setTextColor(if (highlighted) Color.BLACK else p.textPrimary)
+      if (icon != null) {
+        val leading = lineIcon(icon, if (highlighted) Color.BLACK else p.textPrimary)
+        leading.setBounds(0, 0, dp(14f), dp(14f))
+        setCompoundDrawablesRelative(leading, null, null, null)
+        compoundDrawablePadding = dp(4f)
+      }
       background = roundedBg(
         if (highlighted) p.accentBg else p.surfaceElevated,
         8f,
@@ -1596,26 +1722,12 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
         is KeyAction.Backspace -> {
           state.committed = true
           backspacePointerId = pid
-          deleteBackwardChar()
+          commitKeyAction(action)
           startBackspaceRepeat()
         }
-        is KeyAction.Shift -> {
+        is KeyAction.Shift, is KeyAction.ModeSwitch, is KeyAction.SubSwitch -> {
           state.committed = true
-          handleShiftTap()
-        }
-        is KeyAction.ModeSwitch -> {
-          state.committed = true
-          layer = when (action.label) {
-            "ABC" -> Layer.LETTERS
-            "123" -> Layer.NUMBERS
-            else -> if (layer == Layer.LETTERS) Layer.NUMBERS else Layer.LETTERS
-          }
-          rebuildKeyGrid()
-        }
-        is KeyAction.SubSwitch -> {
-          state.committed = true
-          layer = if (layer == Layer.NUMBERS) Layer.SYMBOLS else Layer.NUMBERS
-          rebuildKeyGrid()
+          commitKeyAction(action)
         }
         is KeyAction.CharKey -> {
           pendingOrder.add(pid)
@@ -1756,7 +1868,20 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
       }
       is KeyAction.Space -> handleSpaceTap()
       is KeyAction.ReturnKey -> handleReturnTap()
-      else -> {}
+      is KeyAction.Backspace -> deleteBackwardChar()
+      is KeyAction.Shift -> handleShiftTap()
+      is KeyAction.ModeSwitch -> {
+        layer = when (action.label) {
+          "ABC" -> Layer.LETTERS
+          "123" -> Layer.NUMBERS
+          else -> if (layer == Layer.LETTERS) Layer.NUMBERS else Layer.LETTERS
+        }
+        rebuildKeyGrid()
+      }
+      is KeyAction.SubSwitch -> {
+        layer = if (layer == Layer.NUMBERS) Layer.SYMBOLS else Layer.NUMBERS
+        rebuildKeyGrid()
+      }
     }
   }
 
@@ -1827,6 +1952,18 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
         grid.addView(r3); keyRows.add(e3)
       }
     }
+    // The grid intercepts pointer events. Accessibility clicks commit just one key.
+    for (row in keyRows) for (entry in row) {
+      entry.view.isFocusable = true
+      entry.view.setOnClickListener {
+        triggerHaptic(it)
+        commitKeyAction(entry.action)
+        if (entry.action is KeyAction.Backspace) {
+          applyAutoCapIfNeeded()
+          refreshSuggestions()
+        }
+      }
+    }
     updateShiftAppearance()
     updateLanguageBadge()
     updateReturnKeyLabel()
@@ -1860,7 +1997,7 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
   private fun buildThirdLetterRow(rowIndex: Int): Pair<LinearLayout, List<KeyEntry>> {
     val row = createRowLayout()
     val entries = mutableListOf<KeyEntry>()
-    val shift = createModifierKey("⇧", weight = 1.35f)
+    val shift = createIconKey(StripIcon.SHIFT, "Shift", weight = 1.35f)
     shiftKeyView = shift
     row.addView(shift)
     entries.add(KeyEntry(shift, rowIndex, KeyAction.Shift, isModifier = true))
@@ -1869,7 +2006,7 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
       row.addView(btn)
       entries.add(KeyEntry(btn, rowIndex, KeyAction.CharKey(ch), isModifier = false))
     }
-    val bs = createModifierKey("⌫", weight = 1.35f)
+    val bs = createIconKey(StripIcon.BACKSPACE, "Backspace", weight = 1.35f)
     row.addView(bs)
     entries.add(KeyEntry(bs, rowIndex, KeyAction.Backspace, isModifier = true))
     return row to entries
@@ -1886,7 +2023,7 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
       row.addView(btn)
       entries.add(KeyEntry(btn, rowIndex, KeyAction.CharKey(ch), isModifier = false))
     }
-    val bs = createModifierKey("⌫", weight = 1.45f)
+    val bs = createIconKey(StripIcon.BACKSPACE, "Backspace", weight = 1.45f)
     row.addView(bs)
     entries.add(KeyEntry(bs, rowIndex, KeyAction.Backspace, isModifier = true))
     return row to entries
@@ -1936,7 +2073,7 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
       entries.add(KeyEntry(extra2, rowIndex, KeyAction.CharKey("."), isModifier = false, isNumberRow = true))
     }
 
-    val ret = createModifierKey("↵", weight = if (showFieldExtras) 1.9f else 2.05f)
+    val ret = createIconKey(StripIcon.RETURN, "New line", weight = if (showFieldExtras) 1.9f else 2.05f)
     returnKeyView = ret
     row.addView(ret)
     entries.add(KeyEntry(ret, rowIndex, KeyAction.ReturnKey, isModifier = true))
@@ -1963,6 +2100,22 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
       letterButtons.add(base to btn)
     }
     return btn
+  }
+
+  private fun createIconKey(icon: StripIcon, desc: String, weight: Float): ImageView {
+    val p = palette()
+    return ImageView(this).apply {
+      scaleType = ImageView.ScaleType.CENTER_INSIDE
+      // Rows keep 4dp above and below the key, which leaves a 22dp icon at every key height.
+      val pad = dp((rowHeightDp() - 8f - 22f) / 2f)
+      setPadding(0, pad, 0, pad)
+      setImageDrawable(lineIcon(icon, p.textPrimary))
+      contentDescription = desc
+      background = roundedBg(p.modifierBg, 8.5f)
+      layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, weight).apply {
+        setMargins(dp(3f), 0, dp(3f), 0)
+      }
+    }
   }
 
   private fun createModifierKey(label: String, weight: Float): TextView {
@@ -2047,11 +2200,13 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
       btn.text = displayChar(base)
     }
     shiftKeyView?.apply {
-      text = when (shiftState) {
-        ShiftState.LOWER -> "⇧"
-        ShiftState.ONCE -> "⬆"
-        ShiftState.CAPS_LOCK -> "⇪"
+      val (icon, desc) = when (shiftState) {
+        ShiftState.LOWER -> StripIcon.SHIFT to "Shift"
+        ShiftState.ONCE -> StripIcon.SHIFT_FILLED to "Shift on"
+        ShiftState.CAPS_LOCK -> StripIcon.CAPS_LOCK to "Caps lock on"
       }
+      setImageDrawable(lineIcon(icon, p.textPrimary))
+      contentDescription = desc
       background = roundedBg(if (shiftState == ShiftState.LOWER) p.modifierBg else p.keyPressedBg, 8.5f)
     }
   }
@@ -2082,39 +2237,26 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
   private fun updateReturnKeyLabel() {
     val p = palette()
     val btn = returnKeyView ?: return
-    if (activeOverlay == Overlay.QUICK_THREAD) {
-      btn.text = "↑"
-      btn.background = roundedBg(p.accentBg, 8.5f)
-      btn.setTextColor(Color.BLACK)
-      return
+    val (icon, desc) = when {
+      activeOverlay == Overlay.QUICK_THREAD -> StripIcon.ARROW_UP to "Start thread"
+      activeOverlay == Overlay.QUICK_AI && quickAiCustomMode -> StripIcon.SPARKLES to "Run Quick AI"
+      activeOverlay == Overlay.EMOJI && emojiSearchActive ->
+        if (emojiTab == EmojiTab.GIF) StripIcon.SEARCH to "Search GIFs" else StripIcon.CHECK to "Done"
+      fieldPolicy.noEnterAction -> StripIcon.RETURN to "New line"
+      else -> when (fieldPolicy.imeAction) {
+        EditorInfo.IME_ACTION_SEARCH -> StripIcon.SEARCH to "Search"
+        EditorInfo.IME_ACTION_SEND -> StripIcon.SEND to "Send"
+        EditorInfo.IME_ACTION_DONE -> StripIcon.CHECK to "Done"
+        EditorInfo.IME_ACTION_GO -> StripIcon.ARROW_RIGHT to "Go"
+        EditorInfo.IME_ACTION_NEXT -> StripIcon.TAB_NEXT to "Next field"
+        EditorInfo.IME_ACTION_PREVIOUS -> StripIcon.TAB_PREVIOUS to "Previous field"
+        else -> StripIcon.RETURN to "New line"
+      }
     }
-    if (activeOverlay == Overlay.QUICK_AI && quickAiCustomMode) {
-      btn.text = "✨"
-      btn.background = roundedBg(p.accentBg, 8.5f)
-      btn.setTextColor(Color.BLACK)
-      return
-    }
-    if (activeOverlay == Overlay.EMOJI && emojiSearchActive) {
-      btn.text = if (emojiTab == EmojiTab.GIF) "🔍" else "✓"
-      btn.background = roundedBg(p.accentBg, 8.5f)
-      btn.setTextColor(Color.BLACK)
-      return
-    }
-    btn.background = roundedBg(p.modifierBg, 8.5f)
-    btn.setTextColor(p.textPrimary)
-    if (fieldPolicy.noEnterAction) {
-      btn.text = "↵"
-      return
-    }
-    btn.text = when (fieldPolicy.imeAction) {
-      EditorInfo.IME_ACTION_SEARCH -> "🔍"
-      EditorInfo.IME_ACTION_SEND -> "➤"
-      EditorInfo.IME_ACTION_DONE -> "✓"
-      EditorInfo.IME_ACTION_GO -> "→"
-      EditorInfo.IME_ACTION_NEXT -> "⇥"
-      EditorInfo.IME_ACTION_PREVIOUS -> "⇤"
-      else -> "↵"
-    }
+    val runsDovoAction = isTypingInlinePrompt()
+    btn.setImageDrawable(lineIcon(icon, if (runsDovoAction) Color.BLACK else p.textPrimary))
+    btn.contentDescription = desc
+    btn.background = roundedBg(if (runsDovoAction) p.accentBg else p.modifierBg, 8.5f)
   }
 
   // MARK: - Key Handlers (Grapheme-Safe Delete, Field-Aware Space/Return/AutoCap)
@@ -2137,7 +2279,7 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
     } else if (activeOverlay == Overlay.QUICK_AI && quickAiCustomMode) {
       val tv = inlineQuickAiPromptView
       if (tv != null) {
-        tv.text = if (quickAiCustomPrompt.isEmpty()) "Type a Quick AI prompt below, then tap ✨…" else "$quickAiCustomPrompt▎"
+        tv.text = if (quickAiCustomPrompt.isEmpty()) QUICK_AI_PROMPT_HINT else "$quickAiCustomPrompt▎"
         tv.setTextColor(if (quickAiCustomPrompt.isEmpty()) p.textMuted else p.textPrimary)
         return
       }
@@ -2689,18 +2831,7 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
     }
     row.addView(label)
     if (trailing != null) row.addView(trailing)
-    val close = TextView(this).apply {
-      text = "✕"
-      textSize = 13f
-      gravity = Gravity.CENTER
-      setTextColor(p.textSecondary)
-      setPadding(dp(8f), dp(2f), dp(4f), dp(2f))
-      setOnClickListener {
-        triggerHaptic(it)
-        toggleOverlay(activeOverlay)
-      }
-    }
-    row.addView(close)
+    row.addView(makePanelIconButton(StripIcon.CLOSE, "Close $title", p.textSecondary) { toggleOverlay(activeOverlay) })
     return row
   }
 
@@ -2800,47 +2931,28 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
         }
         row.addView(tv)
         if (syncEnabled && item.source != "synced") {
+          val syncTarget = sync?.runtimeName ?: "devices"
           row.addView(
-            TextView(this).apply {
-              text = "↑"
-              textSize = 14f
-              typeface = Typeface.DEFAULT_BOLD
-              setTextColor(p.accentBg)
-              setPadding(dp(6f), dp(2f), dp(6f), dp(2f))
-              setOnClickListener {
-                triggerHaptic(it)
-                triggerClipboardSync(
-                  listOf(item),
-                  emptyList(),
-                  "Shared to ${sync?.runtimeName ?: "devices"}",
-                )
-              }
+            makePanelIconButton(StripIcon.ARROW_UP, "Share clip to $syncTarget", p.accentBg) {
+              triggerClipboardSync(listOf(item), emptyList(), "Shared to $syncTarget")
             },
           )
         }
-        val pinBtn = TextView(this).apply {
-          text = if (item.pinned) "📌" else "📍"
-          textSize = 13f
-          setPadding(dp(6f), dp(2f), dp(6f), dp(2f))
-          setOnClickListener {
-            triggerHaptic(it)
-            clipboardItems = DovoKeyboardStore.togglePin(this@DovoInputMethodService, item.id)
-            rebuildOverlay()
-          }
+        val pinBtn = makePanelIconButton(
+          if (item.pinned) StripIcon.PIN_FILLED else StripIcon.PIN,
+          if (item.pinned) "Unpin clip" else "Pin clip",
+          if (item.pinned) p.accentBg else p.textSecondary,
+        ) {
+          clipboardItems = DovoKeyboardStore.togglePin(this@DovoInputMethodService, item.id)
+          rebuildOverlay()
         }
-        val delBtn = TextView(this).apply {
-          text = "🗑"
-          textSize = 13f
-          setPadding(dp(6f), dp(2f), dp(6f), dp(2f))
-          setOnClickListener {
-            triggerHaptic(it)
-            val wasSynced = item.source == "synced"
-            deleteClip(item)
-            if (wasSynced && syncEnabled) {
-              triggerClipboardSync(emptyList(), listOf(item.id), null)
-            } else {
-              rebuildOverlay()
-            }
+        val delBtn = makePanelIconButton(StripIcon.TRASH, "Delete clip", p.textSecondary) {
+          val wasSynced = item.source == "synced"
+          deleteClip(item)
+          if (wasSynced && syncEnabled) {
+            triggerClipboardSync(emptyList(), listOf(item.id), null)
+          } else {
+            rebuildOverlay()
           }
         }
         row.addView(pinBtn)
@@ -2904,7 +3016,7 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
     }
     if (quickAiCustomMode) {
       val prompt = TextView(this).apply {
-        text = if (quickAiCustomPrompt.isEmpty()) "Type a Quick AI prompt below, then tap ✨…" else "$quickAiCustomPrompt▎"
+        text = if (quickAiCustomPrompt.isEmpty()) QUICK_AI_PROMPT_HINT else "$quickAiCustomPrompt▎"
         textSize = 13f
         setTextColor(if (quickAiCustomPrompt.isEmpty()) p.textMuted else p.textPrimary)
         setPadding(dp(4f), dp(6f), dp(4f), dp(6f))
@@ -3071,7 +3183,7 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
     chipRow.addView(makeChip("$dot${machine.name}", threadPicker == ThreadPicker.MACHINE) {
       threadPicker = if (threadPicker == ThreadPicker.MACHINE) ThreadPicker.NONE else ThreadPicker.MACHINE
       rebuildOverlay()
-    })
+    }.apply { contentDescription = "${machine.name}, ${if (machine.online) "online" else "offline"}" })
     val projectLabel = if (project?.kind == "scratch") "No Project" else (project?.name ?: "No Project")
     chipRow.addView(makeChip(projectLabel, threadPicker == ThreadPicker.PROJECT) {
       threadPicker = if (threadPicker == ThreadPicker.PROJECT) ThreadPicker.NONE else ThreadPicker.PROJECT
@@ -3082,11 +3194,11 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
       rebuildOverlay()
     })
     val attachLabel = when {
-      loadingClipboardAttachment -> "📎 Loading…"
-      includeThreadAttachment && threadAttachment != null -> "📎 ${threadAttachment!!.summary}"
-      else -> "📎 Attach clip"
+      loadingClipboardAttachment -> "Loading clip…"
+      includeThreadAttachment && threadAttachment != null -> threadAttachment!!.summary
+      else -> "Attach clip"
     }
-    chipRow.addView(makeChip(attachLabel, includeThreadAttachment && threadAttachment != null) {
+    chipRow.addView(makeChip(attachLabel, includeThreadAttachment && threadAttachment != null, StripIcon.PAPERCLIP) {
       if (loadingClipboardAttachment) return@makeChip
       if (includeThreadAttachment) {
         includeThreadAttachment = false
@@ -3493,33 +3605,15 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
 
     if (emojiSearchQuery.isNotEmpty()) {
       headerRow.addView(
-        TextView(this).apply {
-          text = "⌫"
-          textSize = 12f
-          gravity = Gravity.CENTER
-          setTextColor(p.textSecondary)
-          setPadding(dp(5f), dp(2f), dp(5f), dp(2f))
-          setOnClickListener {
-            triggerHaptic(it)
-            emojiSearchQuery = ""
-            handleEmojiSearchChanged()
-          }
+        makePanelIconButton(StripIcon.BACKSPACE, "Clear search", p.textSecondary) {
+          emojiSearchQuery = ""
+          handleEmojiSearchChanged()
         },
       )
     }
 
     headerRow.addView(
-      TextView(this).apply {
-        text = "✕"
-        textSize = 13f
-        gravity = Gravity.CENTER
-        setTextColor(p.textSecondary)
-        setPadding(dp(6f), dp(2f), dp(4f), dp(2f))
-        setOnClickListener {
-          triggerHaptic(it)
-          toggleOverlay(Overlay.EMOJI)
-        }
-      },
+      makePanelIconButton(StripIcon.CLOSE, "Close emoji and GIFs", p.textSecondary) { toggleOverlay(Overlay.EMOJI) },
     )
     container.addView(headerRow)
 
@@ -3566,6 +3660,7 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
           dock.addView(
             TextView(this).apply {
               text = cat.iconLabel
+              contentDescription = cat.title
               textSize = 14f
               gravity = Gravity.CENTER
               background = roundedBg(if (active) p.accentBg else Color.TRANSPARENT, 7f)
@@ -3580,18 +3675,9 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
           )
         }
         dock.addView(
-          TextView(this).apply {
-            text = "⌫"
-            textSize = 15f
-            gravity = Gravity.CENTER
-            setTextColor(p.textPrimary)
-            background = roundedBg(p.modifierBg, 7f)
-            layoutParams = LinearLayout.LayoutParams(dp(36f), dp(28f))
-            setOnClickListener {
-              triggerHaptic(it)
-              deleteBackwardChar(byWord = false)
-            }
-          },
+          makePanelIconButton(StripIcon.BACKSPACE, "Backspace", p.textPrimary) {
+            deleteBackwardChar(byWord = false)
+          }.apply { background = roundedBg(p.modifierBg, 7f) },
         )
         container.addView(dock)
       }

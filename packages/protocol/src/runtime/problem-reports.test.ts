@@ -141,6 +141,7 @@ it('offers only connected computers that support reports and have projectless th
     overview('old', false),
     overview('offline', true, false),
   ])
+  expect(targets.map((target) => target.connected)).toEqual([true, true, false])
   expect(targets.map((target) => [target.profile.id, target.supported, target.available])).toEqual([
     ['new', true, true],
     ['old', false, false],

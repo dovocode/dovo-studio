@@ -15,6 +15,7 @@ import {
   mutableStruct,
   resolveTaskDefaults,
   runtimeComputerName,
+  runtimeReachability,
   RuntimeRequestError,
   sameRuntimeConnection,
   type BotCreate,
@@ -108,14 +109,14 @@ type HostStatus = {
   detail: string
 }
 function hostStatus(entry: RuntimeOverview): HostStatus {
-  if (!entry.connected)
+  if (runtimeReachability(entry) === 'offline')
     return {
       ready: false,
       tone: 'offline',
       label: 'Offline',
       detail: 'Reconnect this computer to create a Bot.',
     }
-  if (!entry.snapshot)
+  if (!entry.connected || !entry.snapshot)
     return {
       ready: false,
       tone: 'offline',

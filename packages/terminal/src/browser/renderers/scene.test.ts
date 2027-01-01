@@ -1,3 +1,4 @@
+import { contrastRatio } from '../contrast'
 import { afterEach, expect, it, vi } from 'vite-plus/test'
 import type {
   TerminalRenderCell,
@@ -394,4 +395,27 @@ it('surfaces a persistent loss once without callbacks and cancels timers on disp
   vi.advanceTimersByTime(5000)
   expect(onPermanentLoss).not.toHaveBeenCalled()
   vi.useRealTimers()
+})
+
+it('keeps faint ANSI text legible in the WebGL glyph atlas', () => {
+  const opacities: number[] = []
+  const draw = vi.spyOn(FakeContext.prototype, 'fillText').mockImplementation(function (
+    this: FakeContext,
+  ) {
+    opacities.push(this.globalAlpha)
+  })
+  try {
+    const atlas = new GlyphAtlas(32, 2)
+    atlas.scene(
+      frame([{ ...cell('B'), flags: 128, foreground: 'rgb(128,128,128)' }]),
+      options,
+      16,
+      8,
+    )
+    expect(opacities).toHaveLength(1)
+    const channel = Math.round(128 * opacities[0])
+    expect(contrastRatio(channel * 0x010101, 0)).toBeGreaterThanOrEqual(4.5)
+  } finally {
+    draw.mockRestore()
+  }
 })

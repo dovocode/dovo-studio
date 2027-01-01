@@ -937,3 +937,19 @@ it('normalizes "none" reasoning to empty when the chosen candidate exposes no re
     await s.close()
   }
 })
+
+it('lets Tune discover a live catalog when the availability probe times out', async () => {
+  const s = setup('auto')
+  try {
+    s.setProvider('codex')
+    const get = s.get.getMockImplementation()!
+    s.get.mockImplementation(async (provider) => ({
+      ...(await get(provider)),
+      probe: async () => ({ provider, available: false, transient: true, detail: 'Timeout' }),
+    }))
+    await runClientEffect(s.selection.resolveEffect('task'))
+    expect(s.store.task('task').harness?.model).toBe('codex-large')
+  } finally {
+    await s.close()
+  }
+})

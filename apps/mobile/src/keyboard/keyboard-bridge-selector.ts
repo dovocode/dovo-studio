@@ -49,7 +49,7 @@ function keyboardTaskKey(task: Task): string {
   return key
 }
 
-function sameApprovals(
+function sameInputMetadata(
   a: readonly { id: string; taskId: string; title?: string; detail?: string }[] | undefined,
   b: readonly { id: string; taskId: string; title?: string; detail?: string }[] | undefined,
 ): boolean {
@@ -61,42 +61,6 @@ function sameApprovals(
       a[i]?.taskId !== b[i]?.taskId ||
       a[i]?.title !== b[i]?.title ||
       a[i]?.detail !== b[i]?.detail
-    )
-      return false
-  }
-  return true
-}
-
-function sameQuestions(
-  a:
-    | readonly {
-        id: string
-        taskId: string
-        routing?: string
-        prompt: { title?: string; questions: readonly { header?: string; question?: string }[] }
-      }[]
-    | undefined,
-  b:
-    | readonly {
-        id: string
-        taskId: string
-        routing?: string
-        prompt: { title?: string; questions: readonly { header?: string; question?: string }[] }
-      }[]
-    | undefined,
-): boolean {
-  if (a === b) return true
-  if (!a || !b || a.length !== b.length) return false
-  for (let i = 0; i < a.length; i++) {
-    const qa = a[i]
-    const qb = b[i]
-    if (
-      qa?.id !== qb?.id ||
-      qa?.taskId !== qb?.taskId ||
-      qa?.routing !== qb?.routing ||
-      qa?.prompt.title !== qb?.prompt.title ||
-      qa?.prompt.questions[0]?.header !== qb?.prompt.questions[0]?.header ||
-      qa?.prompt.questions[0]?.question !== qb?.prompt.questions[0]?.question
     )
       return false
   }
@@ -115,6 +79,7 @@ function sameKeyboardOverview(a: RuntimeOverview, b: RuntimeOverview): boolean {
     before.runtimeHost !== after.runtimeHost ||
     before.quickAiSupported !== after.quickAiSupported ||
     before.threadStartSupported !== after.threadStartSupported ||
+    before.panicRelockPauseAllAgentsSupported !== after.panicRelockPauseAllAgentsSupported ||
     before.runtimeDictationSupported !== after.runtimeDictationSupported ||
     before.dictationModelSelectionSupported !== after.dictationModelSelectionSupported ||
     before.tinyAsrSupported !== after.tinyAsrSupported ||
@@ -124,8 +89,10 @@ function sameKeyboardOverview(a: RuntimeOverview, b: RuntimeOverview): boolean {
     !sameStructural(before.acpInstallations, after.acpInstallations) ||
     !sameStructural(before.workspace.repositories, after.workspace.repositories) ||
     !sameStructural(before.workspace.agents, after.workspace.agents) ||
-    !sameApprovals(before.approvals, after.approvals) ||
-    !sameQuestions(before.questions, after.questions)
+    !sameInputMetadata(before.approvals, after.approvals) ||
+    before.decisionDeckSupported !== after.decisionDeckSupported ||
+    !sameStructural(before.questions, after.questions) ||
+    !sameInputMetadata(before.secureInputs, after.secureInputs)
   )
     return false
   const tasksA = before.workspace.tasks
@@ -148,6 +115,7 @@ export const selectKeyboardBridgeRuntime = (runtime: Runtime) => ({
   overviews: runtime.overviews,
   selectedId: runtime.profile?.id ?? null,
   readRuntime: runtime.readRuntime,
+  registryLoaded: runtime.registryLoaded,
 })
 
 export function sameKeyboardBridgeRuntime(
@@ -155,6 +123,7 @@ export function sameKeyboardBridgeRuntime(
   b: ReturnType<typeof selectKeyboardBridgeRuntime>,
 ): boolean {
   return (
+    a.registryLoaded === b.registryLoaded &&
     a.selectedId === b.selectedId &&
     a.readRuntime === b.readRuntime &&
     a.profiles === b.profiles &&

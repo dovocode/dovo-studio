@@ -166,7 +166,7 @@ export interface AgentAdapter {
   ) => Promise<import('@dovo/protocol').NativeThreadEntry[] | undefined>
   models?: (agent: AgentDiscovery, launch?: AcpLaunch) => Promise<ModelCatalog>
   run: (run: AgentRun) => Promise<void>
-  probe: (agent: Agent, launch?: AcpLaunch) => Promise<ProviderStatus>
+  probe: (agent: Agent, launch?: AcpLaunch) => Promise<ProviderStatus & { transient?: boolean }>
   /** Proactively warm a background spare process for faster next-thread startup. */
   prewarm?: (
     agent: Agent,

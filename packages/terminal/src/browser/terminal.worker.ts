@@ -15,7 +15,7 @@ import { decodeTerminalStreamFrame } from '@dovo/protocol/terminal-stream'
 import { startSocketHeartbeat } from '@dovo/client-runtime/socket-heartbeat'
 import { terminalInputFrames } from '@dovo/client-runtime/terminal-input'
 import { bracketPaste } from './bracketed-paste'
-import { isGraphicsCodepoint, readableForeground } from './contrast'
+import { FAINT, isGraphicsCodepoint, readableForeground } from './contrast'
 import { RenderScheduler } from './render-scheduler'
 import { createTerminalRenderer, RendererInitializationError } from './renderers'
 import {
@@ -387,7 +387,7 @@ function draw() {
           cell &&
           cell.codepoint > 32 &&
           // The theme's own text and background are the user's choice.
-          (cellFg !== defaultForeground || cellBg !== defaultBackground) &&
+          (flags & FAINT || cellFg !== defaultForeground || cellBg !== defaultBackground) &&
           !isGraphicsCodepoint(cell.codepoint)
         ) {
           const text = inverse ? cellBg : cellFg

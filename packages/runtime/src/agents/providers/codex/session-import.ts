@@ -5,7 +5,6 @@ import { isAbsolute, join, relative, resolve } from 'node:path'
 import {
   decode,
   defaultTaskHarness,
-  resolveTaskAgent,
   taskHarnessSchema,
   type Agent,
   type Task,
@@ -62,7 +61,7 @@ export class CodexSessionImports {
       throw new HttpError(404, 'Choose a project first')
     const defaults = this.store.taskDefaults(repository.id)
     const saved = input.agentId
-      ? this.store.get().agents.find((agent) => agent.id === input.agentId)
+      ? this.store.agentsFor(repository.id).find((agent) => agent.id === input.agentId)
       : undefined
     if (input.agentId && !saved) throw new HttpError(404, 'Codex configuration no longer exists')
     const harness =
@@ -99,7 +98,7 @@ export class CodexSessionImports {
       .tasks.find(
         (task) =>
           task.importedCodexSession?.key === key ||
-          (resolveTaskAgent(task, this.store.get().agents)?.provider === 'codex' &&
+          (this.store.taskAgent(task)?.provider === 'codex' &&
             (task.sessionId === id ||
               task.subagents?.some((child) => child.id === id || child.sessionId === id))),
       )

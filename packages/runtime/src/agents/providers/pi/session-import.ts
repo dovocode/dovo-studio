@@ -42,7 +42,7 @@ export class PiSessionImports {
     if (!repository || repository.kind === 'scratch')
       throw new HttpError(404, 'Choose a project first')
     const saved = input.agentId
-      ? this.store.get().agents.find((agent) => agent.id === input.agentId)
+      ? this.store.agentsFor(repository.id).find((agent) => agent.id === input.agentId)
       : undefined
     if (input.agentId && !saved) throw new HttpError(404, 'Pi configuration no longer exists')
     const defaults = this.store.taskDefaults(repository.id)

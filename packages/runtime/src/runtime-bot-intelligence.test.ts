@@ -504,3 +504,22 @@ describe('BotIntelligenceStore — Smart Bots & Smart Bot-Started Threads', () =
     ).toThrow(/not found/)
   })
 })
+
+it('can escalate to a built-in Closer without saved agents', () => {
+  const { s, store, botIntelligence } = createBotHarness()
+  store.update((w) => ({
+    ...w,
+    agents: [],
+    tasks: [
+      {
+        ...store.task('recent-fail'),
+        id: 'new-task',
+        agentId: 'dovo:claude',
+        bot: undefined,
+        status: 'draft',
+      },
+    ],
+  }))
+  botIntelligence.escalateBotThreadToCloser(s, 'new-task')
+  expect(store.task('new-task').harness?.provider).toBe('codex')
+})

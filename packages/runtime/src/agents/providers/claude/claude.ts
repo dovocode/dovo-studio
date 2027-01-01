@@ -1,3 +1,4 @@
+import { probeResult } from '../shared/probe.js'
 import { spawnHarness } from '../../../sandbox/launcher.js'
 import { stopOwnedChild } from '../../execution/stop-owned-child.js'
 import { checkedPolicyRun, toolPolicyDisposition } from '../shared/permission-policy.js'
@@ -1119,7 +1120,7 @@ export function createClaudeAdapter(): AgentAdapter {
     models: claudeModels,
     probe: async (agent) => ({
       provider: 'claude',
-      available: await claudeAuthenticated(agent),
+      ...probeResult(await claudeAuthenticated(agent)),
       detail:
         'Requires Claude CLI authenticated on this runtime host, using a Claude login or supported API credentials.',
     }),

@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { Pressable, StyleSheet, View, type ViewStyle } from 'react-native'
-import { designTokens } from '@dovo/design'
 import { Text } from '../content/text'
+import { touchTarget } from '../touch-target'
 import { useTheme } from '../theme'
 import { Icon, type IconName } from './icon'
 
@@ -9,7 +9,7 @@ const capsuleHeight = 32
 
 /** Keep a row of chips at its visible height while each chip owns a full touch target. */
 export const chipRow = {
-  marginVertical: (capsuleHeight - designTokens.touchTarget) / 2,
+  marginVertical: (capsuleHeight - touchTarget) / 2,
 } satisfies ViewStyle
 
 /** One capsule for filters, scopes and quick actions. The touch target is part of its layout
@@ -60,8 +60,8 @@ export function Chip({
       disabled={disabled}
       onPress={onPress}
       style={{
-        minHeight: designTokens.touchTarget,
-        minWidth: designTokens.touchTarget,
+        minHeight: touchTarget,
+        minWidth: touchTarget,
         maxWidth: '100%',
         flexShrink: 1,
         justifyContent: 'center',
@@ -78,7 +78,7 @@ export function Chip({
             minHeight: capsuleHeight,
             paddingHorizontal: 12,
             paddingVertical: 4,
-            borderRadius: designTokens.touchTarget / 2,
+            borderRadius: touchTarget / 2,
             borderWidth: highContrast ? 1 : StyleSheet.hairlineWidth,
             borderColor:
               tone === 'warning' || tone === 'danger'

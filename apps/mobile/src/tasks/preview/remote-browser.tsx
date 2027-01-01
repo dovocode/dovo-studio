@@ -51,6 +51,7 @@ import {
   type SavedBrowserDownload,
 } from './browser-download'
 import { mutableArray } from '@dovo/protocol'
+import { userErrorMessage } from '../../runtime/diagnostics/error-message'
 
 const browserDiagnosticsSchema = mutableStruct({
   logs: mutableArray(
@@ -1011,7 +1012,10 @@ function RemoteBrowserContent({
                       nativeEffect(() => openLink(lastAddress.current, true)).pipe(
                         Effect.catch((error) =>
                           nativeEffect(() =>
-                            Alert.alert(uiText('Could not open browser'), String(error)),
+                            Alert.alert(
+                              uiText('Could not open browser'),
+                              userErrorMessage(error, uiText),
+                            ),
                           ),
                         ),
                       ),
@@ -1043,10 +1047,7 @@ function RemoteBrowserContent({
                 },
               })
             } catch (cause) {
-              Alert.alert(
-                uiText('Could not navigate'),
-                cause instanceof Error ? cause.message : String(cause),
-              )
+              Alert.alert(uiText('Could not navigate'), userErrorMessage(cause, uiText))
             }
           }}
           onBack={() => post({ type: 'input', input: { type: 'back' } })}

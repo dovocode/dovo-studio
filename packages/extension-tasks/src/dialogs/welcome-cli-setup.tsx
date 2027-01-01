@@ -97,6 +97,7 @@ export function PdfPasswordPrompt({
           type="password"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
+          aria-label="PDF password"
           placeholder="PDF password"
           className="h-8 flex-1 text-xs"
         />

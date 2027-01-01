@@ -53,7 +53,7 @@ export function BotDvrScrubber({
           disabled={index <= 0}
           onClick={() => select(index - 1)}
         >
-          <ChevronLeft aria-hidden="true" className="size-4" />
+          <ChevronLeft aria-hidden="true" className="size-4 rtl:rotate-180" />
         </IconButton>
         <input
           type="range"
@@ -71,7 +71,7 @@ export function BotDvrScrubber({
           disabled={index >= timeline.length - 1}
           onClick={() => select(index + 1)}
         >
-          <ChevronRight aria-hidden="true" className="size-4" />
+          <ChevronRight aria-hidden="true" className="size-4 rtl:rotate-180" />
         </IconButton>
         {selected !== undefined && (
           <Button size="sm" variant="ghost" onClick={() => setSelected(undefined)}>

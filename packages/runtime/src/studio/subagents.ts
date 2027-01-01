@@ -220,36 +220,46 @@ export async function spawnChild(s: Services, input: SubagentSpawn, supplied?: S
         pending.set(input.taskId, (pending.get(input.taskId) ?? 0) + 1)
         try {
           const control = { ...policy, readOnly: false }
+          const inheritTarget =
+            !input.agentId && !input.provider && policy.permissions.provider === 'acp'
           const discovered = await discoverTargetCached(
             s,
-            input.taskId,
+            input,
             runtimeId,
             repositoryId,
             control,
+            inheritTarget,
           )
           if (discovered.capabilities?.targetedSubagents !== 1)
             throw new HttpError(
               409,
               'Update the target runtime before launching targeted child agents',
             )
-          if (input.agentId && !discovered.agents.some((agent) => agent.id === input.agentId))
-            throw new HttpError(404, 'Named agent configuration not found in the target project')
           const preset = input.agentId
             ? discovered.agents.find((agent) => agent.id === input.agentId)
             : undefined
+          if (input.agentId && !preset)
+            throw new HttpError(404, 'Named agent configuration not found in the target project')
           if (preset && input.provider && input.provider !== preset.provider)
             throw new HttpError(400, 'The selected configuration uses another harness')
           if (!input.agentId && input.provider === 'acp')
             throw new HttpError(400, 'ACP requires a named configuration on the target computer')
-          // Targeted spawns from an ACP parent inherit the target project's configured default
-          // agent when neither agentId nor provider is chosen, rather than constructing an empty ACP harness.
-          const inheritTarget =
-            !input.agentId && !input.provider && policy.permissions.provider === 'acp'
+          const destination = inheritTarget
+            ? discovered.projects?.find((project) => project.id === repositoryId)?.defaults?.harness
+            : undefined
+          if (inheritTarget && !destination)
+            throw new HttpError(
+              409,
+              'The target project did not report its default harness. Choose a provider or a named configuration.',
+            )
           const parsedPresetProvider = preset
             ? decodeResult(providerSchema, preset.provider).data
             : undefined
           const targetProvider =
-            parsedPresetProvider ?? input.provider ?? policy.permissions.provider
+            parsedPresetProvider ??
+            input.provider ??
+            destination?.provider ??
+            policy.permissions.provider
           const resolved = resolveDelegatedPermission(
             policy.permissions,
             targetProvider,
@@ -725,14 +735,29 @@ export async function waitChild(
   }
   return result
 }
-type DiscoveredTarget = {
-  readonly agents: readonly {
-    readonly id: string
-    readonly provider: string
-    readonly permission?: SubagentSpawn['permission']
-  }[]
-  readonly capabilities?: { readonly targetedSubagents: number }
-}
+const discoveredTargetSchema = Schema.Struct({
+  agents: Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      provider: Schema.String,
+      permission: Schema.optional(agentSchema.fields.permission),
+    }),
+  ),
+  capabilities: Schema.optional(
+    Schema.Struct({ targetedSubagents: Schema.optional(Schema.Number) }),
+  ),
+  projects: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        id: Schema.String,
+        defaults: Schema.optional(
+          Schema.Struct({ harness: Schema.optional(Schema.Struct({ provider: providerSchema })) }),
+        ),
+      }),
+    ),
+  ),
+})
+type DiscoveredTarget = typeof discoveredTargetSchema.Type
 const DISCOVER_CACHE_TTL_MS = 30_000
 const discoverCaches = new WeakMap<
   Services,
@@ -741,59 +766,54 @@ const discoverCaches = new WeakMap<
 
 function discoverTargetCached(
   s: Services,
-  taskId: string,
-  runtimeId: string | undefined,
-  repositoryId: string | undefined,
+  input: SubagentSpawn,
+  runtimeId: string,
+  repositoryId: string,
   control: StudioPolicy,
+  inheritTarget: boolean,
 ): Promise<DiscoveredTarget> {
   let map = discoverCaches.get(s)
   if (!map) {
     map = new Map()
     discoverCaches.set(s, map)
   }
-  const cacheKey = `${runtimeId ?? 'local'}\0${repositoryId ?? ''}`
+  const cacheKey = JSON.stringify([runtimeId, repositoryId, inheritTarget])
   const now = Date.now()
   const existing = map.get(cacheKey)
-  if (existing?.value && existing.expiresAt > now) {
-    return Promise.resolve(existing.value)
+  if (!inheritTarget && existing?.value && existing.expiresAt > now) {
+    const cached = existing.value
+    const preset = cached.agents.find((agent) => agent.id === input.agentId)
+    if (
+      cached.capabilities?.targetedSubagents === 1 &&
+      (!input.agentId || (preset && (!input.provider || preset.provider === input.provider)))
+    )
+      return Promise.resolve(cached)
   }
   if (existing?.pending) {
     return existing.pending
   }
   const pending = routedStudioTool(
     s,
-    taskId,
+    input.taskId,
     'discover',
     {
       repositoryId: repositoryId === SCRATCH_PROJECT_ID ? undefined : repositoryId,
-      include: ['agents', 'capabilities'],
+      include: inheritTarget ? ['agents', 'capabilities', 'projects'] : ['agents', 'capabilities'],
     },
     runtimeId,
     () => {},
     control,
-  ).then(
-    (raw) => {
-      const value = decode(
-        Schema.Struct({
-          agents: Schema.Array(
-            Schema.Struct({
-              id: Schema.String,
-              provider: Schema.String,
-              permission: Schema.optional(agentSchema.fields.permission),
-            }),
-          ),
-          capabilities: Schema.optional(Schema.Struct({ targetedSubagents: Schema.Number })),
-        }),
-        raw,
-      )
-      map.set(cacheKey, { value, expiresAt: Date.now() + DISCOVER_CACHE_TTL_MS })
+  )
+    .then((raw) => {
+      const value = decode(discoveredTargetSchema, raw)
+      if (map.get(cacheKey)?.pending === pending)
+        map.set(cacheKey, { value, expiresAt: Date.now() + DISCOVER_CACHE_TTL_MS })
       return value
-    },
-    (error) => {
+    })
+    .catch((error: unknown) => {
       if (map.get(cacheKey)?.pending === pending) map.delete(cacheKey)
       throw error
-    },
-  )
+    })
   map.set(cacheKey, { expiresAt: now + DISCOVER_CACHE_TTL_MS, pending })
   return pending
 }

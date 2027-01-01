@@ -8,6 +8,7 @@
     "./browser-startup": "./src/browser/browser-startup.tsx",
     "./thread-share": "./src/thread-share.tsx",
     "./approval-details": "./src/chat/actions/approval-details.tsx",
+    "./error-text": "./src/error-text.ts",
     "./mcp-editor": "./src/resources/mcp-editor.tsx",
     "./terminal-session": "./src/terminal/terminal-session.tsx",
     "./styles.css": "./src/styles.css"

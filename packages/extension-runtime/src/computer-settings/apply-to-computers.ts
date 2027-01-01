@@ -1,3 +1,5 @@
+import { errorText } from '../error-text'
+
 export type ComputerChange = { id: string; name: string; current: unknown; next: unknown }
 /** What one computer has now and what it would get, or why nothing can be written there. */
 export type ComputerValue =
@@ -11,9 +13,6 @@ export type ApplyReceipt = {
 export const changedSinceMessage = 'This setting changed on that computer. Preview it again.'
 
 export const sameValue = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
-
-export const errorText = (cause: unknown) =>
-  cause instanceof Error ? cause.message : String(cause)
 
 /** The computers whose value would really change. */
 export function pendingChanges(values: readonly ComputerValue[]): ComputerChange[] {

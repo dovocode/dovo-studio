@@ -113,6 +113,7 @@ export function BotTemplateGalleryAndImport({
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
+              aria-label={uiText('Search Bot templates')}
               placeholder={uiText('Search 27 starter Bot templates…')}
               className="h-8 flex-1 text-xs"
             />
@@ -150,6 +151,7 @@ export function BotTemplateGalleryAndImport({
             <Input
               value={importPath}
               onChange={(e) => setImportPath(e.target.value)}
+              aria-label={uiText('Local folder path')}
               placeholder={uiText('Local folder path (Orca, OpenBot, Claude, Codex, or Markdown)…')}
               className="h-8 flex-1 text-xs"
               disabled={!connected || scanning}

@@ -685,6 +685,7 @@ try {
       assert.equal(await toggle.isChecked(), checked)
       const colors = await toggle.evaluate((el) => {
         const root = getComputedStyle(el)
+        const track = getComputedStyle(el.querySelector('[data-slot="switch-track"]') ?? el)
         const thumb = getComputedStyle(el.querySelector('[data-slot="switch-thumb"]'))
         const probe = document.createElement('span')
         probe.style.color = 'ButtonText'
@@ -692,7 +693,7 @@ try {
         const buttonText = getComputedStyle(probe).color
         probe.remove()
         return {
-          trackBorder: root.borderColor,
+          trackBorder: track.borderColor,
           thumbBorder: thumb.borderColor,
           thumbFill: thumb.backgroundColor,
           buttonText,
@@ -700,6 +701,11 @@ try {
           outline: root.outlineWidth,
         }
       })
+      const switchBox = await toggle.boundingBox()
+      assert.ok(
+        switchBox && switchBox.width >= 24 && switchBox.height >= 24,
+        `${mode}: desktop switch meets 24px minimum target (${switchBox?.width}x${switchBox?.height})`,
+      )
       assert.equal(colors.trackBorder, colors.buttonText, `${mode}: forced track boundary`)
       assert.equal(colors.thumbBorder, colors.buttonText, `${mode}: forced thumb boundary`)
       assert.equal(colors.thumbBorderWidth, '1px')
@@ -720,6 +726,11 @@ try {
   await mount(phone)
   for (const radio of await phone.getByRole('radio').all())
     assert.ok((await radio.boundingBox()).height >= 44, 'Touch options keep a 44px target')
+  const touchSwitchBox = await phone.getByRole('switch', { name: 'Switch' }).boundingBox()
+  assert.ok(
+    touchSwitchBox && touchSwitchBox.width >= 44 && touchSwitchBox.height >= 44,
+    `Touch switch keeps a 44px target (${touchSwitchBox?.width}x${touchSwitchBox?.height})`,
+  )
   await phone.getByRole('radio', { name: 'Comfortable', exact: true }).tap()
   assert.equal(
     await phone.getByRole('radio', { name: 'Comfortable', exact: true }).isChecked(),

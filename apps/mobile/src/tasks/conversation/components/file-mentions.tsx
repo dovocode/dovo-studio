@@ -17,7 +17,7 @@ import {
   insertModelMention,
   modelMentionReasoningCapabilitiesNote,
   type Agent,
-  type HarnessBrandTarget,
+  type AgentDiscovery,
   type HarnessIconProvider,
   type RuntimeIcon,
   commandSuggestions,
@@ -102,7 +102,7 @@ export function FileMentions({
   text: string
   caret: number
   resources: ResourceSettings
-  agents: readonly (Pick<Agent, 'id' | 'name'> & HarnessBrandTarget)[]
+  agents: readonly (Pick<Agent, 'id' | 'name'> & AgentDiscovery)[]
   provider?: string
   antigravity?: boolean
   onChange: (text: string) => void

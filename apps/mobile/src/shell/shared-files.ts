@@ -11,12 +11,21 @@ import {
 } from '@dovo/protocol'
 import { Schema } from 'effect'
 import type { SharedHandoff, SharedFile } from './shared-inbox'
-import { InvalidSharedHandoff, SHARED_DRAFT_BUDGET } from './shared-inbox'
+import {
+  InvalidSharedHandoff,
+  SHARED_DRAFT_BUDGET,
+  shareIntentSchema,
+  shareDestinationSchema,
+} from './shared-inbox'
 
 const bridge = requireOptionalNativeModule<{
+  addListener?: (name: 'onSharePublished', listener: () => void) => { remove: () => void }
   pending: () => Promise<string>
   acknowledge: (id: string) => Promise<void>
 }>('DovoShareInbox')
+export function watchSharedHandoffs(listener: () => void) {
+  return bridge?.addListener?.('onSharePublished', listener)
+}
 const root = () => new Directory(Paths.document, 'shared-drafts')
 const handoffSchema = mutableStruct({
   id: uuidSchema,
@@ -30,6 +39,8 @@ const handoffSchema = mutableStruct({
   ),
   targetThreadId: Schema.optional(Schema.String),
   targetRuntimeId: Schema.optional(Schema.String),
+  destination: Schema.optional(shareDestinationSchema),
+  shareIntent: Schema.optional(shareIntentSchema),
   note: Schema.optional(Schema.String),
   error: Schema.optional(Schema.String),
 })

@@ -1,6 +1,6 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useId, useState } from 'react'
-import { useSharingPeople, type SharingPeople } from '@dovo/studio-core'
+import { useConfirmation, useSharingPeople, type SharingPeople } from '@dovo/studio-core'
 import type { AccountClient, PeopleAction } from '@dovo/protocol'
 import { Button } from './components/ui/button'
 import { Input } from './components/ui/input'
@@ -25,7 +25,12 @@ export function SharingPeopleManager({
   const [friend, setFriend] = useState(''),
     [name, setName] = useState(''),
     [invite, setInvite] = useState<Record<string, string>>({})
-  const [confirmation, setConfirmation] = useState<{ text: string; action: PeopleAction }>()
+  const confirm = useConfirmation(userId)
+  const confirmChange = async (title: string, description: string, action: PeopleAction) => {
+    if (await confirm({ title, description, confirmLabel: uiText('Confirm'), destructive: true })) {
+      await people.run(action)
+    }
+  }
   const run = (action: PeopleAction) => {
     void people.run(action)
   }
@@ -96,13 +101,15 @@ export function SharingPeopleManager({
                 variant="ghost"
                 disabled={people.busy}
                 onClick={() =>
-                  setConfirmation({
-                    text:
-                      person.status === 'accepted'
-                        ? `Remove ${person.name} as a friend? Existing shared invitations keep working until you remove their access.`
-                        : 'Remove this friend request?',
-                    action: { action: 'removeFriend', userId: person.id },
-                  })
+                  void confirmChange(
+                    person.status === 'accepted'
+                      ? uiText('Remove friend')
+                      : uiText('Remove this friend request?'),
+                    person.status === 'accepted'
+                      ? `Remove ${person.name} as a friend? Existing shared invitations keep working until you remove their access.`
+                      : person.name,
+                    { action: 'removeFriend', userId: person.id },
+                  )
                 }
               >
                 {person.status === 'accepted'
@@ -200,14 +207,11 @@ export function SharingPeopleManager({
                         variant="ghost"
                         disabled={people.busy}
                         onClick={() =>
-                          setConfirmation({
-                            text: `Remove ${member.name} from ${org.name}? Their organisation sharing links will stop working.`,
-                            action: {
-                              action: 'removeMember',
-                              organizationId: org.id,
-                              userId: member.id,
-                            },
-                          })
+                          void confirmChange(
+                            uiText('Remove member'),
+                            `Remove ${member.name} from ${org.name}? Their organisation sharing links will stop working.`,
+                            { action: 'removeMember', organizationId: org.id, userId: member.id },
+                          )
                         }
                       >
                         Remove member
@@ -249,16 +253,17 @@ export function SharingPeopleManager({
                   variant="ghost"
                   disabled={people.busy}
                   onClick={() =>
-                    setConfirmation({
-                      text:
-                        org.ownerId === userId
-                          ? `Delete ${org.name}? All organisation sharing links will stop working. Threads, artifacts and personal invitations remain.`
-                          : `Leave ${org.name}? You will lose access through its sharing links.`,
-                      action:
-                        org.ownerId === userId
-                          ? { action: 'deleteOrganization', organizationId: org.id }
-                          : { action: 'removeMember', organizationId: org.id, userId },
-                    })
+                    void confirmChange(
+                      org.ownerId === userId
+                        ? uiText('Delete organisation')
+                        : uiText('Leave organisation'),
+                      org.ownerId === userId
+                        ? `Delete ${org.name}? All organisation sharing links will stop working. Threads, artifacts and personal invitations remain.`
+                        : `Leave ${org.name}? You will lose access through its sharing links.`,
+                      org.ownerId === userId
+                        ? { action: 'deleteOrganization', organizationId: org.id }
+                        : { action: 'removeMember', organizationId: org.id, userId },
+                    )
                   }
                 >
                   {org.ownerId === userId
@@ -279,36 +284,13 @@ export function SharingPeopleManager({
             </option>
           ))}
       </datalist>
-      {confirmation && (
-        <div
-          className="space-y-2 rounded-lg border p-3"
-          role="group"
-          aria-label="Confirm people change"
-        >
-          <p>{confirmation.text}</p>
-          <div className="flex gap-2">
-            <Button
-              variant="destructive"
-              disabled={people.busy}
-              onClick={() => {
-                void people.run(confirmation.action).then((ok) => {
-                  if (ok) setConfirmation(undefined)
-                })
-              }}
-            >
-              {uiText('Confirm')}
-            </Button>
-            <Button
-              variant="outline"
-              disabled={people.busy}
-              onClick={() => setConfirmation(undefined)}
-            >
-              {uiText('Cancel')}
-            </Button>
-          </div>
-        </div>
-      )}
-      <Button size="sm" variant="ghost" disabled={people.busy} onClick={() => void people.run()}>
+      <Button
+        size="sm"
+        variant="ghost"
+        className="h-auto max-w-full whitespace-normal text-ink-primary"
+        disabled={people.busy}
+        onClick={() => void people.run()}
+      >
         {people.busy ? uiText('Updating…') : uiText('Refresh friends and organisations')}
       </Button>
     </div>

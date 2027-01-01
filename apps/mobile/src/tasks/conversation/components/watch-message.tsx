@@ -14,6 +14,7 @@ import { Text } from '../../../ui/content/text'
 import { useTheme } from '../../../ui/theme'
 import { openAppLink } from '../../../ui/content/open-link'
 import { useLinkOrigin } from '../../../ui/content/link-origin'
+import { userErrorMessage } from '../../../runtime/diagnostics/error-message'
 
 function formatSubstatus(value: string) {
   return value ? value[0]!.toUpperCase() + value.slice(1) : value
@@ -101,7 +102,7 @@ export const WatchMessageCard = memo(function WatchMessageCard({
             : colors.muted
   const open = (url: string) => {
     void openAppLink(url, false, origin).catch((cause: unknown) =>
-      Alert.alert(uiText('Could not open link'), String(cause)),
+      Alert.alert(uiText('Could not open link'), userErrorMessage(cause, uiText)),
     )
   }
   const failedStep = update.failedStep

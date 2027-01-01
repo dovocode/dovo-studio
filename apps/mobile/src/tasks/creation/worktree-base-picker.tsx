@@ -5,6 +5,7 @@ import { runClientEffect } from '@dovo/client-runtime'
 import { branchesSchema, defaultWorktreeBase } from '@dovo/protocol'
 import { useApplicationState } from '../../runtime/state/application-state'
 import { useRuntime } from '../../runtime/connection/provider'
+import { connectionStatusText } from '../../runtime/connection/runtime-support'
 import { Choice } from '../../ui/controls/choice'
 import { Text } from '../../ui/content/text'
 import { useTheme } from '../../ui/theme'
@@ -24,7 +25,8 @@ export function WorktreeBasePicker({
 
   const { styles } = useTheme()
 
-  const { callEffect } = useRuntime()
+  const runtime = useRuntime()
+  const { callEffect, connected } = runtime
   const [data, setData] = useApplicationState<Schema.Schema.Type<typeof branchesSchema> | null>(
     null,
   )
@@ -33,6 +35,7 @@ export function WorktreeBasePicker({
     let active = true
     setData(null)
     setError('')
+    if (!connected) return
     void runClientEffect(callEffect('/api/scm/branches', { repositoryId }, branchesSchema)).then(
       (result) => {
         if (active) setData(result)
@@ -44,7 +47,7 @@ export function WorktreeBasePicker({
     return () => {
       active = false
     }
-  }, [repositoryId, callEffect])
+  }, [repositoryId, callEffect, connected])
   return (
     <>
       <Choice
@@ -62,7 +65,7 @@ export function WorktreeBasePicker({
       />
       {!data && !error && (
         <Text style={styles.muted}>
-          <InterfaceText>{'Loading branches…'}</InterfaceText>
+          {connected ? uiText('Loading branches…') : connectionStatusText(runtime, uiText)}
         </Text>
       )}
       {data && !data.branches.length && (

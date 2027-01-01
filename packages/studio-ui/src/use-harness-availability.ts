@@ -6,14 +6,14 @@ import { useCatalogVisible } from './catalog-demand'
 import {
   harnessAvailabilitySchema,
   harnessAvailabilityCandidates,
+  isHarnessAvailabilityCacheable,
   modelCatalogCacheScope,
+  resolveHarnessAvailability,
   type Agent,
   type HarnessAvailability,
 } from '@dovo/protocol'
 
-export function isHarnessAvailabilityCacheable(choices: readonly HarnessAvailability[number][]) {
-  return choices.length > 0 && choices.some((item) => item.available)
-}
+export { isHarnessAvailabilityCacheable } from '@dovo/protocol'
 
 const cache = new DiscoveryCache<HarnessAvailability>(120_000, {
   cacheable: isHarnessAvailabilityCacheable,
@@ -84,7 +84,6 @@ export function useHarnessAvailability(
     () => (fallbackKey !== key ? cache.peek(fallbackKey) : null),
     () => null,
   )
-  const choices = exactChoices ?? fallbackChoices
   const [state, setState] = useApplicationState<{
     key: string
     loading: boolean
@@ -115,7 +114,7 @@ export function useHarnessAvailability(
       )
       .then((loaded) => {
         if (!stopped) setState({ key, loading: false, error: '' })
-        if (fallbackKey !== key && loaded.length > 0 && loaded.some((item) => item.available)) {
+        if (fallbackKey !== key && isHarnessAvailabilityCacheable(loaded)) {
           void cache.load(fallbackKey, () => Promise.resolve(loaded)).catch(() => undefined)
         }
       })
@@ -126,32 +125,19 @@ export function useHarnessAvailability(
       stopped = true
     }
   }, [key, fallbackKey, active, prefetch, visible, connected, request, refreshVersion])
-  const usable =
-    connected &&
-    choices !== null &&
-    (cache.isFresh(key) ||
-      (fallbackKey !== key && exactChoices === null && cache.isFresh(fallbackKey)) ||
-      (state.key === key && !state.error) ||
-      choices.length > 0)
-  const ready = (usable ? choices : []).filter((item) => item.available)
   return {
-    claudeAutoLimits: new Map(
-      ready.flatMap(({ id, claudeAutoDisabledBy }) =>
-        claudeAutoDisabledBy && !sandboxed ? [[id, claudeAutoDisabledBy] as const] : [],
-      ),
-    ),
-    available: new Set(
-      ready
-        .filter((item) => !sandboxed || item.sandbox?.supported !== false)
-        .map((item) => item.id),
-    ),
-    /** Why a harness cannot run in the sandbox, or what it needs there. */
-    sandboxNotes: sandboxed
-      ? ready.flatMap((item) => (item.sandbox?.note ? [{ id: item.id, ...item.sandbox }] : []))
-      : [],
-    loading: active && visible && connected && !usable && (state.key !== key || state.loading),
-    loaded: usable,
-    error: state.key === key ? state.error : '',
+    ...resolveHarnessAvailability({
+      connected,
+      active: active && visible,
+      key,
+      fallbackKey,
+      exactChoices,
+      fallbackChoices,
+      exactFresh: cache.isFresh(key),
+      fallbackFresh: fallbackKey !== key && cache.isFresh(fallbackKey),
+      state,
+      sandboxed,
+    }),
     refresh: () => setRefreshVersion((version) => version + 1),
   }
 }

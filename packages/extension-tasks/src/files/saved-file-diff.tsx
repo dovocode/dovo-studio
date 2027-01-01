@@ -119,7 +119,7 @@ export function CheckpointDiff({
   split: ownerSplit,
 }: {
   file: ChangedFile
-  /** Precomputed unified patch (fast path — avoids shipping and diffing multi-MB files). */
+  /** Precomputed unified patch (fast path that avoids shipping and diffing multi-MB files). */
   patch?: string
   beforeSize?: number
   afterSize?: number

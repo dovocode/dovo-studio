@@ -36,6 +36,7 @@ import { useSelectedWorkspace } from '../workspace-selector'
 import {
   Button,
   Checkbox,
+  FormField,
   IconButton,
   Input,
   Popover,
@@ -537,20 +538,22 @@ function BrowserProfileNativeSection({ tabKey, origin }: { tabKey: string; origi
           )}
           {addingLogin && (
             <div className="space-y-1.5 rounded-lg border p-2">
-              <Input
-                type="text"
-                value={newUser}
-                onChange={(e) => setNewUser(e.target.value)}
-                placeholder="Username or email"
-                className="h-7 w-full text-xs"
-              />
-              <Input
-                type="password"
-                value={newPass}
-                onChange={(e) => setNewPass(e.target.value)}
-                placeholder={uiText('Password')}
-                className="h-7 w-full text-xs"
-              />
+              <FormField label={uiText('Username or email')}>
+                <Input
+                  type="text"
+                  value={newUser}
+                  onChange={(e) => setNewUser(e.target.value)}
+                  className="h-7 w-full text-xs"
+                />
+              </FormField>
+              <FormField label={uiText('Password')}>
+                <Input
+                  type="password"
+                  value={newPass}
+                  onChange={(e) => setNewPass(e.target.value)}
+                  className="h-7 w-full text-xs"
+                />
+              </FormField>
               <Button
                 type="button"
                 size="sm"
@@ -718,7 +721,7 @@ function BrowserProfileNativeSection({ tabKey, origin }: { tabKey: string; origi
               setProxy({ ...proxy, mode: value as BrowserProxyConfig['mode'] })
             }
           >
-            <SelectTrigger className="h-7 text-xs">
+            <SelectTrigger aria-label="Proxy mode" className="h-7 text-xs">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -729,31 +732,37 @@ function BrowserProfileNativeSection({ tabKey, origin }: { tabKey: string; origi
             </SelectContent>
           </Select>
           {proxy.mode === 'fixed_servers' && (
-            <Input
-              type="text"
-              value={proxyRules}
-              onChange={(e) => setProxyRules(e.target.value)}
-              placeholder="http=127.0.0.1:8080;https=127.0.0.1:8080"
-              className="h-7 w-full font-mono text-micro"
-            />
+            <FormField label="Proxy servers">
+              <Input
+                type="text"
+                value={proxyRules}
+                onChange={(e) => setProxyRules(e.target.value)}
+                placeholder="http=127.0.0.1:8080;https=127.0.0.1:8080"
+                className="h-7 w-full font-mono text-micro"
+              />
+            </FormField>
           )}
           {proxy.mode === 'pac_script' && (
-            <Input
-              type="text"
-              value={pacScript}
-              onChange={(e) => setPacScript(e.target.value)}
-              placeholder="http://127.0.0.1:8080/proxy.pac"
-              className="h-7 w-full font-mono text-micro"
-            />
+            <FormField label="PAC script URL">
+              <Input
+                type="text"
+                value={pacScript}
+                onChange={(e) => setPacScript(e.target.value)}
+                placeholder="http://127.0.0.1:8080/proxy.pac"
+                className="h-7 w-full font-mono text-micro"
+              />
+            </FormField>
           )}
           {(proxy.mode === 'fixed_servers' || proxy.mode === 'pac_script') && (
-            <Input
-              type="text"
-              value={proxyBypass}
-              onChange={(e) => setProxyBypass(e.target.value)}
-              placeholder="Bypass rules (e.g. localhost,127.0.0.1)"
-              className="h-7 w-full font-mono text-micro"
-            />
+            <FormField label="Bypass rules">
+              <Input
+                type="text"
+                value={proxyBypass}
+                onChange={(e) => setProxyBypass(e.target.value)}
+                placeholder="localhost,127.0.0.1"
+                className="h-7 w-full font-mono text-micro"
+              />
+            </FormField>
           )}
           <div className="flex items-center gap-1.5">
             <Button

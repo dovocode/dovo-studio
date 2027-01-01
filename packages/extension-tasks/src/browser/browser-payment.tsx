@@ -1,5 +1,5 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { useEffect, useRef, useState, type InputHTMLAttributes } from 'react'
+import { useEffect, useId, useRef, useState, type InputHTMLAttributes } from 'react'
 import { browserPaymentFields, type BrowserBridge, type BrowserPaymentField } from '@dovo/protocol'
 import {
   Button,
@@ -208,6 +208,7 @@ export function BrowserPayment({
 
   const [values, setValues] = useState<Partial<Record<BrowserPaymentField, string>>>({})
   const [revealNumber, setRevealNumber] = useState(false)
+  const fieldId = useId()
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
   const activeRequest = useRef<object | undefined>(undefined)
@@ -305,23 +306,26 @@ export function BrowserPayment({
               const config = paymentFieldConfigs[field]
               const isMaskedNumber = config.masked === true
               return (
-                <label key={field} className="text-sm">
-                  <span className="flex items-center justify-between gap-2">
-                    <span>{config.label}</span>
+                <div key={field} className="text-sm">
+                  <div className="flex items-center justify-between gap-2">
+                    <label htmlFor={`${fieldId}-${field}`}>{config.label}</label>
                     {isMaskedNumber && (
                       <Button
                         type="button"
                         size="sm"
                         variant="ghost"
                         disabled={busy || !origin}
-                        aria-pressed={revealNumber}
+                        aria-label={
+                          revealNumber ? uiText('Hide card number') : uiText('Show card number')
+                        }
                         onClick={() => setRevealNumber((visible) => !visible)}
                       >
                         {revealNumber ? uiText('Hide') : uiText('Show')}
                       </Button>
                     )}
-                  </span>
+                  </div>
                   <Input
+                    id={`${fieldId}-${field}`}
                     type={isMaskedNumber && !revealNumber ? 'password' : 'text'}
                     autoComplete="off"
                     autoCorrect="off"
@@ -337,7 +341,7 @@ export function BrowserPayment({
                       setValues((previous) => ({ ...previous, [field]: event.target.value }))
                     }}
                   />
-                </label>
+                </div>
               )
             })}
           </div>

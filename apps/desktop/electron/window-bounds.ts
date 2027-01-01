@@ -24,8 +24,7 @@ const DEFAULT_BOUNDS: SavedWindowBounds = {
   height: 760,
 }
 
-const MIN_WIDTH = 840
-const MIN_HEIGHT = 560
+export const MAIN_WINDOW_MINIMUM = { width: 840, height: 560 }
 
 function isFiniteNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value)
@@ -66,38 +65,30 @@ export function clampWindowBounds(
   displays: readonly DisplayWorkArea[],
   fallback: { width: number; height: number } = DEFAULT_BOUNDS,
 ): { x?: number; y?: number; width: number; height: number; maximized: boolean } {
-  if (!saved || !displays.length) {
-    return {
-      width: Math.max(MIN_WIDTH, fallback.width),
-      height: Math.max(MIN_HEIGHT, fallback.height),
-      maximized: saved?.maximized === true,
+  const areas = displays.filter((area) => area.width > 0 && area.height > 0)
+  let target = areas[0]
+  if (saved && target) {
+    let bestArea = 0
+    for (const area of areas) {
+      const overlap = intersectionArea(saved, area)
+      if (overlap > bestArea) {
+        bestArea = overlap
+        target = area
+      }
     }
   }
-  let target = displays[0]!
-  let bestArea = -1
-  for (const area of displays) {
-    const overlap = intersectionArea(saved, area)
-    if (overlap > bestArea) {
-      bestArea = overlap
-      target = area
-    }
-  }
-  const maxWidth = Math.max(MIN_WIDTH, target.width)
-  const maxHeight = Math.max(MIN_HEIGHT, target.height)
-  const width = Math.min(Math.max(MIN_WIDTH, saved.width), maxWidth)
-  const height = Math.min(Math.max(MIN_HEIGHT, saved.height), maxHeight)
-  const minX = target.x
-  const maxX = Math.max(minX, target.x + target.width - width)
-  const minY = target.y
-  const maxY = Math.max(minY, target.y + target.height - height)
-  const x = Math.min(Math.max(saved.x, minX), maxX)
-  const y = Math.min(Math.max(saved.y, minY), maxY)
+  const size = target && saved ? saved : fallback
+  const width = Math.min(Math.max(MAIN_WINDOW_MINIMUM.width, size.width), target?.width ?? Infinity)
+  const height = Math.min(
+    Math.max(MAIN_WINDOW_MINIMUM.height, size.height),
+    target?.height ?? Infinity,
+  )
+  const bounds = { width, height, maximized: saved?.maximized === true }
+  if (!saved || !target) return bounds
   return {
-    x,
-    y,
-    width,
-    height,
-    maximized: saved.maximized === true,
+    ...bounds,
+    x: Math.min(Math.max(saved.x, target.x), target.x + target.width - width),
+    y: Math.min(Math.max(saved.y, target.y), target.y + target.height - height),
   }
 }
 

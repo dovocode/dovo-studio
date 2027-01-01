@@ -18,6 +18,7 @@ import { Sheet } from '../ui/layout/sheet'
 import { Action } from '../ui/controls/action'
 import { Text } from '../ui/content/text'
 import type { WorkspaceItem } from './workspace-items'
+import { userErrorMessage } from '../runtime/diagnostics/error-message'
 
 export function useTerminalActions(runtimeId: string, terminal: TerminalInfo | undefined) {
   const uiText = useInterfaceText()
@@ -53,7 +54,7 @@ export function useTerminalActions(runtimeId: string, terminal: TerminalInfo | u
       )
       await refreshRuntime(owner.profile)
     } catch (cause: unknown) {
-      Alert.alert(uiText('Could not update terminal'), String(cause))
+      Alert.alert(uiText('Could not update terminal'), userErrorMessage(cause, uiText))
     } finally {
       locked.current = false
       setBusy(false)
@@ -174,7 +175,7 @@ export function useStandaloneActions(item: Exclude<WorkspaceItem, { kind: 'threa
                 ),
         )
       } catch (cause: unknown) {
-        Alert.alert(uiText('Could not update page'), String(cause))
+        Alert.alert(uiText('Could not update page'), userErrorMessage(cause, uiText))
       }
     }
   }

@@ -16,13 +16,17 @@ import { DraftStorageNotice } from '../../../ui/content/draft-storage-notice'
 import { useMemo, useRef } from 'react'
 import { Alert, Pressable, View } from 'react-native'
 import {
+  checkSignal,
+  matchingPullSection,
   pullActionSchema,
   pullActionResultSchema,
+  pullChecks,
   pullDescriptionTasks,
   togglePullDescriptionTask,
   type PullAction,
   type PullComment,
   type PullDetail,
+  type PullSignal,
 } from '@dovo/protocol'
 import { useRuntime } from '../../../runtime/connection/provider'
 import { Sheet, type SheetHandle } from '../../../ui/layout/sheet'
@@ -56,20 +60,23 @@ const actionDrafts = createDetailDrafts({
 })
 export function PullActionSheet({
   repositoryId,
-  detail: initialDetail,
+  detail,
+  liveDetail,
+  readiness,
   target,
   onClose,
   onDone,
 }: {
   repositoryId: string
   detail: PullDetail
+  liveDetail: PullDetail
+  readiness?: PullSignal
   target: PullActionTarget
   onClose: () => void
   onDone: () => void
 }) {
   const uiText = useInterfaceText()
 
-  const detail = useRef(initialDetail).current
   const { colors, styles } = useTheme()
 
   const { connected, callEffect, profile, snapshot } = useRuntime()
@@ -138,11 +145,28 @@ export function PullActionSheet({
     close: 'Close pull request',
     reopen: 'Reopen pull request',
   }
+  const failedChecks = liveDetail.checks.filter(
+    (check) => checkSignal(check.status).tone === 'danger',
+  )
+  const checksFailed = failedChecks.length > 0 || pullChecks(liveDetail.pull).tone === 'danger'
+  const merging =
+    target.action === 'merge' || (target.action === 'auto-merge' && !detail.pull.autoMergeEnabled)
+  const blocked =
+    !connected ||
+    !!liveDetail.stale ||
+    !!liveDetail.refreshError ||
+    (merging &&
+      (!matchingPullSection(detail, liveDetail) ||
+        (liveDetail.destination ?? liveDetail.pull.destination) !== expectedDestination ||
+        liveDetail.pull.connectionId !== connectionId ||
+        liveDetail.pull.base !== detail.pull.base ||
+        liveDetail.pull.state !== 'open' ||
+        liveDetail.pull.draft ||
+        (target.action === 'merge' && (checksFailed || readiness?.tone === 'danger'))))
   const submit = () => {
     return runClientEffect(
       mobileWorkflow(function* () {
-        if (pending.current || !connected || initialDetail.stale || initialDetail.refreshError)
-          return
+        if (pending.current || blocked) return
         pending.current = true
         setBusy(true)
         setError('')
@@ -225,7 +249,7 @@ export function PullActionSheet({
       footer={
         <Action
           label={busy ? uiText('Submitting…') : labels[target.action]}
-          disabled={busy || !connected || !!initialDetail.stale || !!initialDetail.refreshError}
+          disabled={busy || blocked}
           onPress={() => void submit()}
         />
       }
@@ -347,9 +371,9 @@ export function PullActionSheet({
           )}
         </>
       )}
-      {(target.action === 'merge' ||
-        (target.action === 'auto-merge' && !detail.pull.autoMergeEnabled)) && (
+      {merging && (
         <>
+          {readiness && <Text style={styles.muted}>{readiness.label}</Text>}
           <Text style={styles.text}>
             <InterfaceText
               values={{
@@ -389,6 +413,25 @@ export function PullActionSheet({
               </>
             )}
           </Text>
+          {checksFailed && (
+            <View accessibilityRole="alert" style={{ gap: 2 }}>
+              <Text style={[styles.error, { fontWeight: '600' }]}>{uiText('Checks failed')}</Text>
+              {!!failedChecks.length && (
+                <Text style={styles.error}>
+                  {uiText('Failing: {value0}', {
+                    value0: failedChecks.map((check) => check.name).join(', '),
+                  })}
+                </Text>
+              )}
+              {target.action === 'merge' && (
+                <Text style={styles.text}>
+                  {uiText('Merging now adds the failing changes to {value0}.', {
+                    value0: detail.pull.base,
+                  })}
+                </Text>
+              )}
+            </View>
+          )}
           <Choice
             label={uiText('Merge method')}
             value={method}

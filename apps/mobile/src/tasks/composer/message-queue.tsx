@@ -347,9 +347,10 @@ export function MessageQueue({ task, visible = true }: { task: Task; visible?: b
   return (
     <View
       testID="Queued messages"
-      accessibilityLabel={uiText('{value0} queued messages, {value1}', {
+      accessibilityLabel={uiText('{value0} queued {value1}{value2}', {
         value0: queue.length,
-        value1: queuePaused ? 'paused' : 'after this turn',
+        value1: queue.length === 1 ? 'message' : 'messages',
+        value2: queuePaused ? ', paused' : ', after this turn',
       })}
       style={{ display: visible ? 'flex' : 'none' }}
     >

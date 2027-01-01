@@ -66,6 +66,9 @@ vi.mock('node:http', async () => {
           )
           response.emit('end')
         }
+        write() {
+          return true
+        }
         end() {
           if (http.delay !== undefined)
             this.responseTimer = setTimeout(() => this.respond(), http.delay)
@@ -439,4 +442,21 @@ it('does not reopen a remote simulator after its viewer stops during SSH reconne
   } finally {
     await client.dispose()
   }
+})
+
+it.each([
+  ['Artifact staging expired', 404, 'Artifact staging expired'],
+  ['Endpoint not found', 409, 'Update the destination'],
+] as const)('reports direct upload 404 for %s', async (error, status, expected) => {
+  http.status = 404
+  http.body = Buffer.from(JSON.stringify({ error }))
+  await expect(
+    new DeviceHostClient().uploadArtifactDirect(
+      { ...host, sshHost: '' },
+      'task',
+      'upload',
+      import.meta.filename,
+      false,
+    ),
+  ).rejects.toMatchObject({ status, message: expect.stringContaining(expected) })
 })

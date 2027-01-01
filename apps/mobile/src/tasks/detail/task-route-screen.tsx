@@ -3,6 +3,7 @@ import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import {
   taskParentReference,
   resolveThreadRuntime,
+  runtimeReachability,
   watchRuntimeTask,
   runtimeSyncOnline,
 } from '@dovo/protocol'
@@ -14,6 +15,7 @@ import { AppScrollView as ScrollView } from '../../ui/layout/scroll'
 import { dismissComposerKeyboard } from '../composer/native-composer-input'
 import * as runtimeProvider from '../../runtime/connection/provider'
 import { RuntimeScope } from '../../runtime/connection/provider'
+import { isAwaitingWorkspace } from '../../runtime/connection/runtime-support'
 import { useSelectedRuntime } from '../../runtime/connection/selector'
 import { PairComputer } from '../../runtime/connection/pair-computer'
 import { StartupThread } from '../creation/startup-thread'
@@ -125,6 +127,7 @@ function TaskRouteContent({ startup }: { startup: boolean }) {
     snapshotRuntimeId,
     refresh,
     connected,
+    reachability,
     parentRuntimeId,
     parentRuntimeIdentity,
     parentTaskId,
@@ -192,6 +195,7 @@ function TaskRouteContent({ startup }: { startup: boolean }) {
       snapshotRuntimeId: snap?.runtimeId,
       refresh: runtime.refresh,
       connected: runtime.connected,
+      reachability: runtimeReachability(runtime),
       parentRuntimeId: pRuntimeId,
       parentRuntimeIdentity: pRuntimeIdentity,
       parentTaskId: pTaskId,
@@ -203,6 +207,8 @@ function TaskRouteContent({ startup }: { startup: boolean }) {
   const { focused } = useNavigation()
   const { busy, error, act } = useAction()
   const [pairing, setPairing] = useState(false)
+  // A saved workspace can predate the thread. Only a live one shows that it is gone.
+  const removed = connected && hasSnapshot
   useEffect(() => {
     if (ready && focused && owner && owner.id !== params.runtimeId)
       router.setParams({ runtimeId: owner.id })
@@ -363,10 +369,14 @@ function TaskRouteContent({ startup }: { startup: boolean }) {
         ) : (
           <>
             <Text style={styles.title}>
-              {hasSnapshot ? uiText('Task unavailable') : uiText('Loading task…')}
+              {removed
+                ? uiText('Task unavailable')
+                : reachability === 'offline'
+                  ? uiText('Computer offline')
+                  : uiText('Loading task…')}
             </Text>
             <Text style={styles.muted}>
-              {hasSnapshot
+              {removed
                 ? uiText('It may have been removed. Return to Threads or refresh this computer.')
                 : uiText(
                     'Waiting for this computer’s workspace. Cached tasks remain available offline.',
@@ -396,7 +406,7 @@ export function NewTaskScreen() {
   const { project, draft } = useLocalSearchParams<{ project?: string; draft?: string }>()
 
   const [id] = useState(randomUUID)
-  const { ready, ownerProfileId } = useSelectedRuntime(runtimeProvider, (runtime) => {
+  const { ready, ownerProfileId, connecting } = useSelectedRuntime(runtimeProvider, (runtime) => {
     const matchingProject = project
       ? runtime.overviews.find((entry) =>
           entry.snapshot?.workspace.repositories.some(
@@ -412,7 +422,11 @@ export function NewTaskScreen() {
       runtime.overviews.find((entry) => entry.snapshot && entry.profile.id === runtime.activeId) ??
       runtime.overviews.find((entry) => entry.connected && entry.snapshot) ??
       runtime.overviews.find((entry) => entry.snapshot)
-    return { ready: runtime.ready, ownerProfileId: found?.profile.id }
+    return {
+      ready: runtime.ready,
+      ownerProfileId: found?.profile.id,
+      connecting: runtime.overviews.some(isAwaitingWorkspace),
+    }
   })
   const { navigate } = useNavigation()
   if (!ready)
@@ -427,7 +441,7 @@ export function NewTaskScreen() {
       <View style={styles.content}>
         <ScreenHeader title={uiText('New thread')} />
         <Text style={styles.title}>
-          <InterfaceText>{'Connect a computer'}</InterfaceText>
+          {connecting ? uiText('Connecting to your computers.') : uiText('Connect a computer')}
         </Text>
         <Text style={styles.muted}>
           <InterfaceText>

@@ -7,6 +7,7 @@ import type { ReactNode } from 'react'
 import type { RuntimeProfile } from '@dovo/protocol'
 import { View } from 'react-native'
 import { RuntimeScope, useRuntime } from './provider'
+import { connectionStatusText } from './runtime-support'
 import { Sheet } from '../../ui/layout/sheet'
 import { Action } from '../../ui/controls/action'
 import { Text } from '../../ui/content/text'
@@ -18,9 +19,11 @@ export function CreationTarget({
   onClose,
   children,
   alwaysChoose = false,
+  initialRuntimeId,
 }: {
   title: string
   alwaysChoose?: boolean
+  initialRuntimeId?: string
   onClose: () => void
   children: (runtimeId: string) => ReactNode
 }) {
@@ -31,7 +34,11 @@ export function CreationTarget({
   const { overviews } = useRuntime()
   const available = overviews.filter((entry) => entry.connected && entry.snapshot)
   const [target, setTarget] = useApplicationState<RuntimeProfile | null>(() =>
-    !alwaysChoose && available.length === 1 ? available[0].profile : null,
+    initialRuntimeId
+      ? (available.find((entry) => entry.profile.id === initialRuntimeId)?.profile ?? null)
+      : !alwaysChoose && available.length === 1
+        ? available[0].profile
+        : null,
   )
   const current = overviews.find((entry) => entry.profile.id === target?.id)?.profile
   if (
@@ -66,7 +73,9 @@ export function CreationTarget({
             disabled={!entry.connected || !entry.snapshot}
             onPress={() => setTarget(entry.profile)}
           />
-          {!entry.connected && <Text style={styles.muted}>{uiText('Offline')}</Text>}
+          {!entry.connected && (
+            <Text style={styles.muted}>{connectionStatusText(entry, uiText)}</Text>
+          )}
         </View>
       ))}
     </Sheet>

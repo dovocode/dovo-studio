@@ -35,6 +35,7 @@ import {
   threadLocalPreviewOrigin,
 } from '../../tasks/preview/thread-local-browser-preview'
 import { ThreadLinkPreview } from '../../tasks/preview/thread-link-preview'
+import { userErrorMessage } from '../../runtime/diagnostics/error-message'
 
 export type LinkAction = Omit<RouterAction, 'id' | 'kind'>
 const PipelinePreview = lazy(() => import('../../scm/work/pipeline-preview'))
@@ -132,7 +133,8 @@ export function LinkBrowser() {
       controller.open({
         url,
         origin,
-        onError: (cause) => Alert.alert(uiText('Could not open link'), String(cause)),
+        onError: (cause) =>
+          Alert.alert(uiText('Could not open link'), userErrorMessage(cause, uiText)),
         actions: linkActions(
           url,
           targets,

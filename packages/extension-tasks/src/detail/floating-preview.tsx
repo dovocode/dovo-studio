@@ -325,7 +325,7 @@ export function FloatingPreview({
             }}
           >
             {minimalFrame ? (
-              <span className="truncate" title={displayTitle}>
+              <span className="truncate text-foreground" title={displayTitle}>
                 {displayTitle}
               </span>
             ) : (
@@ -338,7 +338,10 @@ export function FloatingPreview({
             {title === 'Browser' && (
               <Globe size={16} className="shrink-0 text-muted-foreground" aria-hidden />
             )}
-            <span className="min-w-0 flex-1 truncate px-1 text-xs font-medium" title={displayTitle}>
+            <span
+              className="min-w-0 flex-1 truncate px-1 text-xs font-medium text-foreground"
+              title={displayTitle}
+            >
               {displayTitle}
             </span>
           </>
@@ -387,7 +390,7 @@ export function FloatingPreview({
           type="button"
           aria-label={`Resize ${title} preview`}
           title="Drag to resize; use arrow keys when focused"
-          className="absolute bottom-0 right-0 z-50 flex size-5 cursor-nwse-resize touch-none items-center justify-center rounded-br-xl text-muted-foreground/50 hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary"
+          className="absolute bottom-0 right-0 z-50 flex size-6 cursor-nwse-resize touch-none items-center justify-center rounded-br-xl text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary"
           onPointerDown={(event) => startGesture('resize', event)}
           onPointerMove={moveGesture}
           onPointerUp={releaseGesture}

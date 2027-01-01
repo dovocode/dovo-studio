@@ -1,3 +1,4 @@
+import { probeResult } from '../shared/probe.js'
 import { ProviderConnectionLost } from '../../execution/turn-end.js'
 import { effectivePermissionPolicy, filterUiResourcesForModel } from '@dovo/protocol'
 import { checkedPolicyRun } from '../shared/permission-policy.js'
@@ -167,7 +168,7 @@ export function createCodexAdapter(
     models: codexModels,
     probe: async (agent) => ({
       provider: 'codex',
-      available: await codexAuthenticated(agent),
+      ...probeResult(await codexAuthenticated(agent)),
       detail:
         'Requires an authenticated Codex login, API-key login, or configured custom provider on this runtime host.',
     }),

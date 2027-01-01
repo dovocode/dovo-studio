@@ -39,7 +39,8 @@ vi.mock('electron', () => ({
   },
   nativeTheme: { shouldUseDarkColors: true },
   screen: {
-    getAllDisplays: () => state.displays,
+    getDisplayMatching: () => state.displays[0],
+    getPrimaryDisplay: () => state.displays[0],
   },
 }))
 
@@ -159,5 +160,18 @@ describe('registerSettingsWindow', () => {
     expect(state.windows[1]!.options.width).toBe(1200)
     expect(state.windows[1]!.options.height).toBe(800)
     nextController.dispose()
+
+    state.displays = [{ workArea: { x: -620, y: 30, width: 620, height: 450 } }]
+    const compact = registerSettingsWindow('/app/index.html', '/app/preload.mjs')
+    await compact.open({ viewId: 'appearance' })
+    expect(state.windows[2]!.options).toMatchObject({
+      x: -620,
+      y: 30,
+      width: 620,
+      height: 450,
+      minWidth: 620,
+      minHeight: 450,
+    })
+    compact.dispose()
   })
 })

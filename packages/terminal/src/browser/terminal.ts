@@ -77,6 +77,8 @@ export class BrowserTerminal {
     this.canvas.className = 'dovo-terminal-canvas'
     this.textarea.className = 'dovo-terminal-input'
     this.textarea.setAttribute('aria-label', 'Terminal input')
+    this.textarea.setAttribute('aria-keyshortcuts', 'Shift+Escape')
+    this.textarea.setAttribute('aria-description', 'Press Shift+Escape to leave terminal input.')
     this.textarea.setAttribute('autocapitalize', 'off')
     this.textarea.autocomplete = 'off'
     this.textarea.spellcheck = false
@@ -315,6 +317,12 @@ export class BrowserTerminal {
       const ctrlShiftOnly = event.ctrlKey && event.shiftKey && !event.metaKey && !event.altKey
       const ctrlOnly = event.ctrlKey && !event.shiftKey && !event.metaKey && !event.altKey
       const shiftOnly = event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey
+      if (event.key === 'Escape' && shiftOnly) {
+        event.preventDefault()
+        event.stopPropagation()
+        this.textarea.blur()
+        return
+      }
       if ((key === 'k' || event.code === 'KeyK') && (metaOnly || ctrlShiftOnly)) {
         event.preventDefault()
         this.clearScrollback()

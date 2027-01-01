@@ -844,6 +844,7 @@ export const snapshotSchema = mutableStruct({
   activeBarriers: Schema.optional(mutableArray(threadWaitBarrierSchema)),
   /** Locked-Device Cua guided self-test and panic relock support. */
   lockedUseSelfTestSupported: Schema.optional(Schema.Literal(true)),
+  panicRelockPauseAllAgentsSupported: Schema.optional(Schema.Literal(true)),
   /** Unload resident local Whisper speech model from memory (`POST /api/dictation/unload`). */
   dictationUnloadSupported: Schema.optional(Schema.Literal(true)),
   /** Direct M4A (`audio/mp4`) remote dictation upload without client WAV re-encoding. */

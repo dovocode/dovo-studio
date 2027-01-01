@@ -591,7 +591,7 @@ const MessageResponseImpl = memo(function MessageResponseImpl({
                           <div
                             role="status"
                             aria-label="Loading flow diagram"
-                            className="my-2 h-36 w-full animate-pulse rounded-md border border-border bg-muted/30 motion-reduce:animate-none"
+                            className="my-2 h-36 w-full motion-safe:animate-pulse rounded-md border border-border bg-muted/30"
                           />
                         }
                       >

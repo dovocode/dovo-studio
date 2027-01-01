@@ -8,6 +8,7 @@ import { Action } from '../ui/controls/action'
 import { flushPressFill } from '../ui/controls/press-fill'
 import { Text } from '../ui/content/text'
 import { MobileThemeContext, useTheme } from '../ui/theme'
+import { touchTarget } from '../ui/touch-target'
 import { useInsideSettings } from './settings-theme'
 import { useInsideSheet } from '../ui/layout/sheet'
 
@@ -115,7 +116,7 @@ export function SettingsAction(props: ComponentProps<typeof Action>) {
       }
       onPress={props.onPress}
       style={({ pressed }) => ({
-        minHeight: 44,
+        minHeight: touchTarget,
         maxWidth: '100%',
         flexShrink: 1,
         alignSelf: props.wide ? 'stretch' : 'flex-start',
@@ -126,9 +127,11 @@ export function SettingsAction(props: ComponentProps<typeof Action>) {
         borderWidth: variant === 'outline' ? 1 : 0,
         borderColor: colors.border,
         backgroundColor: filled
-          ? danger
-            ? colors.error
-            : colors.action
+          ? props.disabled
+            ? colors.selection
+            : danger
+              ? colors.error
+              : colors.action
           : variant === 'outline'
             ? pressed
               ? colors.selection
@@ -136,7 +139,6 @@ export function SettingsAction(props: ComponentProps<typeof Action>) {
             : pressed && !flush
               ? colors.selection
               : 'transparent',
-        opacity: props.disabled ? 0.4 : 1,
         ...(flush && pressed ? flushPressFill(colors.selection) : {}),
         transform: [{ scale: !props.disabled && pressed ? 0.98 : 1 }],
       })}
@@ -147,13 +149,15 @@ export function SettingsAction(props: ComponentProps<typeof Action>) {
           lineHeight: 20,
           fontWeight: '600',
           textAlign: props.wide ? 'center' : 'left',
-          color: !filled
-            ? danger
-              ? colors.error
-              : colors.text
-            : danger
-              ? colors.onError
-              : colors.onAccent,
+          color: props.disabled
+            ? colors.muted
+            : !filled
+              ? danger
+                ? colors.error
+                : colors.text
+              : danger
+                ? colors.onError
+                : colors.onAccent,
         }}
       >
         {props.label}

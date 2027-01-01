@@ -4,6 +4,7 @@ import { LinkOriginProvider } from '../ui/content/link-origin'
 import { jiraDestination } from '../scm/source-key'
 import { Fragment, type ReactNode } from 'react'
 import { ActivityIndicator, View } from 'react-native'
+import { runtimeReachability } from '@dovo/protocol'
 import * as runtimeProvider from '../runtime/connection/provider'
 import { RuntimeScope } from '../runtime/connection/provider'
 import { useSelectedRuntime } from '../runtime/connection/selector'
@@ -60,6 +61,7 @@ function RuntimeRouteContent({
     refresh,
     refreshRuntime,
     connected,
+    reachability,
   } = useSelectedRuntime(runtimeProvider, (runtime) => ({
     ready: runtime.ready,
     activeId: runtime.activeId,
@@ -78,9 +80,12 @@ function RuntimeRouteContent({
     refresh: runtime.refresh,
     refreshRuntime: runtime.refreshRuntime,
     connected: runtime.connected,
+    reachability: runtimeReachability(runtime),
   }))
   const { focused, navigate } = useNavigation()
   const { busy, error, act } = useAction()
+  // A saved workspace can predate the source. Only a live one shows that it is gone.
+  const removed = connected && hasSnapshot
   const projectExists =
     (repositoryId === undefined || !!project) && (jiraSourceId === undefined || !!jiraSource)
   if (ready && owner && activeId === runtimeId && hasSnapshot && projectExists)
@@ -142,14 +147,16 @@ function RuntimeRouteContent({
         ) : (
           <>
             <Text style={styles.title}>
-              {hasSnapshot
+              {removed
                 ? jiraSourceId
                   ? uiText('Jira source unavailable')
                   : uiText('Project unavailable')
-                : uiText('Loading workspace…')}
+                : reachability === 'offline'
+                  ? uiText('Computer offline')
+                  : uiText('Loading workspace…')}
             </Text>
             <Text style={styles.muted}>
-              {hasSnapshot
+              {removed
                 ? uiText(
                     'This source may have been removed. Return to the list or refresh this computer.',
                   )

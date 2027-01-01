@@ -48,10 +48,10 @@ export function modelCatalogCacheScope(
   snapshot: RuntimeSnapshot | undefined | null,
   agent: AgentDiscovery,
 ): { key: string; presentationKey: string; accountScoped?: true } {
-  const logicalId = snapshot?.runtimeId || connection?.runtimeId || runtimeId
-  const runtime = logicalId
-    ? ['runtime', logicalId]
-    : ['legacy', connection?.address, connection?.token]
+  const verifiedRuntimeId = snapshot?.runtimeId || connection?.runtimeId
+  const runtime = verifiedRuntimeId
+    ? ['runtime', verifiedRuntimeId]
+    : ['legacy', runtimeId, connection?.address, connection?.token]
   const installation =
     agent.provider === 'acp'
       ? snapshot?.acpInstallations?.find((item) => item.id === agent.acpInstallationId)

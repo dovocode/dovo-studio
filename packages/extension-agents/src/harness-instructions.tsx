@@ -6,6 +6,7 @@ import {
   harnessInstructionReadSchema,
   providerDisplayName,
   runtimeComputerName,
+  runtimeReachability,
 } from '@dovo/protocol'
 import { Button, ChoicePicker, Disclosure, FormField, Textarea } from '@dovo/studio-ui'
 import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
@@ -36,6 +37,8 @@ export function HarnessInstructions() {
   const {
     request,
     connected,
+    syncError,
+    hasSnapshot,
     harnessInstructionsSupported,
     runtimeHost,
     activeRuntimeId,
@@ -43,6 +46,8 @@ export function HarnessInstructions() {
   } = useSelectedInstructionsWorkspace((store) => ({
     request: store.request,
     connected: store.connected,
+    syncError: store.syncError,
+    hasSnapshot: !!store.snapshot,
     harnessInstructionsSupported: store.snapshot?.harnessInstructionsSupported === true,
     runtimeHost: store.snapshot?.runtimeHost,
     activeRuntimeId: store.activeRuntimeId,
@@ -121,7 +126,11 @@ export function HarnessInstructions() {
         </p>
         {!harnessInstructionsSupported ? (
           <p role="status" className="text-xs text-muted-foreground">
-            {uiText('Update Dovo on this computer to edit harness instruction files.')}
+            {connected && hasSnapshot
+              ? uiText('Update Dovo on this computer to edit harness instruction files.')
+              : runtimeReachability({ connected, error: syncError }) === 'offline'
+                ? uiText('Reconnect this computer to read or save files. Your drafts are kept.')
+                : uiText('Connecting…')}
           </p>
         ) : (
           <>
@@ -330,7 +339,7 @@ export function HarnessInstructions() {
             {editor.notice}
           </p>
         )}
-        {!connected && (
+        {!connected && harnessInstructionsSupported && (
           <p role="status" className="text-xs text-muted-foreground">
             {uiText('Reconnect this computer to read or save files. Your drafts are kept.')}
           </p>

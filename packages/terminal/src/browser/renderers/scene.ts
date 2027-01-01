@@ -4,6 +4,7 @@ import type {
   TerminalRenderFrame,
   TerminalRenderOptions,
 } from '../render-types'
+import { FAINT, faintOpacity } from '../contrast'
 
 export function drawCell(
   ctx: OffscreenCanvasRenderingContext2D,
@@ -21,7 +22,8 @@ export function drawCell(
     ctx.fillStyle = cell.foreground
     ctx.font = `${cell.flags & 2 ? 'italic ' : ''}${cell.flags & 1 ? 'bold ' : ''}${options.fontSize}px ${options.fontFamily}`
     ctx.textBaseline = 'alphabetic'
-    if (cell.flags & 128) ctx.globalAlpha = 0.5
+    if (cell.flags & FAINT)
+      ctx.globalAlpha = faintOpacity(cell.text, cell.foreground, cell.background)
     if (cell.text) ctx.fillText(cell.text, x, y + options.baseline)
     const thickness = Math.max(1, options.cellHeight / 16)
     if (cell.flags & 4) ctx.fillRect(x, y + options.cellHeight - thickness * 2, width, thickness)
@@ -79,7 +81,7 @@ export function drawCursor(
     if (cell)
       drawCell(
         ctx,
-        { ...cell, foreground: cell.background, flags: cell.flags & ~128 },
+        { ...cell, foreground: cell.background, flags: cell.flags & ~FAINT },
         x,
         y,
         options,

@@ -989,7 +989,7 @@ export function ShareableThreadSectionList({
                 <span className="studio-thread-section-dot" aria-hidden="true" />
               )}
               <span className="min-w-0 truncate">{group.name}</span>
-              <span className="tabular-nums opacity-60">{group.total}</span>
+              <span className="tabular-nums">{group.total}</span>
             </summary>
             {rows && <div className="studio-thread-section-card mt-0.5">{rows}</div>}
           </details>

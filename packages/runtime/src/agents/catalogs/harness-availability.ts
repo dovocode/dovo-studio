@@ -5,7 +5,7 @@ import { configuredModelCatalogKey } from './model-cache.js'
 /** Cache actual provider probes, not bundled SDK presence. Configuration changes bypass the cache. */
 export class HarnessAvailabilityCache {
   private entries = new Map<string, { expires: number; value: boolean }>()
-  private pending = new Map<string, Promise<boolean>>()
+  private pending = new Map<string, Promise<boolean | undefined>>()
   private active = 0
   private waiting: Array<() => void> = []
 
@@ -38,24 +38,23 @@ export class HarnessAvailabilityCache {
     if (running) return running
     const cached = this.entries.get(key)
     if (!refresh && cached && cached.expires > Date.now()) return Promise.resolve(cached.value)
-    if (this.pending.size >= 128) return Promise.resolve(false)
+    if (this.pending.size >= 128) return Promise.resolve(undefined)
     this.entries.delete(key)
     const request = Promise.resolve()
       .then(() =>
         this.probe(async () => {
-          if (key !== configuredModelCatalogKey(agent, registry, installations))
-            return { value: false, cache: false }
+          if (key !== configuredModelCatalogKey(agent, registry, installations)) return undefined
           const adapter = await registry.get(agent.provider)
-          if (key !== configuredModelCatalogKey(agent, registry, installations))
-            return { value: false, cache: false }
-          const value = (await adapter.probe(agent)).available
-          const unchanged = key === configuredModelCatalogKey(agent, registry, installations)
-          return { value: unchanged && value, cache: unchanged }
+          if (key !== configuredModelCatalogKey(agent, registry, installations)) return undefined
+          const status = await adapter.probe(agent)
+          if (status.transient || key !== configuredModelCatalogKey(agent, registry, installations))
+            return undefined
+          return status.available
         }),
       )
-      .catch(() => ({ value: false, cache: false }))
-      .then(({ value, cache }) => {
-        if (cache)
+      .catch(() => undefined)
+      .then((value) => {
+        if (value !== undefined)
           this.entries.set(key, {
             value,
             expires: Date.now() + (value ? 30_000 : 15_000),

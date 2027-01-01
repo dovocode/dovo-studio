@@ -114,7 +114,7 @@ export async function codexTurnDefaults(
 }
 /** Ask the configured app-server, so separate CODEX_HOME and API-key logins
  * and custom providers are checked with the same configuration used to run a conversation. */
-export async function codexAuthenticated(agent: AgentDiscovery): Promise<boolean> {
+export async function codexAuthenticated(agent: AgentDiscovery): Promise<boolean | undefined> {
   try {
     return await withCatalogRpc(
       agent.endpoint || 'codex',
@@ -149,9 +149,8 @@ export async function codexAuthenticated(agent: AgentDiscovery): Promise<boolean
       },
       agent.env,
     )
-  } catch {
-    // Missing, signed-out and unresponsive harnesses are not ready to run.
-    return false
+  } catch (error) {
+    return error instanceof Error && 'code' in error && error.code === 'ENOENT' ? false : undefined
   }
 }
 export async function codexModels(agent: AgentDiscovery): Promise<ModelCatalog> {
@@ -226,8 +225,10 @@ export async function codexModels(agent: AgentDiscovery): Promise<ModelCatalog> 
               return program ? [program] : []
             })
           : []
+      const supplemented = await codexProviderModels(rpc, agent, models)
       return {
-        models: await codexProviderModels(rpc, agent, models),
+        models: supplemented ?? models,
+        ...(!supplemented ? { supplementalModelsUnavailable: true } : {}),
         reasoning,
         codex: {
           daybreakPrograms: [...new Set(daybreakPrograms)],

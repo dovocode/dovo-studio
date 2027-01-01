@@ -5,6 +5,7 @@ import { elements, hooks } from '../tasks/test-hooks'
 import { CreateGithub } from './connections/create-github'
 import { CreatePull } from './pulls/list/create-pull'
 import { PullChanges } from './pulls/detail/pull-changes'
+import { PullActionSheet } from './pulls/list/pull-actions'
 import { quickApprove } from './pulls/detail/quick-approve'
 
 const call = vi.fn<() => Promise<unknown>>()
@@ -202,4 +203,33 @@ it('keeps a pending patch and its later failure on the requested file', async ()
   expect(screen().some((node) => node.children === 'Error: a.ts failed')).toBe(false)
   select('a.ts')
   expect(screen().some((node) => node.children === 'Error: a.ts failed')).toBe(true)
+})
+
+it('blocks an open merge sheet on live failures and keeps the reviewed revision fixed', () => {
+  const render = (liveDetail: PullDetail) => {
+    const sheet = hooks.render(() =>
+      PullActionSheet({
+        repositoryId: 'repo',
+        detail,
+        liveDetail,
+        target: { action: 'merge' },
+        onClose: vi.fn<() => void>(),
+        onDone: vi.fn<() => void>(),
+      }),
+    )
+    return {
+      footer: elements(sheet.props.footer)[0],
+      warning: elements(sheet).some((node) => node.children === 'Checks failed'),
+    }
+  }
+  expect(render(detail).footer.disabled).toBe(false)
+  const failed = render({ ...detail, pull: { ...detail.pull, checksState: 'FAILURE' } })
+  expect(failed.warning).toBe(true)
+  expect(failed.footer.disabled).toBe(true)
+  ;(failed.footer.onPress as () => void)()
+  expect(callEffect).not.toHaveBeenCalled()
+  expect(
+    render({ ...detail, pull: { ...detail.pull, headSha: 'd'.repeat(40) } }).footer.disabled,
+  ).toBe(true)
+  expect(render(detail).footer.disabled).toBe(false)
 })

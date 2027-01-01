@@ -1,5 +1,10 @@
 import { automationIssues, type Automation } from '@dovo/protocol'
+import type { WorkspaceStore } from '../storage/workspace.js'
 import { compileStepResult } from './step-result.js'
+
+export function automationWorkspace(store: WorkspaceStore) {
+  return { ...store.get(), agentsFor: (repositoryId: string) => store.agentsFor(repositoryId) }
+}
 
 export function automationResultSchemaIssues(flow: Automation) {
   const issues: string[] = []

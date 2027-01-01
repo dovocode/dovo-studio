@@ -17,6 +17,7 @@ import { Sheet, type SheetHandle } from '../../ui/layout/sheet'
 import { WorkMenu } from '../work/work-menu'
 import { useAction } from '../../ui/controls/use-action'
 import { useTheme } from '../../ui/theme'
+import { userErrorMessage } from '../../runtime/diagnostics/error-message'
 
 /** Row menu. The sheet reads live thread activity, so it mounts only while it is open. */
 export function DeleteProjectAction({ repository }: { repository: Repository }) {
@@ -89,7 +90,7 @@ function DeleteProjectSheet({
                 uiText('Project deleted'),
                 uiText(
                   'The project was removed from Dovo, but the project list could not refresh: {value0}',
-                  { value0: cause instanceof Error ? cause.message : String(cause) },
+                  { value0: userErrorMessage(cause, uiText) },
                 ),
               ),
             ),

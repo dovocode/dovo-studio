@@ -126,7 +126,7 @@ try {
     const persisted = page.waitForResponse(
       (response) => response.url().endsWith('/api/pair/confirm') && response.ok(),
     )
-    await dialog.getByRole('button', { name: 'Connect runtime' }).click()
+    await dialog.getByRole('button', { name: 'Connect computer' }).click()
     await persisted
     await dialog.waitFor({ state: 'hidden' })
   }

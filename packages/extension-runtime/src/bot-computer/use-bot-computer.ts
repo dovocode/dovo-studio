@@ -3,6 +3,7 @@ import { createRuntimeClient } from '@dovo/protocol'
 import type { Schema } from 'effect'
 import type { WorkspaceContextValue } from '@dovo/studio-core'
 import { subscribeClock } from '@dovo/studio-core/clock'
+import { errorText } from '../error-text'
 import { useSelectedWorkspace } from '../workspace-selector'
 import {
   botComputerAppsSchema,
@@ -34,8 +35,6 @@ export type BotComputerAction =
   | 'extend-idle'
   | 'reset-chrome'
   | 'refresh-image'
-
-const errorText = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause))
 
 /** Re-render every second only while something on screen counts. */
 export function useSecondClock(active: boolean) {

@@ -8,22 +8,9 @@ import {
   Play,
   XCircle,
 } from 'lucide-react'
-import {
-  mutableStruct,
-  type HostUserProfile,
-  type LocalNeuralTtsConfig,
-  type ManagedHookEntry,
-  type OrchestratorPreset,
-  type OtlpExportConfig,
-  type PluginSourcePolicy,
-  type SidecarConfig,
-  type SidecarStatus,
-} from '@dovo/protocol'
-import {
-  HostProfileAndObservabilityPanel,
-  OrchestratorDualModelPanel,
-  SupervisedSidecarsPanel,
-} from '../dialogs/competitive-settings-panels'
+import { mutableStruct } from '@dovo/protocol'
+import { HostPlatformSettings } from '../dialogs/host-platform-settings'
+import { errorText } from '../error-text'
 import {
   formatScorecardCost,
   formatScorecardTokens,
@@ -49,7 +36,6 @@ import {
   DialogTitle,
   Input,
 } from '@dovo/studio-ui'
-import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
 
 type ToolTab = 'experiment' | 'bisect' | 'scorecard' | 'platform'
 
@@ -113,6 +99,7 @@ export function FrontierLabsDialog({
       return {
         request: value.request,
         connected: value.connected,
+        runtimeId: value.activeRuntimeId,
         scorecardEvidenceSupported: supportsModelScorecardEvidence(value.snapshot),
         task,
         repository,
@@ -120,10 +107,8 @@ export function FrontierLabsDialog({
     },
     [activeTaskId],
   )
-  const { request, connected, scorecardEvidenceSupported, task, repository } = useWorkspaceSelector(
-    select,
-    sameWorkspaceFields,
-  )
+  const { request, connected, runtimeId, scorecardEvidenceSupported, task, repository } =
+    useWorkspaceSelector(select, sameWorkspaceFields)
 
   const [tab, setTab] = useState<ToolTab>(initialTab ?? 'experiment')
   useEffect(() => {
@@ -132,92 +117,11 @@ export function FrontierLabsDialog({
       setError('')
     }
   }, [open, initialTab])
+  const [hostSettingsOpened, setHostSettingsOpened] = useState(tab === 'platform')
+  if (tab === 'platform' && !hostSettingsOpened) setHostSettingsOpened(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [outcome, setOutcome] = useState<ToolOutcome | null>(null)
-  const [orchestratorPreset, setOrchestratorPreset] = useState<OrchestratorPreset>({
-    enabled: false,
-    planner: { provider: 'claude', model: 'claude-opus-5-6', effort: 'high' },
-    executor: { provider: 'claude', model: 'claude-sonnet-5-6', effort: 'medium' },
-    escalateOnTestFailure: true,
-    maxExecutorStepsPerPlan: 12,
-  })
-  const [sidecars, setSidecars] = useState<Array<{ config: SidecarConfig; status: SidecarStatus }>>(
-    [],
-  )
-  const [hostProfile, setHostProfile] = useState<HostUserProfile>({
-    aboutMe: '',
-    globalAgentRules: '',
-    updatedAt: new Date(0).toISOString(),
-  })
-  const [localTts, setLocalTts] = useState<LocalNeuralTtsConfig>({
-    engine: 'system',
-    voiceId: 'default',
-    gainDb: 0,
-    speed: 1,
-  })
-  const [otlpConfig, setOtlpConfig] = useState<OtlpExportConfig>({
-    enabled: false,
-    endpointUrl: '',
-    source: 'settings',
-    includeTokenUsage: true,
-    includeToolLatencies: true,
-    includePluginErrors: true,
-  })
-  const [managedHooks, setManagedHooks] = useState<ManagedHookEntry[]>([])
-  const [pluginPolicy, setPluginPolicy] = useState<PluginSourcePolicy>({ allow: [], deny: [] })
-  const [auditCsvNotice, setAuditCsvNotice] = useState('')
-  useEffect(() => {
-    if (!open || tab !== 'platform' || !connected) return
-    let live = true
-    void request('/api/tasks/orchestrator-preset', {}, Schema.Unknown)
-      .then((res) => {
-        const preset = (res as { preset?: OrchestratorPreset })?.preset
-        if (live && preset) setOrchestratorPreset(preset)
-      })
-      .catch(() => {})
-    void request('/api/sidecars/list', {}, Schema.Unknown)
-      .then((res) => {
-        const list = (res as { sidecars?: Array<{ config: SidecarConfig; status: SidecarStatus }> })
-          ?.sidecars
-        if (live && Array.isArray(list)) setSidecars(list)
-      })
-      .catch(() => {})
-    void request('/api/runtime/user-profile', {}, Schema.Unknown)
-      .then((res) => {
-        const profile = (res as { profile?: HostUserProfile })?.profile
-        if (live && profile) setHostProfile(profile)
-      })
-      .catch(() => {})
-    void request('/api/runtime/local-tts', {}, Schema.Unknown)
-      .then((res) => {
-        const cfg = (res as { config?: LocalNeuralTtsConfig })?.config
-        if (live && cfg) setLocalTts(cfg)
-      })
-      .catch(() => {})
-    void request('/api/diagnostics/otlp/config', {}, Schema.Unknown)
-      .then((res) => {
-        const cfg = (res as { config?: OtlpExportConfig })?.config
-        if (live && cfg) setOtlpConfig(cfg)
-      })
-      .catch(() => {})
-    void request('/api/hooks/list', {}, Schema.Unknown)
-      .then((res) => {
-        const list = (res as { hooks?: ManagedHookEntry[] })?.hooks
-        if (live && Array.isArray(list)) setManagedHooks(list)
-      })
-      .catch(() => {})
-    void request('/api/plugins/source-policy', {}, Schema.Unknown)
-      .then((res) => {
-        const policy = (res as { policy?: PluginSourcePolicy })?.policy
-        if (live && policy) setPluginPolicy(policy)
-      })
-      .catch(() => {})
-    return () => {
-      live = false
-    }
-  }, [open, tab, connected, request])
-
   const [hypothesis, setHypothesis] = useState('')
   const [command, setCommand] = useState('')
   const [goodRef, setGoodRef] = useState('HEAD~5')
@@ -261,7 +165,7 @@ export function FrontierLabsDialog({
       })
     } catch (cause: unknown) {
       if (scorecardRequestId.current !== reqId) return
-      setError(cause instanceof Error ? cause.message : String(cause))
+      setError(errorText(cause))
     } finally {
       if (scorecardRequestId.current === reqId) setBusy(false)
     }
@@ -279,7 +183,7 @@ export function FrontierLabsDialog({
     try {
       setOutcome(await fn())
     } catch (cause: unknown) {
-      setError(cause instanceof Error ? cause.message : String(cause))
+      setError(errorText(cause))
     } finally {
       setBusy(false)
     }
@@ -668,73 +572,10 @@ export function FrontierLabsDialog({
                 })()}
             </div>
           )}
-          {tab === 'platform' && (
-            <div className="space-y-3 pr-1">
-              <OrchestratorDualModelPanel
-                supported
-                preset={orchestratorPreset}
-                onSave={(next) => {
-                  void request('/api/tasks/orchestrator-preset', { preset: next }, Schema.Unknown)
-                    .then(() => setOrchestratorPreset(next))
-                    .catch(() => {})
-                }}
-              />
-              <SupervisedSidecarsPanel
-                supported
-                sidecars={sidecars}
-                onToggle={(nextCfg) => {
-                  void request('/api/sidecars/upsert', nextCfg, Schema.Unknown)
-                    .then((res) => {
-                      const updated = res as { config?: SidecarConfig; status?: SidecarStatus }
-                      if (updated.config && updated.status) {
-                        setSidecars((prev) =>
-                          prev.map((item) =>
-                            item.config.id === updated.config!.id
-                              ? { config: updated.config!, status: updated.status! }
-                              : item,
-                          ),
-                        )
-                      }
-                    })
-                    .catch(() => {})
-                }}
-              />
-              <HostProfileAndObservabilityPanel
-                profile={hostProfile}
-                tts={localTts}
-                otlp={otlpConfig}
-                hooks={managedHooks}
-                pluginPolicy={pluginPolicy}
-                onSaveProfile={(next) => {
-                  void request('/api/runtime/user-profile', next, Schema.Unknown)
-                    .then((res) => {
-                      const saved = (res as { profile?: HostUserProfile })?.profile
-                      if (saved) setHostProfile(saved)
-                    })
-                    .catch(() => {})
-                }}
-                onSaveTts={(next) => {
-                  void request('/api/runtime/local-tts', { config: next }, Schema.Unknown)
-                    .then(() => setLocalTts(next))
-                    .catch(() => {})
-                }}
-                onSaveOtlp={(next) => {
-                  void request('/api/diagnostics/otlp/config', { config: next }, Schema.Unknown)
-                    .then(() => setOtlpConfig(next))
-                    .catch(() => {})
-                }}
-                onExportAuditCsv={() => {
-                  void request('/api/diagnostics/audit-csv', { rows: [] }, Schema.Unknown)
-                    .then((res) => copyTextToClipboard((res as { csv?: string })?.csv ?? ''))
-                    .then(() => setAuditCsvNotice('Audit CSV copied to clipboard.'))
-                    .catch((cause: unknown) =>
-                      setAuditCsvNotice(cause instanceof Error ? cause.message : String(cause)),
-                    )
-                }}
-              />
-              {auditCsvNotice && (
-                <p className="text-micro text-muted-foreground">{auditCsvNotice}</p>
-              )}
+          {/* Stays mounted behind the other tabs so unsaved edits survive a tab switch. */}
+          {hostSettingsOpened && (
+            <div hidden={tab !== 'platform'}>
+              <HostPlatformSettings key={runtimeId} />
             </div>
           )}
         </div>

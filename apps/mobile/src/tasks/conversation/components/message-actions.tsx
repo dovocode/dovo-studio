@@ -62,6 +62,7 @@ import { taskHref } from '../../../shell/task-route'
 import { QuoteSelection } from './quote-selection'
 import { SuggestRoutine } from './suggest-routine'
 import { requestMessageReveal } from '../message-reveal'
+import { userErrorMessage } from '../../../runtime/diagnostics/error-message'
 
 type Feedback = '' | 'message' | 'code'
 
@@ -194,10 +195,7 @@ export function MessageActions({
       responses.ok,
     )
       .catch((error: unknown) =>
-        Alert.alert(
-          uiText('Could not try again'),
-          error instanceof Error ? error.message : String(error),
-        ),
+        Alert.alert(uiText('Could not try again'), userErrorMessage(error, uiText)),
       )
       .finally(() => setRetrying(false))
   }
@@ -285,10 +283,7 @@ export function MessageActions({
             void call('/api/tasks/fork', { id: taskId, turnId: turn.id }, turnForkResultSchema)
               .then((result) => openFork(result.id, result.messageId))
               .catch((error: unknown) =>
-                Alert.alert(
-                  uiText('Could not fork'),
-                  error instanceof Error ? error.message : String(error),
-                ),
+                Alert.alert(uiText('Could not fork'), userErrorMessage(error, uiText)),
               )
               .finally(() => setForking(false))
           },
@@ -332,10 +327,7 @@ export function MessageActions({
                 openFork(result.id, message.id)
               })
               .catch((error: unknown) =>
-                Alert.alert(
-                  uiText('Could not fork'),
-                  error instanceof Error ? error.message : String(error),
-                ),
+                Alert.alert(uiText('Could not fork'), userErrorMessage(error, uiText)),
               )
               .finally(() => setForking(false))
           },
@@ -351,10 +343,7 @@ export function MessageActions({
     void call('/api/terminals/run', { taskId, command }, responses.terminal)
       .then((terminal) => openTerminal(terminal.id))
       .catch((error: unknown) =>
-        Alert.alert(
-          uiText('Could not run the command'),
-          error instanceof Error ? error.message : String(error),
-        ),
+        Alert.alert(uiText('Could not run the command'), userErrorMessage(error, uiText)),
       )
       .finally(() => setRunning(false))
   }
@@ -404,11 +393,7 @@ export function MessageActions({
         setFeedback(kind)
         AccessibilityInfo.announceForAccessibility(kind === 'code' ? 'Code copied' : 'Copied')
       },
-      (error: unknown) =>
-        Alert.alert(
-          uiText('Could not copy'),
-          error instanceof Error ? error.message : String(error),
-        ),
+      (error: unknown) => Alert.alert(uiText('Could not copy'), userErrorMessage(error, uiText)),
     )
   const copyCode = () => {
     if (blocks.length === 1) return copy(blocks[0].code, 'code')
@@ -488,7 +473,7 @@ export function MessageActions({
                 if (messageId) setBookmark(messageId, false)
               })
               .catch((error: unknown) =>
-                Alert.alert(uiText('Could not update bookmark'), String(error)),
+                Alert.alert(uiText('Could not update bookmark'), userErrorMessage(error, uiText)),
               )
           }
           style={({ pressed }) => ({
@@ -595,7 +580,10 @@ export function MessageActions({
                       if (messageId) setBookmark(messageId, !bookmarked)
                     })
                     .catch((error: unknown) =>
-                      Alert.alert(uiText('Could not update bookmark'), String(error)),
+                      Alert.alert(
+                        uiText('Could not update bookmark'),
+                        userErrorMessage(error, uiText),
+                      ),
                     )
                 }}
               />
@@ -658,7 +646,7 @@ export function MessageActions({
                             .catch((error: unknown) =>
                               Alert.alert(
                                 uiText('Could not reset context'),
-                                error instanceof Error ? error.message : String(error),
+                                userErrorMessage(error, uiText),
                               ),
                             )
                             .finally(() => setForking(false))

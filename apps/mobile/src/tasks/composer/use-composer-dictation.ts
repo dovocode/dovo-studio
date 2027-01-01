@@ -20,6 +20,7 @@ import { useMobilePreferences } from '../../runtime/preferences/app-preferences'
 import { triggerImpactHaptic, triggerSelectionHaptic } from '../../ui/haptics'
 import { drafts } from '../draft/runtime-drafts'
 import { DictationDraftEdit, type DraftSelection } from './dictation-draft'
+import { userErrorMessage } from '../../runtime/diagnostics/error-message'
 const selectDictationRuntime = (runtime: Runtime) => ({
   profile: runtime.profile,
   overviews: runtime.overviews,
@@ -356,7 +357,7 @@ export function useComposerDictation({
               void runClientEffect(
                 drafts.finishDictationEffect(draftKey, initial, expected, raw, transcript.trim()),
               ).catch((error: unknown) =>
-                Alert.alert(uiText('Could not save dictation'), String(error)),
+                Alert.alert(uiText('Could not save dictation'), userErrorMessage(error, uiText)),
               )
             }
           },

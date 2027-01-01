@@ -228,7 +228,7 @@ export function PairingGuide({
         </div>
       ) : pending ? (
         <p role="status" className="text-sm">
-          Request received — approve your phone above to finish pairing.
+          Request received. Approve your phone above to finish pairing.
         </p>
       ) : !address ? (
         <div className="space-y-2">

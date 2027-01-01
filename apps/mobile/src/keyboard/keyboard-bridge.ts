@@ -47,6 +47,8 @@ export {
 
 const cachedModelCatalogSchema = Schema.NullOr(modelCatalogSchema)
 const CATALOG_DEBOUNCE_MS = 750
+/** Siri and the Watch trust "All clear" for 15 minutes after the catalog's `updatedAt`. */
+const CATALOG_CONFIRM_INTERVAL_MS = 5 * 60_000
 const CLIPBOARD_SYNC_INTERVAL_MS = 30_000
 const CLIPBOARD_SYNC_LOW_POWER_INTERVAL_MS = 120_000
 
@@ -62,7 +64,7 @@ type ExpoLinkingNativeModule = {
  * popularity-sorted projects, models, and Quick AI options, and handles `dovo://keyboard-*` links.
  */
 export function useKeyboardBridge(): void {
-  const { profiles, overviews, selectedId, readRuntime } = useSelectedRuntime(
+  const { profiles, overviews, selectedId, readRuntime, registryLoaded } = useSelectedRuntime(
     runtimeProvider,
     selectKeyboardBridgeRuntime,
     sameKeyboardBridgeRuntime,
@@ -121,10 +123,11 @@ export function useKeyboardBridge(): void {
   )
 
   useEffect(() => {
-    if (Platform.OS === 'web' || !appActive) return
+    // An empty list makes the Watch delete its device tokens, so wait for the saved computers.
+    if (Platform.OS === 'web' || !appActive || !registryLoaded) return
     let active = true
 
-    const syncCatalog = async () => {
+    const syncCatalog = async (confirmUnchanged: boolean) => {
       // Quick AI models for online runtimes that advertise support.
       await Promise.all(
         profiles.map(async (profile) => {
@@ -190,7 +193,7 @@ export function useKeyboardBridge(): void {
         theme: keyboardTheme,
       })
       const contentKey = keyboardCatalogContentKey(catalog)
-      if (contentKey === lastCatalogKeyRef.current) return
+      if (!confirmUnchanged && contentKey === lastCatalogKeyRef.current) return
       lastCatalogKeyRef.current = contentKey
       await writeKeyboardCatalog(catalog)
     }
@@ -198,14 +201,17 @@ export function useKeyboardBridge(): void {
     // Coalesce bursts of startup/connection updates into a single catalog write.
     const delayMs = lastCatalogKeyRef.current === null ? 0 : CATALOG_DEBOUNCE_MS
     const timer = setTimeout(() => {
-      void syncCatalog()
+      void syncCatalog(false)
     }, delayMs)
+    const confirmation = setInterval(() => void syncCatalog(true), CATALOG_CONFIRM_INTERVAL_MS)
     return () => {
       active = false
       clearTimeout(timer)
+      clearInterval(confirmation)
     }
   }, [
     appActive,
+    registryLoaded,
     profiles,
     overviews,
     selectedId,

@@ -118,6 +118,10 @@ function sameComposerProjectSlice(a: ComposerProjectSlice, b: ComposerProjectSli
   return true
 }
 
+/** Why no copy of a project can be chosen: every computer is offline, or an online copy is broken. */
+const unavailableProjectLabel = (entries: readonly { online: boolean }[]) =>
+  entries.some((entry) => entry.online) ? 'Unavailable' : 'Offline'
+
 export function hasServerUploadInDraft(draft: string | undefined, taskId: string): boolean {
   if (!draft || !taskId) return false
   const escaped = taskId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -361,7 +365,8 @@ export function ComposerProject({
     const displayRepo = preferred?.repository ?? group.entries[0]?.repository
     const machineSource = defaultSource ?? preferred?.source ?? group.entries[0]?.source
     const branch = displayRepo?.branch?.trim()
-    const machineName = machineSource?.name ?? 'Offline'
+    const unavailableLabel = unavailableProjectLabel(group.entries)
+    const machineName = machineSource?.name ?? unavailableLabel
     const rowTooltip =
       preferred?.repository.path ??
       group.entries.find((entry) => entry.repository.gitIdentityError)?.repository
@@ -399,7 +404,7 @@ export function ComposerProject({
                   {preferred && serverCount > 1 && (
                     <span className="shrink-0 opacity-75">+{serverCount - 1}</span>
                   )}
-                  {!preferred && <span className="shrink-0 opacity-75">· Offline</span>}
+                  {!preferred && <span className="shrink-0 opacity-75">· {unavailableLabel}</span>}
                 </span>
               )}
             </span>

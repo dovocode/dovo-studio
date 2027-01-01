@@ -125,12 +125,12 @@ export function AutomationSnapshotView({ snapshot }: { snapshot: AutomationActio
             aria-label={`Step ${index + 1}: ${labels.get(node.id)}`}
             className="grid gap-2 rounded-lg border p-3 text-xs"
           >
-            <h4 className="text-sm font-medium">
+            <h3 className="text-sm font-medium">
               {labels.get(node.id)}{' '}
               <span className="font-normal text-muted-foreground">
                 ({ci ? uiText('Wait for CI') : node.data.kind})
               </span>
-            </h4>
+            </h3>
             <dl className="grid gap-1">
               {node.data.kind === 'trigger' && (
                 <Row label="Trigger">{automationTriggerText(node.data)}</Row>
@@ -155,7 +155,7 @@ export function AutomationSnapshotView({ snapshot }: { snapshot: AutomationActio
       })}
       {workflow.edges.length > 0 && (
         <section aria-label="Workflow connections" className="grid gap-1 text-xs">
-          <h4 className="text-sm font-medium">{uiText('Connections')}</h4>
+          <h3 className="text-sm font-medium">{uiText('Connections')}</h3>
           <ul className="grid gap-0.5">
             {workflow.edges.map((edge) => (
               <li key={edge.id}>

@@ -112,7 +112,7 @@ it('keeps durable runtime identity across address/token/profile aliases and sepa
   ).not.toBe(first.presentationKey)
 })
 
-it('retains legacy address/token isolation only when no durable runtime/profile ID exists', () => {
+it('retains legacy address/token isolation even with a URL-derived profile ID', () => {
   const agent = defaultTaskHarness('codex')
   const legacy = { address: connection.address, token: connection.token }
   const first = modelCatalogCacheScope(null, legacy, null, agent)
@@ -122,7 +122,7 @@ it('retains legacy address/token isolation only when no durable runtime/profile 
   expect(
     modelCatalogCacheScope(null, { ...legacy, address: 'http://other:3000' }, null, agent),
   ).not.toEqual(first)
-  expect(modelCatalogCacheScope('profile', legacy, null, agent)).toEqual(
+  expect(modelCatalogCacheScope('profile', legacy, null, agent)).not.toEqual(
     modelCatalogCacheScope('profile', { ...legacy, token: 'other' }, null, agent),
   )
 })

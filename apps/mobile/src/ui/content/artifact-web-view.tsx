@@ -21,6 +21,7 @@ import * as runtimeProvider from '../../runtime/connection/provider'
 import type { Runtime } from '../../runtime/connection/context'
 import { sameRuntimeSlice, useSelectedRuntime } from '../../runtime/connection/selector'
 import { useTheme } from '../theme'
+import { userErrorMessage } from '../../runtime/diagnostics/error-message'
 
 const EMPTY_SIGNALS: readonly MdxSignalEntry[] = []
 
@@ -216,10 +217,7 @@ export function ArtifactWebView({
         dialogTitle: name,
       })
     } catch (cause) {
-      Alert.alert(
-        uiText('Could not download file'),
-        cause instanceof Error ? cause.message : String(cause),
-      )
+      Alert.alert(uiText('Could not download file'), userErrorMessage(cause, uiText))
     } finally {
       sharing.current = false
       if (file?.exists) file.delete()

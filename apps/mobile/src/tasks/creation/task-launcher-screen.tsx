@@ -8,6 +8,7 @@ import {
   recheckSelectedComputerBeforeSend,
 } from './computer-eligibility'
 import { FolderPicker } from './folder-picker'
+import { launcherRepository, launcherSelection } from './launcher-selection'
 import {
   SetupRow,
   SetupSheet,
@@ -15,7 +16,7 @@ import {
   ThreadScopeMark,
 } from './start-thread-details-drawer'
 import { TaskLauncherPicker } from './task-launcher-controls'
-import { useEffect, useRef } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { designTokens } from '@dovo/design'
 import { IconButton } from '../../ui/controls/icon-button'
 import { router, useLocalSearchParams } from 'expo-router'
@@ -33,12 +34,12 @@ import { randomUUID } from 'expo-crypto'
 import {
   createLauncherTask,
   dispatchLauncherTask,
-  launcherDefaultAgent,
   type LauncherAgent,
   runtimeComputerName,
   snapshotSchema,
   runtimeSnapshotPath,
   type LauncherAttempt,
+  type Repository,
   type RuntimeSnapshot,
 } from '@dovo/protocol'
 import { useRuntime, RuntimeScope } from '../../runtime/connection/provider'
@@ -63,17 +64,23 @@ export function TaskLauncherScreen() {
   const [setupOpen, setSetupOpen] = useApplicationState(false)
 
   const { ready, profiles, overviews, activeId, readRuntime, refreshRuntime } = useRuntime()
-  const cachedOverviews = useRef(overviews)
-  cachedOverviews.current = overviews
   const params = useLocalSearchParams<{ text?: string }>()
   const [runtimeId, setRuntimeId] = useApplicationState(activeId ?? '')
-  const [snapshot, setSnapshot] = useApplicationState<RuntimeSnapshot | null>(null)
-  const [repositoryId, setRepositoryId] = useApplicationState('')
+  const [fetched, setFetched] = useApplicationState<{
+    runtimeId: string
+    snapshot: RuntimeSnapshot
+  } | null>(null)
+  const [added, setAdded] = useApplicationState<{
+    previous: readonly Repository[]
+    repository: Repository
+  } | null>(null)
+  const [chosenRepositoryId, setChosenRepositoryId] = useApplicationState('')
   const [projectMode, setProjectMode] = useApplicationState<'auto' | 'manual' | undefined>(
     undefined,
   )
-  const [selection, setSelection] = useApplicationState<LauncherAgent | null>(null)
-  const [loadedRuntimeId, setLoadedRuntimeId] = useApplicationState('')
+  const [chosen, setChosen] = useApplicationState<{ key: string; agent: LauncherAgent } | null>(
+    null,
+  )
   const [text, setText] = useApplicationState(() =>
     typeof params.text === 'string' ? params.text.slice(0, 120000) : '',
   )
@@ -84,29 +91,22 @@ export function TaskLauncherScreen() {
   const attempt = useRef<LauncherAttempt | null>(null)
   const selectedOnline = useRef<string | null>(null)
   const submitting = useRef(false)
+  const handledRetry = useRef(0)
+  const computer = overviews.find((entry) => entry.profile.id === runtimeId)
+  const connected = computer?.connected === true
+  const hasWorkspace = !!computer?.snapshot
   useEffect(() => {
     if (ready && !runtimeId) setRuntimeId(activeId ?? profiles[0]?.id ?? '')
   }, [ready, runtimeId, activeId, profiles])
   useEffect(() => {
     if (!ready || attempt.current) return
     const profile = profiles.find((profile) => profile.id === runtimeId)
-    let current = true
-    const cached = cachedOverviews.current.find((entry) => entry.profile.id === runtimeId)?.snapshot
-    setSnapshot(cached ?? null)
+    const retried = retry !== handledRetry.current
+    handledRetry.current = retry
     setError('')
-    if (!profile) return
-    if (cached && retry === 0) {
-      setRepositoryId((id) =>
-        cached.workspace.repositories.some((entry) => entry.id === id)
-          ? id
-          : (cached.workspace.repositories.find((entry) => entry.kind === 'scratch')?.id ??
-            cached.workspace.repositories[0]?.id ??
-            ''),
-      )
-      setLoadedRuntimeId(runtimeId)
-      setLoading(false)
-      return
-    }
+    setLoading(false)
+    if (!profile || (hasWorkspace && !retried)) return
+    let current = true
     setLoading(true)
     void readRuntime(
       profile,
@@ -116,18 +116,8 @@ export function TaskLauncherScreen() {
       'GET',
     )
       .then(
-        (next) => {
-          if (!current) return
-          setSnapshot(next)
-          setRepositoryId((id) =>
-            next.workspace.repositories.some((repository) => repository.id === id)
-              ? id
-              : (next.workspace.repositories.find((repository) => repository.kind === 'scratch')
-                  ?.id ??
-                next.workspace.repositories[0]?.id ??
-                ''),
-          )
-          setLoadedRuntimeId(runtimeId)
+        (snapshot) => {
+          if (current) setFetched({ runtimeId, snapshot })
         },
         (cause: unknown) => {
           if (current) setError(cause instanceof Error ? cause.message : String(cause))
@@ -139,22 +129,49 @@ export function TaskLauncherScreen() {
     return () => {
       current = false
     }
-  }, [ready, runtimeId, profiles, readRuntime, refreshRuntime, retry])
+  }, [ready, runtimeId, profiles, readRuntime, connected, hasWorkspace, retry])
+  // A connected computer streams its workspace. A direct read only fills in until it does.
+  const requested = fetched?.runtimeId === runtimeId ? fetched.snapshot : undefined
+  const loaded = connected
+    ? (computer?.snapshot ?? requested)
+    : (requested ?? computer?.snapshot ?? undefined)
+  const snapshot = useMemo(
+    () =>
+      loaded && added?.previous === loaded.workspace.repositories
+        ? {
+            ...loaded,
+            workspace: {
+              ...loaded.workspace,
+              repositories: [
+                ...loaded.workspace.repositories.filter((item) => item.id !== added.repository.id),
+                added.repository,
+              ],
+            },
+          }
+        : loaded,
+    [loaded, added],
+  )
+  const selectedRepository = launcherRepository(
+    snapshot?.workspace.repositories ?? [],
+    chosenRepositoryId,
+  )
+  const repositoryId = selectedRepository?.id ?? ''
   const autoProject =
     snapshot?.autoProjectSelectionEnabled === true &&
     projectMode !== 'manual' &&
-    snapshot.workspace.repositories.some(
-      (repository) => repository.id === repositoryId && repository.kind === 'scratch',
-    )
-  useEffect(() => {
-    if (attempt.current) return
-    const repository = snapshot?.workspace.repositories.find((entry) => entry.id === repositoryId)
-    setSelection(
-      snapshot && repository ? launcherDefaultAgent(snapshot, repository, autoProject) : null,
-    )
-  }, [snapshot, repositoryId, autoProject])
-  const selectedRepository = snapshot?.workspace.repositories.find(
-    (entry) => entry.id === repositoryId,
+    selectedRepository?.kind === 'scratch'
+  const selectionKey = JSON.stringify([runtimeId, repositoryId, autoProject])
+  const selection = useMemo(
+    () =>
+      snapshot && selectedRepository
+        ? launcherSelection(
+            snapshot,
+            selectedRepository,
+            autoProject,
+            chosen?.key === selectionKey ? chosen.agent : undefined,
+          )
+        : null,
+    [snapshot, selectedRepository, autoProject, chosen, selectionKey],
   )
   const hasGitRepositories = Boolean(
     snapshot?.workspace.repositories.some(
@@ -187,33 +204,31 @@ export function TaskLauncherScreen() {
   const dispatch = async () => {
     if (submitting.current || selectionIssue) return
     const profile = profiles.find((profile) => profile.id === runtimeId)
-    const repository = snapshot?.workspace.repositories.find(
-      (repository) => repository.id === repositoryId,
-    )
-    const agent = loadedRuntimeId === runtimeId ? selection : null
+    const repository = selectedRepository
+    const agent = selection
     if (!attempt.current && (!snapshot || !profile || !repository || !agent || !text.trim())) return
     submitting.current = true
     setBusy(true)
     setError('')
     try {
       if (!attempt.current && selectedOnline.current === runtimeId && repository && agent) {
-        const owner = overviews.find((entry) => entry.profile.id === runtimeId)
-        const project = owner?.snapshot?.workspace.repositories.find(
+        const project = computer?.snapshot?.workspace.repositories.find(
           (item) => item.id === repositoryId,
         )
         const check = recheckSelectedComputerBeforeSend(
           runtimeId,
-          owner ? [computerCandidate(owner, project)] : [],
+          computer ? [computerCandidate(computer, project)] : [],
           {
             projectName: repository.name,
             requireProject: true,
-            requiredProvider: agent.agentId ? agent.provider : undefined,
             requireWriteAccess: !!agent.harness && agent.harness.permission !== 'read-only',
           },
         )
         if (!check.ok) throw new Error(check.diagnosis.message)
       }
-      if (!attempt.current && snapshot && profile && repository && agent)
+      if (!attempt.current && snapshot && profile && repository && agent) {
+        // A retry sends the same task, so live defaults must not change what the screen shows.
+        setChosen({ key: selectionKey, agent })
         attempt.current = {
           task: {
             ...createLauncherTask(snapshot, repository, agent, text, randomUUID()),
@@ -224,6 +239,7 @@ export function TaskLauncherScreen() {
           text: text.trim(),
           created: false,
         }
+      }
       const current = attempt.current
       if (!current) return
       const messageSetup = snapshot?.messageSetupSupported === true
@@ -259,7 +275,6 @@ export function TaskLauncherScreen() {
     else router.replace('/')
   }
   const locked = busy || !!attempt.current
-  const computer = overviews.find((entry) => entry.profile.id === runtimeId)
   const computerName = computer ? runtimeComputerName(computer) : undefined
   const scratchSelected = selectedRepository?.kind === 'scratch'
   const scopeTitle = autoProject
@@ -270,30 +285,21 @@ export function TaskLauncherScreen() {
   const sendDisabled =
     busy ||
     !!selectionIssue ||
-    (!attempt.current &&
-      (!snapshot ||
-        loading ||
-        !repositoryId ||
-        !selection ||
-        loadedRuntimeId !== runtimeId ||
-        !text.trim()))
+    (!attempt.current && (!snapshot || loading || !repositoryId || !selection || !text.trim()))
   const showComposerOptions = focused || pickerOpen || text.trim().length > 0
-  const agentPicker = selection &&
-    snapshot &&
-    selectedRepository &&
-    loadedRuntimeId === runtimeId && (
-      <RuntimeScope runtimeId={runtimeId}>
-        <TaskLauncherPicker
-          compact
-          selection={selection}
-          onChange={setSelection}
-          onOpenChange={setPickerOpen}
-          snapshot={snapshot}
-          repository={selectedRepository}
-          disabled={locked || loading}
-        />
-      </RuntimeScope>
-    )
+  const agentPicker = selection && snapshot && selectedRepository && (
+    <RuntimeScope runtimeId={runtimeId}>
+      <TaskLauncherPicker
+        compact
+        selection={selection}
+        onChange={(agent) => setChosen({ key: selectionKey, agent })}
+        onOpenChange={setPickerOpen}
+        snapshot={snapshot}
+        repository={selectedRepository}
+        disabled={locked || loading}
+      />
+    </RuntimeScope>
+  )
   return (
     <View style={styles.screen}>
       <ScreenHeader
@@ -329,7 +335,6 @@ export function TaskLauncherScreen() {
                 <FolderPicker
                   key={runtimeId}
                   requirements={{
-                    requiredProvider: selection?.provider,
                     requireWriteAccess:
                       !!selection?.harness && selection.harness.permission !== 'read-only',
                     requiredTools: suggestedBuildTools(text),
@@ -388,7 +393,7 @@ export function TaskLauncherScreen() {
                           )
                           if (scratch) {
                             setProjectMode('auto')
-                            setRepositoryId(scratch.id)
+                            setChosenRepositoryId(scratch.id)
                           }
                         }
                       : undefined
@@ -403,26 +408,12 @@ export function TaskLauncherScreen() {
                       ? machineId
                       : null
                     setRuntimeId(machineId)
-                    setRepositoryId(id)
+                    setChosenRepositoryId(id)
                   }}
                   onAdded={(repository, machineId) =>
-                    machineId === loadedRuntimeId &&
-                    setSnapshot((current) =>
-                      current
-                        ? {
-                            ...current,
-                            workspace: {
-                              ...current.workspace,
-                              repositories: [
-                                ...current.workspace.repositories.filter(
-                                  (item) => item.id !== repository.id,
-                                ),
-                                repository,
-                              ],
-                            },
-                          }
-                        : current,
-                    )
+                    machineId === runtimeId &&
+                    loaded &&
+                    setAdded({ previous: loaded.workspace.repositories, repository })
                   }
                 />
               </RuntimeScope>

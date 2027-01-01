@@ -34,6 +34,7 @@ import android.view.inputmethod.InputConnectionWrapper
 import android.view.inputmethod.InputContentInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
+import android.widget.Toast
 import expo.modules.kotlin.AppContext
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
@@ -48,6 +49,7 @@ import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 
+private const val maxPastedImageBytes = 20L * 1024 * 1024
 private const val copiedImagesMarker = "com.dovo.studio.copied-images"
 
 class ComposerReferenceRecord : Record {
@@ -110,23 +112,27 @@ class ReferenceSpan(private val title: String, private val background: Int, priv
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
   }
   private val iconWidth = if (glyph == null) 0f else 20 * density
-  private fun width(paint: Paint) = min(max(30f * density, maximumWidth()), paint.measureText(title) + 14 * density + iconWidth)
+  private val isPill =
+    kind == "bot" || kind == "thread" || kind == "browser" || kind == "runtime" || kind == "studio"
+  private fun height(paint: Paint) = paint.descent() - paint.ascent() + 4 * density
+  // A round end grows with the text size, so the label starts past its curve.
+  private fun inset(paint: Paint) = if (isPill) height(paint) * 0.36f else 7 * density
+  private fun width(paint: Paint) = min(max(30f * density, maximumWidth()), paint.measureText(title) + 2 * inset(paint) + iconWidth)
   override fun getSize(paint: Paint, text: CharSequence, start: Int, end: Int, fm: Paint.FontMetricsInt?): Int = ceil(width(paint)).toInt()
   override fun draw(canvas: Canvas, text: CharSequence, start: Int, end: Int, x: Float,
     top: Int, y: Int, bottom: Int, paint: Paint) {
     val color = paint.color
     val width = width(paint)
     paint.color = background
-    val isPill =
-      kind == "bot" || kind == "thread" || kind == "browser" || kind == "runtime" || kind == "studio"
-    val radius = if (isPill) (paint.descent() - paint.ascent() + 4 * density) / 2 else 5 * density
+    val inset = inset(paint)
+    val radius = if (isPill) height(paint) / 2 else 5 * density
     canvas.drawRoundRect(RectF(x, y + paint.ascent() - 2 * density, x + width, y + paint.descent() + 2 * density), radius, radius, paint)
     paint.color = foreground
     glyph?.let { image ->
       val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
       if (iconTemplate) iconPaint.colorFilter = PorterDuffColorFilter(foreground, PorterDuff.Mode.SRC_IN)
       val iconTop = y + (paint.ascent() + paint.descent() - 16 * density) / 2
-      val iconRect = RectF(x + 7 * density, iconTop, x + 23 * density, iconTop + 16 * density)
+      val iconRect = RectF(x + inset, iconTop, x + inset + 16 * density, iconTop + 16 * density)
       if ((kind == "bot" || kind == "thread") && !iconTemplate) {
         canvas.save()
         canvas.clipPath(Path().apply { addOval(iconRect, Path.Direction.CW) })
@@ -136,8 +142,8 @@ class ReferenceSpan(private val title: String, private val background: Int, priv
         canvas.drawBitmap(image, null, iconRect, iconPaint)
       }
     }
-    val label = TextUtils.ellipsize(title, android.text.TextPaint(paint), max(1f, width - 14 * density - iconWidth), TextUtils.TruncateAt.END).toString()
-    canvas.drawText(label, x + 7 * density + iconWidth, y.toFloat(), paint)
+    val label = TextUtils.ellipsize(title, android.text.TextPaint(paint), max(1f, width - 2 * inset - iconWidth), TextUtils.TruncateAt.END).toString()
+    canvas.drawText(label, x + inset + iconWidth, y.toFloat(), paint)
     paint.color = color
   }
 }
@@ -240,6 +246,7 @@ class ComposerEditText(context: Context) : EditText(context) {
         if (hasPermissionFlag) {
           runCatching { inputContentInfo.requestPermission() }.onFailure { return false }
         }
+        var tooLarge = false
         val copied = runCatching {
           val uri = inputContentInfo.contentUri
           val mime = context.contentResolver.getType(uri)
@@ -258,7 +265,8 @@ class ComposerEditText(context: Context) : EditText(context) {
                 val read = inputStream.read(buffer)
                 if (read < 0) break
                 total += read
-                if (total > 20L * 1024 * 1024) {
+                if (total > maxPastedImageBytes) {
+                  tooLarge = true
                   dest.delete()
                   return@runCatching null
                 }
@@ -271,7 +279,13 @@ class ComposerEditText(context: Context) : EditText(context) {
         if (hasPermissionFlag) {
           runCatching { inputContentInfo.releasePermission() }
         }
-        if (copied == null) return false
+        if (copied == null) {
+          val message = if (tooLarge) "The image is larger than 20 MB. Copy a smaller image and try again."
+            else "Could not paste the image. Copy it again and retry."
+          post { Toast.makeText(context, message, Toast.LENGTH_LONG).show() }
+          // True stops the keyboard from adding its own message that this field takes no images.
+          return true
+        }
         post { handler(copied.first, copied.second, copied.third) }
         return true
       }

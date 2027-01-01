@@ -109,30 +109,27 @@ export function WorkspaceMigrationWizard({
         <code>dovo.yaml</code> scripts untrusted until you approve them.
       </p>
       <div className="grid gap-2">
-        <FormField label="Workspace folder on runtime host">
-          <div className="flex gap-2">
-            <Input
-              value={directoryPath}
-              disabled={busy}
-              onChange={(e) => {
-                onDirectoryPathChange(e.target.value)
-                setPlan(null)
-              }}
-              placeholder="~/Code/my-orca-workspace"
-              spellCheck={false}
-              autoComplete="off"
-            />
-            <Button
-              type="button"
-              variant="outline"
-              disabled={!connected || busy}
-              onClick={onBrowse}
-            >
-              <FolderOpen className="size-4" />
-              Browse
-            </Button>
+        <div className="flex items-end gap-2">
+          <div className="min-w-0 flex-1">
+            <FormField label="Workspace folder on runtime host">
+              <Input
+                value={directoryPath}
+                disabled={busy}
+                onChange={(e) => {
+                  onDirectoryPathChange(e.target.value)
+                  setPlan(null)
+                }}
+                placeholder="~/Code/my-orca-workspace"
+                spellCheck={false}
+                autoComplete="off"
+              />
+            </FormField>
           </div>
-        </FormField>
+          <Button type="button" variant="outline" disabled={!connected || busy} onClick={onBrowse}>
+            <FolderOpen className="size-4" />
+            Browse
+          </Button>
+        </div>
         <FormField label="Source format">
           <ChoicePicker
             aria-label="Source format"

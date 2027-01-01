@@ -1,5 +1,5 @@
 import { Component, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { Pressable, Text as NativeText, View } from 'react-native'
+import { Pressable, Text as NativeText, useColorScheme, View } from 'react-native'
 import {
   InterfaceLanguageProvider,
   InterfaceText,
@@ -13,7 +13,9 @@ import { PushNotificationProvider } from './notifications/provider'
 import { InAppInputNotifications } from './notifications/in-app-input'
 import { TaskQuickActions } from './shell/task-quick-actions'
 import { AccentColorProvider } from './runtime/preferences/accent-color'
-import { useTheme } from './ui/theme'
+import { touchTarget } from './ui/touch-target'
+import { syncNativeDirection } from './ui/native-direction'
+import { createMobileTheme, useTheme } from './ui/theme'
 import { MobileAppearance } from './ui/appearance'
 import { MobileSkinOverlay } from './ui/skin-overlay'
 import { RegistryProvider } from '@effect/atom-react'
@@ -33,6 +35,54 @@ import { installCrashRecorder, recordCrash } from './runtime/diagnostics/crash-l
 // Before any screen renders, so a crash during startup is recorded as well.
 installCrashRecorder()
 
+/** Follows the appearance last applied to the system, because no theme provider is mounted here. */
+function RootErrorFallback({ message, onRetry }: { message: string; onRetry: () => void }) {
+  const mode = useColorScheme() === 'dark' ? 'dark' : 'light'
+  const { colors } = useMemo(() => createMobileTheme('dovo', mode), [mode])
+  return (
+    <View
+      accessibilityRole="alert"
+      style={{
+        flex: 1,
+        justifyContent: 'center',
+        alignItems: 'center',
+        padding: 24,
+        gap: 12,
+        backgroundColor: colors.background,
+      }}
+    >
+      <NativeText
+        style={{ fontSize: 18, fontWeight: '600', color: colors.text, textAlign: 'center' }}
+      >
+        <InterfaceText>{'This screen hit a problem'}</InterfaceText>
+      </NativeText>
+      <NativeText
+        selectable
+        numberOfLines={6}
+        style={{ fontSize: 13, color: colors.muted, textAlign: 'center' }}
+      >
+        {message}
+      </NativeText>
+      <Pressable
+        accessibilityRole="button"
+        onPress={onRetry}
+        style={{
+          marginTop: 4,
+          minHeight: touchTarget,
+          justifyContent: 'center',
+          paddingHorizontal: 16,
+          borderRadius: 8,
+          backgroundColor: colors.action,
+        }}
+      >
+        <NativeText style={{ fontSize: 14, fontWeight: '600', color: colors.onAccent }}>
+          <InterfaceText>{'Try again'}</InterfaceText>
+        </NativeText>
+      </Pressable>
+    </View>
+  )
+}
+
 /** Root-most fallback above every provider so a provider startup error still renders a recovery
  * control instead of white-screening the app. Uses zero provider hooks. */
 class MobileRootErrorBoundary extends Component<{ children: ReactNode }, { error: string | null }> {
@@ -49,45 +99,10 @@ class MobileRootErrorBoundary extends Component<{ children: ReactNode }, { error
   render() {
     if (!this.state.error) return this.props.children
     return (
-      <View
-        accessibilityRole="alert"
-        style={{
-          flex: 1,
-          justifyContent: 'center',
-          alignItems: 'center',
-          padding: 24,
-          gap: 12,
-          backgroundColor: '#0b0d10',
-        }}
-      >
-        <NativeText
-          style={{ fontSize: 18, fontWeight: '600', color: '#f5f5f4', textAlign: 'center' }}
-        >
-          <InterfaceText>{'This screen hit a problem'}</InterfaceText>
-        </NativeText>
-        <NativeText
-          selectable
-          numberOfLines={6}
-          style={{ fontSize: 13, color: '#a8a29e', textAlign: 'center' }}
-        >
-          {this.state.error}
-        </NativeText>
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => this.setState({ error: null })}
-          style={{
-            marginTop: 4,
-            paddingHorizontal: 16,
-            paddingVertical: 10,
-            borderRadius: 8,
-            backgroundColor: '#f5f5f4',
-          }}
-        >
-          <NativeText style={{ fontSize: 14, fontWeight: '600', color: '#0b0d10' }}>
-            <InterfaceText>{'Try again'}</InterfaceText>
-          </NativeText>
-        </Pressable>
-      </View>
+      <RootErrorFallback
+        message={this.state.error}
+        onRetry={() => this.setState({ error: null })}
+      />
     )
   }
 }
@@ -112,12 +127,15 @@ function DeferredQuickActions() {
 
 function ThemedApp() {
   const { colors, mode } = useTheme()
-  const { accentColors, browserWorkspaceEnabled, interfaceLanguage } = useMobilePreferences()
+  const { accentColors, browserWorkspaceEnabled, interfaceLanguage, ready } = useMobilePreferences()
   const deviceLanguages = useMemo(() => getLocales().map((locale) => locale.languageTag), [])
   const direction = useMemo(
     () => interfaceDirection(resolveInterfaceLanguage(interfaceLanguage, deviceLanguages)),
     [interfaceLanguage, deviceLanguages],
   )
+  useEffect(() => {
+    if (ready) syncNativeDirection(direction)
+  }, [ready, direction])
   const theme = useMemo(() => {
     const base = mode === 'dark' ? DarkTheme : DefaultTheme
     return {

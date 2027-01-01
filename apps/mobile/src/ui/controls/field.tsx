@@ -1,8 +1,8 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { designTokens } from '@dovo/design'
 import { FieldValidationContext } from './validation-fields'
 import { Pressable, TextInput, View, type TextInputProps } from 'react-native'
 import { Text } from '../content/text'
+import { touchTarget } from '../touch-target'
 import { useLiquidGlass } from '../layout/floating-chrome'
 import { Surface } from '../layout/surface'
 import { useTheme } from '../theme'
@@ -45,14 +45,14 @@ export function SearchField({
     <Surface
       glass={glass}
       interactive={glass}
-      borderRadius={glass ? 999 : designTokens.touchTarget / 2}
+      borderRadius={glass ? 999 : touchTarget / 2}
       style={{
         flexDirection: 'row',
         alignItems: 'center',
         gap: 8,
         paddingLeft: 13,
         paddingRight: 2,
-        minHeight: 40,
+        minHeight: touchTarget,
       }}
     >
       <Icon name="search" size={15} color={colors.muted} />
@@ -77,7 +77,7 @@ export function SearchField({
           {
             flex: 1,
             minWidth: 0,
-            minHeight: 40,
+            minHeight: touchTarget,
             paddingVertical: 8,
             color: colors.text,
             fontSize: 15,
@@ -97,9 +97,9 @@ export function SearchField({
                 input.current?.focus()
               }}
               style={({ pressed }) => ({
-                width: designTokens.touchTarget,
-                minHeight: designTokens.touchTarget,
-                borderRadius: designTokens.touchTarget / 2,
+                width: touchTarget,
+                minHeight: touchTarget,
+                borderRadius: touchTarget / 2,
                 alignItems: 'center',
                 justifyContent: 'center',
                 backgroundColor: pressed ? colors.selection : 'transparent',
@@ -115,11 +115,11 @@ export function SearchField({
             testID={trailingAction.label}
             onPress={trailingAction.onPress}
             style={({ pressed }) => ({
-              width: designTokens.touchTarget,
-              minHeight: designTokens.touchTarget,
+              width: touchTarget,
+              minHeight: touchTarget,
               alignItems: 'center',
               justifyContent: 'center',
-              borderRadius: designTokens.touchTarget / 2,
+              borderRadius: touchTarget / 2,
               backgroundColor: pressed ? colors.selection : 'transparent',
             })}
           >
@@ -133,8 +133,8 @@ export function SearchField({
       ) : (
         <View
           style={{
-            width: designTokens.touchTarget,
-            minHeight: designTokens.touchTarget,
+            width: touchTarget,
+            minHeight: touchTarget,
             flexShrink: 0,
           }}
         >
@@ -147,9 +147,9 @@ export function SearchField({
                 input.current?.focus()
               }}
               style={({ pressed }) => ({
-                width: designTokens.touchTarget,
-                minHeight: designTokens.touchTarget,
-                borderRadius: designTokens.touchTarget / 2,
+                width: touchTarget,
+                minHeight: touchTarget,
+                borderRadius: touchTarget / 2,
                 alignItems: 'center',
                 justifyContent: 'center',
                 backgroundColor: pressed ? colors.selection : 'transparent',

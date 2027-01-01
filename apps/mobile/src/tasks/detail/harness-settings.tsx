@@ -42,6 +42,7 @@ import {
 import { AccessModeChoice } from '../../agents/access-mode-list'
 import { ModelOptions } from '../../agents/model-options'
 import { ModelSettings } from '../../agents/model-settings'
+import { harnessAvailabilityText } from '../../agents/harness-availability-text'
 import { useHarnessAvailability } from '../../agents/use-harness-availability'
 import { Sheet, type SheetHandle } from '../../ui/layout/sheet'
 import { Chip, chipRow } from '../../ui/controls/chip'
@@ -237,6 +238,7 @@ export function HarnessSettings({
     ),
     { taskId: task.id },
   )
+  const availabilityText = harnessAvailabilityText(availability, uiText)
   const autoLimit =
     agent.provider === 'claude'
       ? availability.claudeAutoLimits.get(task.agentId ? `agent:${task.agentId}` : 'harness:claude')
@@ -248,6 +250,8 @@ export function HarnessSettings({
     snapshot?.defaults?.modelPreferences,
     availability.available,
     true,
+    // A handoff task drops the saved agent, so the picker must keep the original selection.
+    selection,
   )
   const lockedProvider = lockedTaskProvider(task, agents)
   const providerLocked = !canChangeTaskProvider(task)
@@ -538,21 +542,7 @@ export function HarnessSettings({
                   </Text>
                 )
               })}
-              {(availability.loading || availability.error || !choices.length) && (
-                <Text style={styles.muted}>
-                  {availability.loading
-                    ? uiText('Checking available providers…')
-                    : availability.error
-                      ? uiText('Could not check available providers: {value0}', {
-                          value0: availability.error,
-                        })
-                      : !choices.length
-                        ? uiText(
-                            'No providers available on this runtime. Configure agents in Settings.',
-                          )
-                        : ''}
-                </Text>
-              )}
+              {!!availabilityText && <Text style={styles.muted}>{availabilityText}</Text>}
             </>
           )}
           <Action
@@ -664,7 +654,7 @@ export function HarnessSettings({
               disabled={controlsDisabled}
             />
           )}
-          {!selectionAllowed && (
+          {availability.loaded && !selectionAllowed && (
             <Text accessibilityRole="alert" style={styles.error}>
               <InterfaceText
                 values={{ value0: lockedProvider ? harnessNames[lockedProvider] : '' }}

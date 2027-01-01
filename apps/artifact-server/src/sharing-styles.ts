@@ -13,7 +13,7 @@ export const sharedThreadStyles = `
 .sharing-message-text pre{margin:0;padding:12px;max-height:400px;overflow:auto}
 .sharing-message-text pre code{white-space:pre;overflow-wrap:normal}
 .sharing-message-text [data-streamdown="code-block-header"]{grid-column:1/-1;display:flex;align-items:center;color:var(--muted-foreground)}
-.sharing-table{overflow:auto!important;max-height:400px}
+.sharing-table{overflow:auto;max-height:400px}
 .sharing-table table{width:100%;border-collapse:collapse}
 .sharing-message-time{opacity:0;transition:opacity .15s}
 .group\\/message:hover .sharing-message-time,.group\\/message:focus-within .sharing-message-time{opacity:1}
@@ -30,9 +30,8 @@ export const sharedThreadStyles = `
 @media(hover:none){.sharing-message-time{opacity:1}}
 @media(max-width:640px){
   .shared-conversation{padding:16px}.sharing-empty{margin:32px 0}
-  .shared-thread-shell .brand{font-size:16px;gap:6px}
   .shared-thread-shell .brand-divider,.shared-thread-shell .brand-product{display:none}
-  .shared-thread-shell .artifact-title{order:initial;flex-basis:auto;padding:0;gap:8px}
+  .shared-thread-shell .artifact-title{padding:0;gap:8px}
   .shared-thread-shell .artifact-title h1{font-size:13px;flex:1}
   .shared-thread-shell .sharing-encryption{font-size:10px;padding:3px 6px}
   .sharing-suggestion{padding-top:8px}.sharing-composer-hint{display:none}

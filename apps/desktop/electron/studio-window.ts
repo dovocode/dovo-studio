@@ -1,3 +1,5 @@
+import { zoomStep } from './studio-zoom.js'
+import { registerEditMenu } from './edit-menu.js'
 import {
   BrowserWindow,
   WebContentsView,
@@ -31,6 +33,15 @@ export function createStudioWindow(options: BrowserWindowConstructorOptions) {
   })
   ui.setBackgroundColor('#00000000')
   const contents = ui.webContents
+  registerEditMenu(window, contents)
+  // Let the focused renderer handle zoom before the application menu can consume it.
+  contents.on('before-input-event', (_event, input) => {
+    if (input.type === 'keyDown') {
+      contents.setIgnoreMenuShortcuts(
+        zoomStep(input.key, input.meta, input.control, input.alt) !== undefined,
+      )
+    }
+  })
   views.set(window, { view: ui, contents })
   window.contentView.addChildView(ui)
   const resize = () => {

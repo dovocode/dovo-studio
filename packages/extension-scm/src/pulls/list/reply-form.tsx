@@ -1,13 +1,12 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { pullActionResultSchema, type PullComment } from '@dovo/studio-core'
 import { Button, Textarea } from '@dovo/studio-ui'
-import { useRef, useState, useSyncExternalStore } from 'react'
+import { useRef, useState } from 'react'
 import { integrationMutationError } from '../../connections/mutation-error'
 import { useSelectedWorkspace } from '../../workspace-selector'
-import { createPullStateCache, usePullStateKey } from '../retained-state'
+import { usePullStateKey } from '../retained-state'
+import { usePullTextDraft } from '../text-drafts'
 import type { PullActionContext } from './actions'
-
-const replyDrafts = createPullStateCache<string>(100)
 
 export function usePullReplyKey(
   { repositoryId, detail: { pull } }: Pick<PullActionContext, 'repositoryId' | 'detail'>,
@@ -15,14 +14,6 @@ export function usePullReplyKey(
 ) {
   const pullKey = usePullStateKey(repositoryId, pull.number, pull.connectionId, pull.url)
   return JSON.stringify([pullKey, commentId])
-}
-
-export function usePullReplyDraft(key: string) {
-  return useSyncExternalStore(
-    replyDrafts.subscribe,
-    () => replyDrafts.read(key) ?? '',
-    () => '',
-  )
 }
 
 export function PullReplyForm({
@@ -42,7 +33,7 @@ export function PullReplyForm({
     request: store.request,
     connected: store.connected,
   }))
-  const body = usePullReplyDraft(draftKey)
+  const { text: body, setText: setBody, confirmSubmitted } = usePullTextDraft('reply', draftKey)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const pending = useRef(false)
@@ -68,7 +59,7 @@ export function PullReplyForm({
         },
         pullActionResultSchema,
       )
-      replyDrafts.delete(draftKey)
+      confirmSubmitted(body)
       onClose(true)
       onDone()
     } catch (cause) {
@@ -107,7 +98,7 @@ export function PullReplyForm({
         maxLength={60000}
         value={body}
         disabled={busy}
-        onChange={(event) => replyDrafts.write(draftKey, event.target.value)}
+        onChange={(event) => setBody(event.target.value)}
       />
       {error && (
         <p role="alert" className="text-xs text-destructive [overflow-wrap:anywhere]">

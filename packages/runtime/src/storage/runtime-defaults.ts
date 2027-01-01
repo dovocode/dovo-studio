@@ -5,6 +5,7 @@ import {
   mutableStruct,
   runtimeDefaultsSchema,
   supportsAccess,
+  hasAcpLaunch,
   permissionPolicyIssue,
   sharedSettingsEntrySchema,
   mergeSharedSettings,
@@ -268,11 +269,6 @@ export function validateDefaultHarness(harness: TaskHarness) {
   if (issue) throw new HttpError(400, issue)
   if (!supportsAccess(harness.provider, harness.permission))
     throw new HttpError(400, 'The selected provider does not support this access mode')
-  if (
-    harness.provider === 'acp' &&
-    !harness.acpInstallationId &&
-    !harness.endpoint.trim() &&
-    !harness.executablePath?.trim()
-  )
+  if (harness.provider === 'acp' && !hasAcpLaunch(harness))
     throw new HttpError(400, 'Choose an installed ACP agent or enter its executable')
 }

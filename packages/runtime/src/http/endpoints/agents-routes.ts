@@ -1,4 +1,5 @@
 import {
+  SCRATCH_PROJECT_ID,
   agentHookDryTestRequestSchema,
   normalizeSearchText,
   harnessPluginCommandSchema,
@@ -290,16 +291,20 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
         const activeChoice = task?.agentId ? `agent:${task.agentId}` : 'harness:claude'
         if (refresh && s.agents.refreshPath) yield* serviceResult(s.agents.refreshPath())
         const { availability: checker } = agentDiscoveryCache(s.db, s.agents)
-        const checkout = s.store.get().repositories.find((item) => item.id === repositoryId)?.path
-        const settingsDirectory = input.checkAccess
-          ? task && !task.replica
+        const checkout =
+          task && !task.replica
             ? yield* serviceResult(s.checkouts.fileDirectory(task.id).catch(() => undefined))
-            : checkout
-          : undefined
+            : s.store.get().repositories.find((item) => item.id === repositoryId)?.path
+        const settingsDirectory = input.checkAccess ? checkout : undefined
         const sandboxSupport = (agent: Agent) => {
           try {
             const configured = s.agents.configure(agent)
-            return s.sandboxes.support(configured, s.agents.launch(configured), checkout)
+            return s.sandboxes.support(
+              configured,
+              s.agents.launch(configured),
+              checkout,
+              !!task && !checkout,
+            )
           } catch (error) {
             return { supported: false, note: errorMessage(error).slice(0, 1000) }
           }
@@ -319,6 +324,7 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
                   checker.check(agent, s.agents, refresh),
                   autoDisabledBy().catch(() => undefined),
                 ])
+                if (available === undefined) return undefined
                 return {
                   id,
                   available,
@@ -328,7 +334,7 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
                 }
               },
             ),
-          ),
+          ).then((entries) => entries.filter((entry) => entry !== undefined)),
         )
       }
       if (
@@ -346,7 +352,7 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
           mutableStruct({ agentId: Schema.optional(idSchema) }),
           yield* serviceResult(body(request)),
         )
-        const agent = agentId ? s.store.get().agents.find((item) => item.id === agentId) : undefined
+        const agent = agentId ? s.store.agentsFor().find((item) => item.id === agentId) : undefined
         if (agentId && (!agent || agent.provider !== 'codex'))
           throw new HttpError(400, 'Choose a configured Codex agent')
         const configured = agent
@@ -738,7 +744,10 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
           }),
           s.store.restoreSecrets(yield* serviceResult(body(request))),
         )
-        const repo = s.store.get().repositories.find((repo) => repo.id === input.task.repositoryId)
+        const repo =
+          input.projectKind === 'scratch' && input.task.repositoryId === SCRATCH_PROJECT_ID
+            ? yield* serviceResult(s.scratch.ensure())
+            : s.store.get().repositories.find((repo) => repo.id === input.task.repositoryId)
         if (
           !repo ||
           (input.projectKind

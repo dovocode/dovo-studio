@@ -1,11 +1,6 @@
 import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useRef, useState } from 'react'
-import {
-  websiteCustomizationProposal,
-  type BrowserAnnotationItem,
-  type BrowserWebsiteCustomization,
-} from '@dovo/protocol'
-import { MobileDesignAnnotationTray } from './design-annotation-tray'
+import { websiteCustomizationProposal, type BrowserWebsiteCustomization } from '@dovo/protocol'
 import * as runtimeProvider from '../runtime/connection/provider'
 import { RuntimeScope } from '../runtime/connection/provider'
 import type { Runtime } from '../runtime/connection/context'
@@ -15,44 +10,53 @@ import { Sheet, type SheetHandle } from '../ui/layout/sheet'
 import { Action } from '../ui/controls/action'
 import { SearchField } from '../ui/controls/field'
 import { Text } from '../ui/content/text'
+import { AppFlatList as FlatList } from '../ui/layout/scroll'
+import { useTheme } from '../ui/theme'
 import type { BrowserTab } from './browser-state'
 
 function BrowserThreadChoices({
   runtimeId,
-  query,
   busy,
   onChoose,
 }: {
   runtimeId: string
-  query: string
   busy: boolean
   onChoose: (thread: NonNullable<BrowserTab['thread']>) => void
 }) {
   const uiText = useInterfaceText()
+  const { styles } = useTheme()
+  const [query, setQuery] = useState('')
   const entry = useSelectedRuntime(runtimeProvider, (runtime: Runtime) =>
     runtime.overviews.find((item) => item.profile.id === runtimeId),
   )
   if (!entry) return null
   const lowered = query.toLowerCase()
+  const threads = (entry.snapshot?.workspace.tasks ?? []).filter(
+    (task) =>
+      !task.archived &&
+      !task.example &&
+      `${task.title} ${entry.profile.name}`.toLowerCase().includes(lowered),
+  )
   return (
-    <>
-      {(entry.snapshot?.workspace.tasks ?? [])
-        .filter(
-          (task) =>
-            !task.archived &&
-            !task.example &&
-            `${task.title} ${entry.profile.name}`.toLowerCase().includes(lowered),
-        )
-        .map((task) => (
-          <Action
-            key={`${entry.profile.id}:${task.id}`}
-            label={`${task.title || uiText('Untitled thread')} · ${entry.profile.name}`}
-            secondary
-            disabled={!entry.connected || busy}
-            onPress={() => onChoose({ id: task.id, runtimeId: entry.profile.id })}
-          />
-        ))}
-    </>
+    <FlatList
+      data={threads}
+      keyExtractor={(task) => task.id}
+      style={{ flex: 1 }}
+      contentContainerStyle={styles.content}
+      keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="on-drag"
+      ListHeaderComponent={
+        <SearchField label={uiText('Find thread for tab')} value={query} onChangeText={setQuery} />
+      }
+      renderItem={({ item: task }) => (
+        <Action
+          label={`${task.title || uiText('Untitled thread')} · ${entry.profile.name}`}
+          secondary
+          disabled={!entry.connected || busy}
+          onPress={() => onChoose({ id: task.id, runtimeId: entry.profile.id })}
+        />
+      )}
+    />
   )
 }
 
@@ -76,7 +80,6 @@ export function BrowserThreadPanel({
   const sheet = useRef<SheetHandle>(null)
   const matchingThread = thread?.runtimeId === runtimeId ? thread : undefined
   const [choosing, setChoosing] = useState(!matchingThread)
-  const [query, setQuery] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const choose = async (value: NonNullable<BrowserTab['thread']>) => {
@@ -98,7 +101,7 @@ export function BrowserThreadPanel({
     <Sheet
       ref={sheet}
       title={uiText('Thread for this tab')}
-      scrollable={choosing}
+      scrollable={false}
       onClose={onClose}
       busy={busy}
       headerAction={
@@ -128,19 +131,11 @@ export function BrowserThreadPanel({
           </InterfaceText>
         </Text>
       ) : choosing ? (
-        <>
-          <SearchField
-            label={uiText('Find thread for tab')}
-            value={query}
-            onChangeText={setQuery}
-          />
-          <BrowserThreadChoices
-            runtimeId={runtimeId}
-            query={query}
-            busy={busy}
-            onChoose={(value) => void choose(value)}
-          />
-        </>
+        <BrowserThreadChoices
+          runtimeId={runtimeId}
+          busy={busy}
+          onChoose={(value) => void choose(value)}
+        />
       ) : matchingThread ? (
         <RuntimeScope runtimeId={matchingThread.runtimeId}>
           <Thread
@@ -168,14 +163,9 @@ function Thread({
 }) {
   const uiText = useInterfaceText()
 
-  const { task, browserDesignModeSupported } = useSelectedRuntime(
-    runtimeProvider,
-    (runtime: Runtime) => ({
-      task: runtime.snapshot?.workspace.tasks.find((item) => item.id === id),
-      browserDesignModeSupported: runtime.snapshot?.browserDesignModeSupported === true,
-    }),
+  const task = useSelectedRuntime(runtimeProvider, (runtime: Runtime) =>
+    runtime.snapshot?.workspace.tasks.find((item) => item.id === id),
   )
-  const [trayItems, setTrayItems] = useState<BrowserAnnotationItem[]>([])
   if (!task)
     return (
       <Text>
@@ -186,26 +176,14 @@ function Thread({
     )
   const proposal = origin && websiteCustomizationProposal(task.messages, origin)
   return (
-    <>
-      {browserDesignModeSupported && trayItems.length > 0 && (
-        <MobileDesignAnnotationTray
-          items={trayItems}
-          onUpdateNote={(itemId, note) =>
-            setTrayItems((prev) => prev.map((it) => (it.id === itemId ? { ...it, note } : it)))
-          }
-          onRemoveItem={(itemId) => setTrayItems((prev) => prev.filter((it) => it.id !== itemId))}
-          onSendBatch={() => setTrayItems([])}
-        />
-      )}
-      <TaskDetail
-        task={task}
-        onBack={onClose}
-        parentNavigation={
-          proposal ? (
-            <Action label={uiText('Review website changes')} onPress={() => onProposal(proposal)} />
-          ) : undefined
-        }
-      />
-    </>
+    <TaskDetail
+      task={task}
+      onBack={onClose}
+      parentNavigation={
+        proposal ? (
+          <Action label={uiText('Review website changes')} onPress={() => onProposal(proposal)} />
+        ) : undefined
+      }
+    />
   )
 }

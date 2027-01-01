@@ -44,10 +44,31 @@ struct DovoWatchMachine: Codable, Identifiable, Equatable {
   let threadStartSupported: Bool
   let autoProjectSupported: Bool
   let decisionDeckSupported: Bool?
+  /// Missing or false when the runtime stops only locked-use turns during a panic relock.
+  let panicRelockPauseAllAgentsSupported: Bool?
   let scratchRepositoryId: String
   let projects: [DovoWatchProject]
   let models: [DovoWatchModel]
   let defaultModelId: String?
+
+  static func destination(
+    in machines: [Self], selectedId: String?, machineId: String?, projectId: String?, modelId: String?
+  ) throws -> Self {
+    let machine: Self?
+    if let machineId {
+      machine = machines.first { $0.id == machineId }
+    } else {
+      machine = machines.first { $0.id == selectedId && $0.online }
+        ?? machines.first { $0.online } ?? machines.first
+    }
+    guard let machine,
+      projectId == nil || machine.projects.contains(where: { $0.id == projectId }),
+      modelId == nil || machine.models.contains(where: { $0.id == modelId })
+    else {
+      throw WatchRequestError(message: "Choose an available computer, project and model, then retry.")
+    }
+    return machine
+  }
 
   var route: KeyboardRuntimeRoute {
     KeyboardRuntimeRoute(
@@ -119,6 +140,31 @@ struct WatchPendingDraft: Codable, Equatable {
 struct WatchRequestError: LocalizedError {
   let message: String
   var errorDescription: String? { message }
+}
+
+/// The parts of a runtime response that decide what the Watch reports.
+struct WatchRuntimeReply: Equatable {
+  /// A runtime can answer HTTP 200 with `ok: false` when it did not complete the action.
+  let accepted: Bool
+  let pausedAllAgents: Bool
+  let detail: String?
+
+  private struct PanicConfirmation: Decodable {
+    let ok: Bool
+    let relocked: Bool
+    let pausedAllAgents: Bool?
+  }
+
+  init(data: Data, panic: Bool = false) {
+    let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+    let confirmation = panic ? try? JSONDecoder().decode(PanicConfirmation.self, from: data) : nil
+    accepted = panic
+      ? confirmation?.ok == true && confirmation?.relocked == true
+      : (json?["ok"] as? Bool) != false
+    pausedAllAgents = accepted && confirmation?.pausedAllAgents == true
+    let details = [json?["error"] as? String, json?["message"] as? String].compactMap { $0 }
+    detail = details.first { !$0.isEmpty }
+  }
 }
 
 struct WatchRuntimeRequest {
@@ -219,16 +265,19 @@ struct WatchRuntimeRequest {
     ]
   }
 
-  /// Sends the requests of one action in order, all to the address that was verified first.
-  /// A `KeyboardRuntimeRoute.Failure` means that nothing was sent.
+  /// Sends the requests of one action in order, all to the address that was verified first, and
+  /// returns the last reply. A `KeyboardRuntimeRoute.Failure` means that nothing was sent.
+  @discardableResult
   static func send(
     _ requests: [WatchRuntimeRequest], to machine: DovoWatchMachine, token: String
-  ) async throws {
+  ) async throws -> WatchRuntimeReply {
     let base = try await machine.route.resolve()
-    for request in requests { try await request.send(to: base, token: token) }
+    var reply = WatchRuntimeReply(data: Data())
+    for request in requests { reply = try await request.send(to: base, token: token) }
+    return reply
   }
 
-  private func send(to base: URL, token: String) async throws {
+  private func send(to base: URL, token: String) async throws -> WatchRuntimeReply {
     guard let url = URL(string: base.absoluteString + path) else {
       throw WatchRequestError(message: "Computer address is invalid.")
     }
@@ -239,11 +288,168 @@ struct WatchRuntimeRequest {
     request.httpBody = try JSONSerialization.data(withJSONObject: body)
     let (data, response) = try await KeyboardRuntimeSession.shared.data(for: request)
     let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+    let reply = WatchRuntimeReply(data: data, panic: path == "/api/locked-use/panic-relock")
     guard (200..<300).contains(status) else {
-      let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-      let detail = (json?["error"] as? String) ?? (json?["message"] as? String) ?? ""
-      throw WatchRequestError(
-        message: detail.isEmpty ? "Request failed (HTTP \(status))." : detail)
+      throw WatchRequestError(message: reply.detail ?? "Request failed (HTTP \(status)).")
+    }
+    guard reply.accepted else {
+      throw WatchRequestError(message: reply.detail ?? "The computer did not confirm this action.")
+    }
+    return reply
+  }
+}
+
+/// What a panic request did on each computer, by computer name.
+struct WatchPanicReport: Equatable {
+  private(set) var pausedAll: [String] = []
+  /// An older runtime relocks the computer and stops only its locked-use turns.
+  private(set) var relockedOnly: [String] = []
+  private(set) var unconfirmed: [String] = []
+
+  /// Asks every computer, including those without a direct route, so none is left out of the report.
+  static func run(on machines: [DovoWatchMachine], reason: String) async -> WatchPanicReport {
+    var report = WatchPanicReport()
+    for machine in machines {
+      do {
+        let reply = try await WatchRuntimeRequest.send(
+          [.panicPauseAndRelock(reason: reason)], to: machine, token: machine.token)
+        if reply.pausedAllAgents {
+          report.pausedAll.append(machine.name)
+        } else {
+          report.relockedOnly.append(machine.name)
+        }
+      } catch {
+        report.unconfirmed.append(machine.name)
+      }
+    }
+    return report
+  }
+
+  private(set) var legacyPaused: Int?
+  private(set) var legacyFailed = 0
+
+  var relockedAny: Bool { !pausedAll.isEmpty || !relockedOnly.isEmpty || (legacyPaused ?? 0) > 0 }
+  /// False while an agent may still run on a computer that the user asked to stop.
+  var isComplete: Bool { !pausedAll.isEmpty && relockedOnly.isEmpty && unconfirmed.isEmpty }
+
+  var summary: String {
+    if let legacyPaused {
+      return "iPhone acknowledged \(legacyPaused), failed \(legacyFailed). Check the computers to confirm which agents stopped."
+    }
+    var lines: [String] = []
+    if !pausedAll.isEmpty {
+      lines.append("Paused all agents and relocked \(Self.list(pausedAll)).")
+    }
+    if !relockedOnly.isEmpty {
+      lines.append(
+        "Relocked \(Self.list(relockedOnly)). Only locked-use turns stopped. Other agents may still run."
+      )
+    }
+    if !unconfirmed.isEmpty {
+      lines.append("Not confirmed on \(Self.list(unconfirmed)). Check by hand.")
+    }
+    return lines.joined(separator: " ")
+  }
+
+  private static func list(_ names: [String]) -> String { names.joined(separator: ", ") }
+}
+
+/// The report crosses WatchConnectivity as a property list.
+extension WatchPanicReport {
+  var message: [String: Any] {
+    [
+      "ok": relockedAny, "pausedAll": pausedAll, "relockedOnly": relockedOnly,
+      "unconfirmed": unconfirmed,
+      "paused": legacyPaused ?? (pausedAll.count + relockedOnly.count),
+      "failed": legacyPaused == nil ? unconfirmed.count : legacyFailed,
+    ]
+  }
+
+  init?(message: [String: Any]) {
+    guard let pausedAll = message["pausedAll"] as? [String],
+      let relockedOnly = message["relockedOnly"] as? [String],
+      let unconfirmed = message["unconfirmed"] as? [String]
+    else {
+      guard message["ok"] as? Bool == true, let paused = message["paused"] as? Int, paused > 0,
+        let failed = message["failed"] as? Int, failed >= 0
+      else { return nil }
+      self.init(legacyPaused: paused, legacyFailed: failed)
+      return
+    }
+    guard message["ok"] as? Bool == (!pausedAll.isEmpty || !relockedOnly.isEmpty) else { return nil }
+    self.init(pausedAll: pausedAll, relockedOnly: relockedOnly, unconfirmed: unconfirmed)
+  }
+}
+
+/// The panic copy before the tap, which must not promise more than the computers support.
+struct WatchPanicCopy: Equatable {
+  let button: String
+  let confirmation: String
+  let progress: String
+
+  init(machines: [DovoWatchMachine]) {
+    let limited = machines.filter { $0.panicRelockPauseAllAgentsSupported != true }.map(\.name)
+    if limited.isEmpty {
+      button = "Pause All Agents & Relock"
+      confirmation = "Pause all agents and relock every computer?"
+      progress = "Pausing all agents & relocking…"
+    } else if limited.count == machines.count {
+      button = "Relock Computers"
+      confirmation = "Relock every computer? Only locked-use turns stop. Other agents keep running."
+      progress = "Relocking…"
+    } else {
+      button = "Pause All Agents & Relock"
+      confirmation =
+        "Pause all agents and relock every computer? \(limited.joined(separator: ", ")) may stop only locked-use turns."
+      progress = "Pausing all agents & relocking…"
     }
   }
+}
+
+/// How much the last synced catalog proves about waiting agents.
+enum WatchAttentionStatus: Equatable {
+  case waiting(Int)
+  case clear(online: Int)
+  /// The catalog is missing, too old, or has no online computer, so nothing waiting is a guess.
+  case unconfirmed
+
+  static let freshFor: TimeInterval = 15 * 60
+
+  init(waiting: Int, online: Int, updatedAt: String?, now: Date) {
+    if waiting > 0 {
+      self = .waiting(waiting)
+    } else if online > 0, let synced = updatedAt.flatMap(Self.date),
+      now.timeIntervalSince(synced) < Self.freshFor
+    {
+      self = .clear(online: online)
+    } else {
+      self = .unconfirmed
+    }
+  }
+
+  private static func date(_ value: String) -> Date? {
+    let format = ISO8601DateFormatter()
+    format.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    return format.date(from: value) ?? ISO8601DateFormatter().date(from: value)
+  }
+}
+
+/// Requests that the user already handled on the Watch. The catalog still lists them until the next
+/// sync. A snoozed request returns after an hour, as it does on the computer.
+struct WatchHandledItems: Equatable {
+  static let snoozeLength: TimeInterval = 60 * 60
+
+  private var hiddenUntil: [String: Date] = [:]
+
+  init() {}
+
+  func isHidden(_ id: String, now: Date) -> Bool {
+    hiddenUntil[id].map { now < $0 } ?? false
+  }
+
+  mutating func hide(_ id: String, snoozed: Bool, now: Date) {
+    hiddenUntil[id] = snoozed ? now.addingTimeInterval(Self.snoozeLength) : .distantFuture
+  }
+
+  mutating func show(_ id: String) { hiddenUntil[id] = nil }
 }

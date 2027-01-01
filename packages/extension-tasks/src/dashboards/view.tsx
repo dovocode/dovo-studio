@@ -288,13 +288,14 @@ export function pipelineStatusDot(status: string): string {
   const signal = pipelineSignal(status)
   if (signal.tone === 'success') return 'bg-status-success'
   if (signal.tone === 'danger') return 'bg-status-error'
-  if (signal.tone === 'warning' || signal.tone === 'info') return 'bg-status-warning'
+  if (signal.tone === 'warning') return 'bg-status-warning'
+  if (signal.tone === 'info') return 'bg-status-info'
   if (signal.phase !== 'unknown') return 'bg-ink-tertiary'
   const normalized = status.toLowerCase()
   if (/(partial|action|wait|stale|expir)/.test(normalized)) return 'bg-status-warning'
   if (/(fail|error|crash|timeout|timed_out|timed-out)/.test(normalized)) return 'bg-status-error'
   if (/(pass|success|succeed|ok)/.test(normalized)) return 'bg-status-success'
-  if (/(run|pend|queue|progress)/.test(normalized)) return 'bg-status-warning'
+  if (/(run|pend|queue|progress)/.test(normalized)) return 'bg-status-info'
   return 'bg-ink-tertiary'
 }
 
@@ -311,12 +312,21 @@ export function dashboardActiveThreads(tasks: readonly Task[]): Task[] {
   )
 }
 
-function taskStatusDot(status?: string, activeRunId?: string | null, needsInput = false): string {
-  if (needsInput) return 'bg-status-warning'
-  if (activeRunId || status === 'running') return 'bg-ink-accent'
-  if (status === 'error' || status === 'failed') return 'bg-status-error'
-  if (status === 'done' || status === 'review') return 'bg-status-success'
-  return 'bg-ink-tertiary'
+const taskStatusSignals: Record<Task['status'], { dot: string; label: string }> = {
+  draft: { dot: 'bg-ink-tertiary', label: 'Draft' },
+  running: { dot: 'bg-ink-accent', label: 'Working' },
+  review: { dot: 'bg-status-success', label: 'Ready' },
+  done: { dot: 'bg-status-success', label: 'Done' },
+  failed: { dot: 'bg-status-error', label: 'Failed' },
+  cancelled: { dot: 'bg-ink-tertiary', label: 'Stopped' },
+}
+
+export function taskStatusSignal(
+  task: Pick<Task, 'status' | 'activeRunId'>,
+  needsInput: boolean,
+): { dot: string; label: string } {
+  if (needsInput) return { dot: 'bg-status-warning', label: 'Needs input' }
+  return taskStatusSignals[task.activeRunId ? 'running' : task.status]
 }
 
 export default function DashboardsView() {
@@ -1939,35 +1949,41 @@ function TileContent({
           </TileHeaderActions>
           {tileTasks.length ? (
             <div className={tileList}>
-              {tileTasks.map(({ entry, input }) => (
-                <button
-                  key={entry.id}
-                  type="button"
-                  className={tileRow}
-                  onClick={() =>
-                    host.openThread?.({
-                      runtimeId: activeRuntimeId,
-                      threadId: entry.id,
-                      title: entry.title,
-                    })
-                  }
-                >
-                  <span
-                    className={`size-2 shrink-0 rounded-full ${taskStatusDot(entry.status, entry.activeRunId, !!input)}`}
-                    aria-hidden="true"
-                  />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate font-medium text-ink-primary">
-                      {entry.title}
-                    </span>
-                    {input && (
-                      <span className="block truncate text-micro text-ink-secondary">
-                        {input.inputText ?? uiText('Needs input')}
+              {tileTasks.map(({ entry, input }) => {
+                const signal = taskStatusSignal(entry, !!input)
+                return (
+                  <button
+                    key={entry.id}
+                    type="button"
+                    className={tileRow}
+                    onClick={() =>
+                      host.openThread?.({
+                        runtimeId: activeRuntimeId,
+                        threadId: entry.id,
+                        title: entry.title,
+                      })
+                    }
+                  >
+                    <span
+                      className={`size-2 shrink-0 rounded-full ${signal.dot}`}
+                      aria-hidden="true"
+                    />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-medium text-ink-primary">
+                        {entry.title}
                       </span>
-                    )}
-                  </span>
-                </button>
-              ))}
+                      {input && (
+                        <span className="block truncate text-micro text-ink-secondary">
+                          {input.inputText ?? uiText('Needs input')}
+                        </span>
+                      )}
+                    </span>
+                    <span className="shrink-0 text-micro text-ink-tertiary">
+                      {uiText(signal.label)}
+                    </span>
+                  </button>
+                )
+              })}
             </div>
           ) : (
             <p className="text-ink-secondary">{uiText('No active threads yet.')}</p>

@@ -12,8 +12,11 @@ func check(_ condition: Bool, _ message: String, line: UInt = #line) {
 }
 
 struct Computers: Decodable {
+  let other: String
   let good: String
   let down: String
+  let pausing: String
+  let refusing: String
 }
 
 struct Received: Decodable {
@@ -34,10 +37,10 @@ func requests(at address: String) async throws -> [Received] {
 
 func machine(
   _ address: String, alternates: [String]? = nil, runtimeId: String? = "mac",
-  threadStart: Bool = true
+  threadStart: Bool = true, name: String = "Mac", pausesAllAgents: Bool? = nil
 ) throws -> DovoWatchMachine {
   var fields: [String: Any] = [
-    "id": "profile", "name": "Mac", "address": address, "token": "device-token", "online": true,
+    "id": "profile", "name": name, "address": address, "token": "device-token", "online": true,
     "quickAiSupported": true, "threadStartSupported": threadStart, "autoProjectSupported": false,
     "scratchRepositoryId": "scratch",
     "projects": [["id": "app", "name": "App", "kind": "project", "pinned": false]],
@@ -51,6 +54,7 @@ func machine(
   ]
   fields["alternateAddresses"] = alternates
   fields["runtimeId"] = runtimeId
+  fields["panicRelockPauseAllAgentsSupported"] = pausesAllAgents
   return try JSONDecoder().decode(
     DovoWatchMachine.self, from: JSONSerialization.data(withJSONObject: fields))
 }
@@ -97,6 +101,104 @@ func checkDraft() throws {
   check(
     adopted.continuing(machineId: "mac", projectId: "app", modelId: "m", now: later) == adopted,
     "its next retry is unchanged")
+}
+
+func checkPanic(_ computers: Computers) async throws {
+  let machines = [
+    try machine(computers.pausing, runtimeId: nil, name: "Mac", pausesAllAgents: true),
+    try machine(computers.good, runtimeId: nil, name: "Old PC"),
+    try machine(computers.refusing, runtimeId: nil, name: "NAS", pausesAllAgents: true),
+    try machine(computers.down, name: "Laptop"),
+    try machine("http://" + String(repeating: "a", count: 64) + ".p2p.invalid", name: "Connect"),
+  ]
+  for ids in [("gone", "app", "m"), ("profile", "gone", "m"), ("profile", "app", "gone")] {
+    let target = try? DovoWatchMachine.destination(
+      in: machines, selectedId: "profile", machineId: ids.0, projectId: ids.1, modelId: ids.2)
+    check(target == nil, "missing explicit destinations cannot fall back")
+  }
+  let target = try DovoWatchMachine.destination(
+    in: machines, selectedId: nil, machineId: "profile", projectId: "app", modelId: "m")
+  check(target == machines[0], "the selected destination is available")
+  let report = await WatchPanicReport.run(on: machines, reason: "Test")
+  check(report.pausedAll == ["Mac"], "only a confirmed pause counts as all agents paused")
+  check(report.relockedOnly == ["Old PC"], "an older runtime is reported as relocked only")
+  check(
+    report.unconfirmed == ["NAS", "Laptop", "Connect"],
+    "ok:false, offline, and Connect computers are named as not confirmed")
+  check(!report.isComplete && report.relockedAny, "a partial panic is not reported as complete")
+  check(
+    report.summary
+      == "Paused all agents and relocked Mac. Relocked Old PC. Only locked-use turns stopped. "
+      + "Other agents may still run. Not confirmed on NAS, Laptop, Connect. Check by hand.",
+    "the summary names every computer")
+  check(WatchPanicReport(message: report.message) == report, "the report survives the iPhone relay")
+  check(WatchPanicReport(message: ["ok": true]) == nil, "an unknown reply is not a report")
+
+  check(report.message["paused"] as? Int == 2 && report.message["failed"] as? Int == 3,
+    "older watches receive the acknowledged and failed counts")
+  let legacy = WatchPanicReport(message: ["ok": true, "paused": 1, "failed": 1])
+  check(legacy?.relockedAny == true && legacy?.isComplete == false,
+    "older phone acknowledgment prevents replay without claiming a full pause")
+  for json in [#"{"ok":true}"#, #"{"relocked":true}"#, #"{"ok":1,"relocked":true}"#,
+    #"{"ok":true,"relocked":false,"pausedAllAgents":true}"#] {
+    check(!WatchRuntimeReply(data: Data(json.utf8), panic: true).accepted,
+      "panic needs both explicit confirmations")
+  }
+  let unrelated = try machine(computers.other, runtimeId: nil)
+  let invalid = await WatchPanicReport.run(on: [unrelated], reason: "Test")
+  check(!invalid.relockedAny && invalid.unconfirmed == ["Mac"], "unrelated HTTP 200 is not a relock")
+
+  let everyone = await WatchPanicReport.run(on: [machines[0]], reason: "Test")
+  check(everyone.isComplete, "a panic that every computer confirms is complete")
+
+  check(
+    WatchPanicCopy(machines: [machines[0]]).confirmation
+      == "Pause all agents and relock every computer?", "supported computers get the full promise")
+  check(
+    WatchPanicCopy(machines: [machines[1]]).button == "Relock Computers",
+    "older computers do not promise a pause")
+  check(
+    WatchPanicCopy(machines: Array(machines.prefix(2))).confirmation.contains("Old PC may stop only"),
+    "a mixed fleet names the limited computer")
+
+  let refused = await failureMessage {
+    try await WatchRuntimeRequest.send(
+      [.approval(requestId: "r", allow: true)], to: machines[2], token: machines[2].token)
+  }
+  check(refused == "Relock is not confirmed", "ok:false fails with the computer's reason")
+}
+
+func failureMessage(_ work: () async throws -> Void) async -> String? {
+  do {
+    try await work()
+    return nil
+  } catch { return error.localizedDescription }
+}
+
+func checkAttention() {
+  let now = Date(timeIntervalSince1970: 1_800_000_000)
+  func status(_ waiting: Int, _ online: Int, _ updatedAt: String?) -> WatchAttentionStatus {
+    WatchAttentionStatus(waiting: waiting, online: online, updatedAt: updatedAt, now: now)
+  }
+  // 1_800_000_000 is 2027-01-15T08:00:00Z.
+  check(status(0, 2, "2027-01-15T07:50:00.000Z") == .clear(online: 2), "fresh data can be clear")
+  check(status(0, 2, "2027-01-15T07:50:00Z") == .clear(online: 2), "both time formats are read")
+  check(status(0, 2, "2027-01-15T07:45:00.000Z") == .unconfirmed, "old data is not clear")
+  check(status(0, 0, "2027-01-15T07:59:00.000Z") == .unconfirmed, "offline computers are not clear")
+  check(status(0, 1, nil) == .unconfirmed, "a missing catalog is not clear")
+  check(status(3, 0, nil) == .waiting(3), "waiting requests are always shown")
+}
+
+func checkHandledItems() {
+  let now = Date(timeIntervalSince1970: 1_800_000_000)
+  var handled = WatchHandledItems()
+  handled.hide("snoozed", snoozed: true, now: now)
+  handled.hide("answered", snoozed: false, now: now)
+  check(handled.isHidden("snoozed", now: now.addingTimeInterval(3599)), "a snooze hides an item")
+  check(!handled.isHidden("snoozed", now: now.addingTimeInterval(3600)), "it returns after an hour")
+  check(handled.isHidden("answered", now: now.addingTimeInterval(7200)), "an answer stays hidden")
+  handled.show("answered")
+  check(!handled.isHidden("answered", now: now), "a failed queued answer is shown again")
 }
 
 func checkRequests(_ computers: Computers) async throws {
@@ -166,6 +268,10 @@ func checkRequests(_ computers: Computers) async throws {
 }
 
 try checkDraft()
+checkAttention()
+checkHandledItems()
 let computers = ProcessInfo.processInfo.environment["DOVO_KEYBOARD_COMPUTERS"] ?? "{}"
-try await checkRequests(JSONDecoder().decode(Computers.self, from: Data(computers.utf8)))
+let fakes = try JSONDecoder().decode(Computers.self, from: Data(computers.utf8))
+try await checkRequests(fakes)
+try await checkPanic(fakes)
 print("Watch request checks passed")

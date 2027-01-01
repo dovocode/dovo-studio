@@ -1,4 +1,13 @@
-import type { TaskHarness, ModelCatalog } from '@dovo/protocol'
+import {
+  peerDigest,
+  type TaskHarness,
+  type ModelCatalog,
+  type RuntimeConnection,
+} from '@dovo/protocol'
+
+export function modelLabelScope(connection: RuntimeConnection) {
+  return peerDigest(JSON.stringify([connection.address, connection.token, connection.runtimeId]))
+}
 
 type Storage = Pick<globalThis.Storage, 'getItem' | 'setItem'>
 export type ModelLabelHarness = Pick<
@@ -23,9 +32,9 @@ export function createModelLabels(storage?: Storage) {
   } catch {
     // Display metadata is optional; discovery can repopulate it.
   }
-  const key = (address: string | undefined, harness: ModelLabelHarness, model: string) =>
+  const key = (scope: string | undefined, harness: ModelLabelHarness, model: string) =>
     JSON.stringify([
-      address ?? '',
+      scope ?? '',
       harness.provider,
       harness.endpoint ?? '',
       harness.acpInstallationId ?? '',
@@ -38,12 +47,12 @@ export function createModelLabels(storage?: Storage) {
         listeners.delete(listener)
       }
     },
-    get: (address: string | undefined, harness: ModelLabelHarness) =>
-      labels.get(key(address, harness, harness.model)),
-    save(address: string | undefined, harness: ModelLabelHarness, catalog: ModelCatalog) {
+    get: (scope: string | undefined, harness: ModelLabelHarness) =>
+      labels.get(key(scope, harness, harness.model)),
+    save(scope: string | undefined, harness: ModelLabelHarness, catalog: ModelCatalog) {
       let changed = false
       for (const model of catalog.models) {
-        const modelKey = key(address, harness, model.id)
+        const modelKey = key(scope, harness, model.id)
         if (labels.get(modelKey) !== model.name) {
           labels.set(modelKey, model.name)
           changed = true

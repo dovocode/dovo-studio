@@ -93,34 +93,38 @@ it('uses one temporary session for a retried generation, cleans its folder and l
   await expect(access(directory)).rejects.toThrow(/ENOENT/)
 })
 
-it('runs a selected harness in a temporary session without changing the Bot and replays only the exact request', async () => {
-  const f = await setupBotRuntime()
-  const task = f.draft()
-  task.harness = { ...task.harness!, permission: 'workspace-write' }
-  const created = decode(botResultSchema, await (await f.create(task)).response.json())
-  const before = f.runtime.services.store.task(created.id)
-  f.runtime.run.mockImplementation(async (run) => {
-    expect(run.agent.provider).toBe('claude')
-    expect(run.agent.permission).toBe('workspace-write')
-    expect(run.ephemeral).toBe(true)
-    expect(run.sessionId).toBeUndefined()
-    expect(effectivePermissionPolicy(run.agent).readOnly).toBe(false)
-    await writeFile(join(run.cwd, 'avatar.png'), await pixels())
-  })
-  const input = {
-    id: created.id,
-    requestId: randomUUID(),
-    prompt: 'An owl',
-    harnessId: 'harness:claude',
-  }
-  expect((await f.request('/api/bots/avatar/generate', input)).status).toBe(200)
-  expect((await f.request('/api/bots/avatar/generate', input)).status).toBe(200)
-  expect(
-    (await f.request('/api/bots/avatar/generate', { ...input, harnessId: 'harness:codex' })).status,
-  ).toBe(409)
-  expect(f.runtime.run).toHaveBeenCalledTimes(1)
-  expect(f.runtime.services.store.task(created.id)).toEqual(before)
-})
+it.each(['harness:claude', 'agent:dovo:claude'])(
+  'runs %s in a temporary session without changing the Bot and replays only the exact request',
+  async (harnessId) => {
+    const f = await setupBotRuntime()
+    const task = f.draft()
+    task.harness = { ...task.harness!, permission: 'workspace-write' }
+    const created = decode(botResultSchema, await (await f.create(task)).response.json())
+    const before = f.runtime.services.store.task(created.id)
+    f.runtime.run.mockImplementation(async (run) => {
+      expect(run.agent.provider).toBe('claude')
+      expect(run.agent.permission).toBe('workspace-write')
+      expect(run.ephemeral).toBe(true)
+      expect(run.sessionId).toBeUndefined()
+      expect(effectivePermissionPolicy(run.agent).readOnly).toBe(false)
+      await writeFile(join(run.cwd, 'avatar.png'), await pixels())
+    })
+    const input = {
+      id: created.id,
+      requestId: randomUUID(),
+      prompt: 'An owl',
+      harnessId,
+    }
+    expect((await f.request('/api/bots/avatar/generate', input)).status).toBe(200)
+    expect((await f.request('/api/bots/avatar/generate', input)).status).toBe(200)
+    expect(
+      (await f.request('/api/bots/avatar/generate', { ...input, harnessId: 'harness:codex' }))
+        .status,
+    ).toBe(409)
+    expect(f.runtime.run).toHaveBeenCalledTimes(1)
+    expect(f.runtime.services.store.task(created.id)).toEqual(before)
+  },
+)
 
 it('rejects missing harnesses and cannot bypass a read-only Bot with a different harness', async () => {
   const f = await setupBotRuntime()
@@ -157,11 +161,10 @@ it.each(['saved', 'acp'] as const)(
       model: 'image-model',
       resources: { skills: [skill], mcpServers: [] },
     }
-    const workspace = f.runtime.services.store.get()
-    vi.spyOn(f.runtime.services.store, 'get').mockReturnValue({
+    f.runtime.services.store.update((workspace) => ({
       ...workspace,
       agents: [...workspace.agents, saved],
-    })
+    }))
     vi.spyOn(f.runtime.services.acpInstallations, 'list').mockReturnValue([
       {
         id: 'image-acp',

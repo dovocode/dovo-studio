@@ -55,6 +55,21 @@ it('checks limits without a thread, authenticates, coalesces refreshes and prese
     }))
     await call()
     expect(readUsageLimits).toHaveBeenCalledTimes(3)
+    const accounts = runtime.services.providerAccounts
+    const account = accounts.createIsolatedAccount('codex', 'New')
+    const second = accounts.createIsolatedAccount('codex', 'Other')
+    await call()
+    accounts.setActiveAccount(second.id)
+    await call()
+    expect(readUsageLimits).toHaveBeenCalledTimes(5)
+    vi.mocked(readUsageLimits).mockImplementationOnce(async () => {
+      accounts.setActiveAccount(account.id)
+      return { account: undefined, limits: [] }
+    })
+    expect(await (await call(true)).json()).toMatchObject({
+      accounts: [{ status: 'failed', reason: expect.stringContaining('accounts changed') }],
+    })
+    expect(runtime.services.store.get().planLimits?.[0]?.usedPercent).toBe(25)
   } finally {
     await runtime.close()
     await f.cleanup()

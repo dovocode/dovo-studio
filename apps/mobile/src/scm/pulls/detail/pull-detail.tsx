@@ -66,6 +66,7 @@ import {
   useDetailDraft,
 } from '../../../runtime/state/detail-drafts'
 import { pullDestination, pullFragment, type PullTab } from './pull-destination'
+import { userErrorMessage } from '../../../runtime/diagnostics/error-message'
 const pullNavigation = createDetailDrafts<{ tab: PullTab; metadataOpen: boolean }>({
   isClean: () => true,
 })
@@ -416,12 +417,24 @@ export function PullDetail({
           {taskCreation.error}
         </Text>
       )}
-      {!detail && (
-        <Text style={[styles.muted, styles.content]}>
-          {error ||
-            (readConnected ? uiText('Loading PR details…') : uiText('Connect to the runtime.'))}
-        </Text>
-      )}
+      {!detail &&
+        (error ? (
+          <View style={styles.content}>
+            <Text accessibilityRole="alert" style={styles.error}>
+              {error}
+            </Text>
+            <Action
+              label={uiText('Retry')}
+              secondary
+              disabled={!readConnected || busy}
+              onPress={refresh}
+            />
+          </View>
+        ) : (
+          <Text style={[styles.muted, styles.content]}>
+            {readConnected ? uiText('Loading PR details…') : uiText('Connect to the runtime.')}
+          </Text>
+        ))}
       {detail && readiness && (
         <>
           <PullTabs
@@ -924,10 +937,7 @@ export function PullDetail({
                         onPosted()
                       })
                       .catch((cause) => {
-                        Alert.alert(
-                          uiText('Approval failed'),
-                          cause instanceof Error ? cause.message : String(cause),
-                        )
+                        Alert.alert(uiText('Approval failed'), userErrorMessage(cause, uiText))
                       })
                       .finally(() => setQuickApproveBusy(false))
                   }}
@@ -1074,6 +1084,8 @@ export function PullDetail({
         <PullActionSheet
           repositoryId={repositoryId}
           detail={actionOrigin.current ?? detail}
+          liveDetail={detail}
+          readiness={readiness?.headline}
           target={action}
           onClose={() => setAction(null)}
           onDone={onPosted}

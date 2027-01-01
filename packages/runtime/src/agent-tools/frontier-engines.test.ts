@@ -86,6 +86,7 @@ describe('Frontier Engines (#4, #11, #19)', () => {
       mcpServer?: string
       readOnly?: boolean
       runningTasks?: number
+      fresh?: boolean
     }): RuntimeOverview => {
       const profile = {
         ...runtimeProfile(
@@ -146,7 +147,7 @@ describe('Frontier Engines (#4, #11, #19)', () => {
         workspace: {
           version: 1,
           runtimeAddress: '',
-          agents: [agent],
+          agents: input.fresh ? [] : [agent],
           automations: [],
           tasks: Array.from({ length: input.runningTasks ?? 0 }, (_, idx) => ({
             id: `${input.id}-task-${idx}`,
@@ -222,6 +223,14 @@ describe('Frontier Engines (#4, #11, #19)', () => {
         runningTasks: 0,
       }),
     ]
+
+    const fresh = makeOverview({ id: 'fresh', name: 'Fresh Mac', repoId: 'repo-1', fresh: true })
+    expect(
+      selectOptimalComputeRoute(emptyServices, [fresh], {
+        requiredProvider: 'codex',
+        requiredTools: ['github'],
+      }),
+    ).toMatchObject({ eligible: true, runtimeId: 'fresh' })
 
     const route = selectOptimalComputeRoute(emptyServices, overviews, {
       repositoryId: 'repo-1',

@@ -5,6 +5,7 @@ import {
   canDispatchWithStagedAttachments,
   canHotSwapSwarmModel,
   classifyTerminalPasteRisk,
+  normalizeSingleLinePaste,
   classifyWebMcpRisk,
   computeAdaptiveCiPollIntervalMs,
   computeMcpPoolKey,
@@ -132,6 +133,10 @@ describe('competitive protocol features (59-item suite)', () => {
     expect(parsePrSearchQuery('acme/app#88')).toEqual({ repoSlug: 'acme/app', number: 88 })
     expect(parsePrSearchQuery('#99')).toEqual({ number: 99 })
     expect(searchHtmlArtifactText('Hello Dovo Studio Artifact', 'studio')).toHaveLength(1)
+    const mixed = 'echo hi\r\nnext\rthird\n\nlast'
+    expect(classifyTerminalPasteRisk(mixed, true).lineCount).toBe(5)
+    expect(normalizeSingleLinePaste(mixed)).toBe('echo hi next third  last')
+    expect(normalizeSingleLinePaste('a  b')).toBe('a  b')
     expect(classifyTerminalPasteRisk('echo hi\rmalicious', false).needsConfirmation).toBe(true)
     expect(classifyTerminalPasteRisk('echo hi\rmalicious', true).needsConfirmation).toBe(false)
   })

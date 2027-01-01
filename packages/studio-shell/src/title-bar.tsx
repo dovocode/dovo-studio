@@ -228,7 +228,7 @@ export function TitleBar({
                     }}
                   >
                     <Timer size={12} aria-hidden="true" />
-                    <span>
+                    <span className="truncate">
                       {focusTimer.finished
                         ? `${focusTimer.timer.label} done`
                         : formatCountdown(focusTimer.remainingMs)}

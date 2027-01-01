@@ -42,17 +42,18 @@ const agent = {
 
 it('isolates computers, accounts, executables, environment and ACP installations', () => {
   const key = mobileModelCatalogScope(host, agent)
+  const verified = { ...host, connection: { ...host.connection, runtimeId: 'runtime' } }
   for (const other of [{ ...host, id: 'other' }])
     expect(mobileModelCatalogScope(other, agent)).not.toEqual(key)
   expect(
     mobileModelCatalogScope(
       {
-        ...host,
-        connection: { ...host.connection, address: 'http://other', token: 'rotated-token' },
+        ...verified,
+        connection: { ...verified.connection, address: 'http://other', token: 'rotated-token' },
       },
       agent,
     ),
-  ).toEqual(key)
+  ).toEqual(mobileModelCatalogScope(verified, agent))
   for (const other of [
     { ...agent, provider: 'claude' as const },
     { ...agent, endpoint: '/custom' },

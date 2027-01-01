@@ -428,3 +428,21 @@ it('creates an editable stack-update draft from fresh dependencies and rejects a
     }),
   ).rejects.toThrow('no longer part')
 })
+
+it('creates a pull task with a built-in selection and freezes its launch settings', async () => {
+  const { f, s } = await setup()
+  s.store.update((w) => ({ ...w, agents: [] }))
+  const sha = (await s.git.command(f.directory, ['rev-parse', 'HEAD'])).trim()
+  vi.spyOn(s.pulls, 'detail').mockResolvedValue(detail(sha, sha))
+  const { id } = await createPullTask(s, 'repo', f.directory, {
+    number: 7,
+    headSha: sha,
+    agentId: 'dovo:claude',
+    objective: 'Review',
+    run: false,
+  })
+  expect(s.store.task(id)).toMatchObject({
+    agentId: 'dovo:claude',
+    harness: { provider: 'claude' },
+  })
+})

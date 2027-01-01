@@ -248,7 +248,12 @@ export class BotIntelligenceStore {
     const botId = task.botJob?.botId ?? task.id
     const tier = this.getTierConfig(botId)
     const targetAgentId =
-      tier.closerAgentId ?? s.store.get().agents.find((a) => a.id !== task.agentId)?.id
+      tier.closerAgentId ??
+      s.store
+        .agentsFor(task.repositoryId)
+        .find((agent) =>
+          task.agentId ? agent.id !== task.agentId : agent.provider !== task.harness?.provider,
+        )?.id
     if (!targetAgentId) {
       throw new HttpError(400, 'Configure a Closer agent/model on this Bot before escalating.')
     }

@@ -422,7 +422,7 @@ export function ModelSettings({
               </InterfaceText>
             </Text>
           )}
-          {!!catalog && !catalog.codex?.daybreakPrograms.length && (
+          {!!catalog?.codex && !catalog.codex.daybreakPrograms.length && (
             <Text style={styles.muted}>
               <InterfaceText>
                 {'Daybreak needs an eligible ChatGPT account and an updated Codex harness.'}

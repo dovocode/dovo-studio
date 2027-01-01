@@ -240,10 +240,10 @@ export function AgentPlugins({ focus }: { focus?: string }) {
               className="space-y-2 rounded-md border border-primary p-3 text-sm"
               aria-label="Plugin review"
             >
-              <h3 className="font-medium">
+              <h2 className="font-medium">
                 Review {preview.plugin.name}
                 {preview.plugin.version ? ` ${preview.plugin.version}` : ''}
-              </h3>
+              </h2>
               <p className="text-muted-foreground">
                 From {preview.repository} at revision {short(preview.revision)}. Installing uses
                 these exact files. {preview.files} {preview.files === 1 ? 'file' : 'files'},{' '}

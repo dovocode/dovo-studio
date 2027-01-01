@@ -5,7 +5,6 @@ import {
   canonicalHandoffJson,
   continueHarnessSchema,
   decode,
-  resolveTaskAgent,
   portableThreadSchema,
   SCRATCH_PROJECT_ID,
   type Attachment,
@@ -252,7 +251,7 @@ const portableReceiptSchema = Schema.Struct({ value: Schema.String })
 
 export function portableThread(s: Services, id: string): PortableThread {
   const task = s.store.task(id)
-  const agent = resolveTaskAgent(task, s.store.get().agents)
+  const agent = s.store.taskAgent(task)
   if (!agent) throw new HttpError(409, 'Choose a harness before moving this thread.')
   const resolvedAttachments = new Map<string, Attachment | null>()
   const resolveAttachment = (file: Attachment, required: boolean): Attachment | undefined => {

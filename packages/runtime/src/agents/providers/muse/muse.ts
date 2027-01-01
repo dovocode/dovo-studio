@@ -1,3 +1,4 @@
+import { failedProbe } from '../shared/probe.js'
 import { ProviderConnectionLost } from '../../execution/turn-end.js'
 import { checkedPolicyRun } from '../shared/permission-policy.js'
 import { existsSync } from 'node:fs'
@@ -445,7 +446,7 @@ export function createMuseAdapter(): AgentAdapter {
       } catch (error) {
         return {
           provider: 'muse',
-          available: false,
+          ...failedProbe(error),
           detail: error instanceof Error ? error.message : String(error),
         }
       } finally {

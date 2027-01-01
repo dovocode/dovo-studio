@@ -1,8 +1,10 @@
 import { requireNativeView, requireOptionalNativeModule } from 'expo'
 import { Directory, File, Paths } from 'expo-file-system'
+import * as Sharing from 'expo-sharing'
 import { useEffect, useMemo, useRef, useState, type ComponentType } from 'react'
 import {
   ActivityIndicator,
+  Alert,
   Image,
   PanResponder,
   Platform,
@@ -17,6 +19,7 @@ import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import * as runtimeProvider from '../../../runtime/connection/provider'
 import type { Runtime } from '../../../runtime/connection/context'
 import { useSelectedRuntime } from '../../../runtime/connection/selector'
+import { userErrorMessage } from '../../../runtime/diagnostics/error-message'
 import { Text } from '../../../ui/content/text'
 import { Action } from '../../../ui/controls/action'
 import { IconButton } from '../../../ui/controls/icon-button'
@@ -41,6 +44,8 @@ type GalleryViewProps = ViewProps & {
   onSelect: (event: { nativeEvent: { id: string } }) => void
   onEdit: (event: { nativeEvent: { id: string } }) => void
   onRetry: (event: { nativeEvent: { id: string } }) => void
+  /** Android only. The iOS view opens its own share sheet. */
+  onShare: (event: { nativeEvent: { id: string } }) => void
 }
 const available =
   (Platform.OS === 'ios' || Platform.OS === 'android') &&
@@ -347,7 +352,9 @@ function Gallery({ taskId, files, initial, onClose, onEdit }: NativeImageGallery
         owner.current = null
       }
     } catch (error) {
-      setItems((images) => images.map((image) => ({ ...image, error: String(error) })))
+      setItems((images) =>
+        images.map((image) => ({ ...image, error: userErrorMessage(error, uiText) })),
+      )
     }
   }, [cacheVersion])
   const load = (id: string, retry = false) => {
@@ -388,12 +395,21 @@ function Gallery({ taskId, files, initial, onClose, onEdit }: NativeImageGallery
       } catch (error) {
         if (current.active)
           setItems((images) =>
-            images.map((image) => (image.id === id ? { ...image, error: String(error) } : image)),
+            images.map((image) =>
+              image.id === id ? { ...image, error: userErrorMessage(error, uiText) } : image,
+            ),
           )
       } finally {
         current.pending.delete(id)
       }
     })()
+  }
+  const shareImage = (id: string) => {
+    const uri = items.find((image) => image.id === id)?.uri
+    if (!uri) return
+    Sharing.shareAsync(uri).catch((error: unknown) =>
+      Alert.alert(uiText('Could not share image'), userErrorMessage(error, uiText)),
+    )
   }
   useEffect(() => {
     const index = items.findIndex((image) => image.id === selectedID)
@@ -436,6 +452,14 @@ function Gallery({ taskId, files, initial, onClose, onEdit }: NativeImageGallery
         save: uiText('Save'),
         edit: uiText('Edit'),
         retry: uiText('Retry'),
+        previous: uiText('Previous'),
+        next: uiText('Next'),
+        loading: uiText('Loading image'),
+        decodeFailed: uiText(
+          'Could not show this image. Retry, or share it to open it in another app.',
+        ),
+        saved: uiText('Saved to Pictures/Dovo'),
+        saveFailed: uiText('Could not save this image. Free some space and try again.'),
       }}
       onClose={onClose}
       onSelect={({ nativeEvent }) => setSelectedID(nativeEvent.id)}
@@ -447,6 +471,7 @@ function Gallery({ taskId, files, initial, onClose, onEdit }: NativeImageGallery
         if (!owner.current) setCacheVersion((version) => version + 1)
         else load(nativeEvent.id, true)
       }}
+      onShare={({ nativeEvent }) => shareImage(nativeEvent.id)}
     />
   )
 }

@@ -21,7 +21,7 @@ import {
 import { dryRunScenariosCommandSchema } from '@dovo/protocol'
 import { automationRunSubjectSchema } from '@dovo/protocol'
 import { defaultTaskHarness, SCRATCH_PROJECT_ID, type Task } from '@dovo/protocol'
-import { runtimeAutomationIssues } from '../../jobs/validation.js'
+import { automationWorkspace, runtimeAutomationIssues } from '../../jobs/validation.js'
 import { recordRoutineChange } from '../../jobs/routine-provenance.js'
 import {
   isOwnerMessage,
@@ -138,7 +138,7 @@ export function jobsRoute(
           if (!isOwnerMessage(message))
             throw new HttpError(400, 'Choose one of your own Bot messages.')
           const flow = routineSuggestionAutomation(input.id, bot.id, input.draft)
-          const issue = runtimeAutomationIssues(flow, workspace)[0]
+          const issue = runtimeAutomationIssues(flow, automationWorkspace(s.store))[0]
           if (issue) throw new HttpError(400, issue)
           s.store.update((workspace) => ({
             ...workspace,
@@ -185,7 +185,7 @@ export function jobsRoute(
         if (input.definition.id !== current.id)
           throw new HttpError(400, 'Restore must keep the automation ID')
         const restored = restorableAutomation(input.definition, current)
-        const issues = runtimeAutomationIssues(restored, s.store.get())
+        const issues = runtimeAutomationIssues(restored, automationWorkspace(s.store))
         if (issues.length) throw new HttpError(400, issues.join('\n'))
         s.store.transaction(() => {
           s.store.update((workspace) => ({
@@ -263,7 +263,7 @@ export function jobsRoute(
           yield* serviceResult(body(request, DRY_RUN_BODY_LIMIT)),
         )
         return yield* serviceResult(
-          dryRunAutomation(input, { workspace: s.store.get(), webhookBlocked }),
+          dryRunAutomation(input, { workspace: automationWorkspace(s.store), webhookBlocked }),
         )
       }
       if (method === 'POST' && path === '/api/jobs/dead-letters') {

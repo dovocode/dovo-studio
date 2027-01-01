@@ -1,4 +1,5 @@
 import { ThreadSuggestions } from '../../../packages/extension-tasks/src/chat/thread-suggestions'
+import { StudioConfirmationProvider } from '../../../packages/studio-ui/src/confirmation-provider'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { useEffect, useState } from 'react'
 import { SharingPanel } from '../../../packages/extension-tasks/src/chat/sharing-panel'
@@ -38,13 +39,15 @@ function Preview({
       >
         Simulate connection failure
       </Button>
-      <SharingPanel
-        client={fixture.client}
-        sourceId={fixture.sourceId}
-        kind={kind}
-        content={kind === 'artifact' ? fixture.content : undefined}
-        runtime={offline ? undefined : fixture.runtime}
-      />
+      <StudioConfirmationProvider>
+        <SharingPanel
+          client={fixture.client}
+          sourceId={fixture.sourceId}
+          kind={kind}
+          content={kind === 'artifact' ? fixture.content : undefined}
+          runtime={offline ? undefined : fixture.runtime}
+        />
+      </StudioConfirmationProvider>
     </section>
   )
 }

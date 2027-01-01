@@ -1,6 +1,12 @@
 package expo.modules.dovoshareinbox
 
+import android.app.Service
 import android.content.Context
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.widget.Toast
+import java.util.concurrent.Executors
 import android.content.Intent
 import android.content.pm.ShortcutInfo
 import android.content.pm.ShortcutManager
@@ -16,14 +22,63 @@ import org.json.JSONObject
 import java.io.File
 import java.util.UUID
 
-// Capture runs before Expo rewrites SEND into VIEW. Both files and the handoff ID survive JS death.
+private val shareWorker = Executors.newSingleThreadExecutor()
+private val main = Handler(Looper.getMainLooper())
+
+// Android keeps the incoming ClipData read grants until this service finishes the copy.
+class DovoShareCaptureService : Service() {
+  override fun onBind(intent: Intent?): IBinder? = null
+
+  override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+    if (intent == null) {
+      stopSelf(startId)
+      return START_NOT_STICKY
+    }
+    DovoShareInbox.enqueue(applicationContext, intent) { stopSelf(startId) }
+    return START_NOT_STICKY
+  }
+}
+
+// Snapshot SEND before Expo rewrites it into VIEW.
 object DovoShareInbox {
   private const val ID = "com.dovo.studio.shareId"
+  @Volatile var onPublished: (() -> Unit)? = null
   private const val BUDGET = 50L * 1024 * 1024
+  private const val THREAD_SHORTCUT = "dovo-thread-"
   private fun root(context: Context) = File(context.filesDir, "dovo-share-inbox").apply { mkdirs() }
 
-  @JvmStatic @Synchronized fun captureText(context: Context, rawText: String): String? {
-    val trimmed = rawText.trim().take(12000)
+  /** Android returns only this ID when a user picks a Direct Share target, so it names the computer too. */
+  private fun threadShortcutId(runtimeId: String, threadId: String): String =
+    THREAD_SHORTCUT + (if (runtimeId.isEmpty()) "" else "${Uri.encode(runtimeId)}/") + Uri.encode(threadId)
+
+  /** Any app can set this extra, so it only preselects a thread. The user still sends the share. */
+  private fun putShareTarget(manifest: JSONObject, intent: Intent) {
+    val shortcutId = intent.getStringExtra(Intent.EXTRA_SHORTCUT_ID) ?: return
+    if (!shortcutId.startsWith(THREAD_SHORTCUT)) return
+    val target = shortcutId.removePrefix(THREAD_SHORTCUT)
+    val threadId = Uri.decode(target.substringAfterLast('/'))
+    val runtimeId = Uri.decode(target.substringBeforeLast('/', ""))
+    if (threadId.isEmpty()) return
+    val destination = JSONObject().put("kind", "existing").put("threadId", threadId)
+    if (runtimeId.isNotEmpty()) destination.put("runtimeId", runtimeId)
+    manifest.put("destination", destination)
+    manifest.put("targetThreadId", threadId)
+    if (runtimeId.isNotEmpty()) manifest.put("targetRuntimeId", runtimeId)
+  }
+
+  fun captureText(context: Context, rawText: String, done: (Boolean) -> Unit) {
+    val app = context.applicationContext
+    shareWorker.execute {
+      val saved = runCatching { saveText(app, rawText) != null }.getOrDefault(false)
+      main.post {
+        if (saved) onPublished?.invoke()
+        done(saved)
+      }
+    }
+  }
+
+  @Synchronized private fun saveText(context: Context, rawText: String): String? {
+    val trimmed = rawText.trim()
     if (trimmed.isEmpty()) return null
     val id = UUID.randomUUID().toString()
     val directory = File(root(context), id)
@@ -36,16 +91,50 @@ object DovoShareInbox {
     return id
   }
 
-  @JvmStatic @Synchronized fun capture(context: Context, intent: Intent?, restoredId: String? = null) {
+  @JvmStatic fun capture(context: Context, intent: Intent?, restoredId: String? = null) {
     if (intent == null || intent.action !in listOf(Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE)) return
     // Extras belong to an untrusted sender. Only Activity saved state may restore our UUID.
     val id = restoredId?.takeIf { candidate ->
       runCatching { UUID.fromString(candidate).toString().equals(candidate, ignoreCase = true) }.getOrDefault(false)
     } ?: UUID.randomUUID().toString()
     intent.putExtra(ID, id)
-    if (context.getSharedPreferences("dovo-share-receipts", Context.MODE_PRIVATE).getBoolean(id, false)) return
+    val copy = Intent(context, DovoShareCaptureService::class.java).apply {
+      action = intent.action
+      type = intent.type
+      replaceExtras(intent)
+      clipData = intent.clipData
+      flags = intent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION
+    }
+    try {
+      context.startService(copy)
+    } catch (_: IllegalStateException) {
+      // If service startup is restricted, use the activity's original grant.
+      enqueue(context.applicationContext, copy) {}
+    }
+  }
+
+  internal fun enqueue(context: Context, intent: Intent, done: () -> Unit) {
+    shareWorker.execute {
+      val result = runCatching { save(context, intent) }
+      main.post {
+        try {
+          if (result.isFailure) {
+            Toast.makeText(context, "Could not save shared files.", Toast.LENGTH_LONG).show()
+          } else if (result.getOrNull() == true) {
+            onPublished?.invoke()
+          }
+        } finally {
+          done()
+        }
+      }
+    }
+  }
+
+  @Synchronized private fun save(context: Context, intent: Intent): Boolean {
+    val id = requireNotNull(intent.getStringExtra(ID))
+    if (context.getSharedPreferences("dovo-share-receipts", Context.MODE_PRIVATE).getBoolean(id, false)) return false
     val directory = File(root(context), id)
-    if (File(directory, "handoff.json").exists()) return
+    if (File(directory, "handoff.json").exists()) return false
     if (directory.exists()) check(directory.deleteRecursively()) { "Could not remove interrupted share." }
     check(directory.mkdirs()) { "Could not create shared draft storage." }
     val payloads = JSONArray()
@@ -100,9 +189,11 @@ object DovoShareInbox {
     }
     val manifest = JSONObject().put("id", id).put("payloads", if (issue == null) payloads else JSONArray())
     if (issue != null) manifest.put("error", issue)
+    putShareTarget(manifest, intent)
     val temporary = File(directory, "handoff.tmp")
     temporary.outputStream().use { it.write(manifest.toString().toByteArray()); it.fd.sync() }
     check(temporary.renameTo(File(directory, "handoff.json"))) { "Could not save shared draft." }
+    return true
   }
 
   @Synchronized fun pending(context: Context): String = JSONArray().also { result ->
@@ -139,15 +230,19 @@ object DovoShareInbox {
     check(!directory.exists() || directory.deleteRecursively()) { "Could not clear incoming share." }
   }
   /** Publish Android Direct Share targets (#50) and launcher actions (#48). */
-  @JvmStatic fun publishAndroidShortcuts(context: Context, targetsJson: String, waitingCount: Int) {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N_MR1) return
-    val manager = context.getSystemService(ShortcutManager::class.java) ?: return
+  @JvmStatic fun publishAndroidShortcuts(context: Context, targetsJson: String, waitingCount: Int): Boolean {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N_MR1) return false
+    val manager = context.getSystemService(ShortcutManager::class.java) ?: return false
+    val activity = context.packageManager.getLaunchIntentForPackage(context.packageName)?.component ?: return false
+    val staticCount = manager.manifestShortcuts.count { it.activity == activity }
+    val capacity = (manager.maxShortcutCountPerActivity - staticCount).coerceAtLeast(0)
     val iconRes = context.applicationInfo.icon.takeIf { it != 0 } ?: android.R.drawable.ic_menu_send
     val icon = Icon.createWithResource(context, iconRes)
-    val shortcuts = mutableListOf<ShortcutInfo>()
+    val actions = mutableListOf<ShortcutInfo>()
+    val threads = mutableListOf<ShortcutInfo>()
 
     val newThreadIntent = Intent(Intent.ACTION_VIEW, Uri.parse("dovo://new")).setPackage(context.packageName)
-    shortcuts.add(
+    actions.add(
       ShortcutInfo.Builder(context, "dovo-action-new")
         .setShortLabel("New thread")
         .setLongLabel("Start a new Dovo thread")
@@ -156,7 +251,7 @@ object DovoShareInbox {
         .build()
     )
     val attentionIntent = Intent(Intent.ACTION_VIEW, Uri.parse("dovo://agents")).setPackage(context.packageName)
-    shortcuts.add(
+    actions.add(
       ShortcutInfo.Builder(context, "dovo-action-attention")
         .setShortLabel(if (waitingCount > 0) "$waitingCount need you" else "Check agents")
         .setLongLabel(if (waitingCount > 0) "$waitingCount agents need you" else "Check active Dovo agents")
@@ -171,11 +266,13 @@ object DovoShareInbox {
       for (i in 0 until minOf(parsed.length(), 4)) {
         val item = parsed.optJSONObject(i) ?: continue
         val id = item.optString("id").trim()
+        val runtimeId = item.optString("runtimeId").trim()
         val title = item.optString("title").trim().take(36)
         if (id.isEmpty() || title.isEmpty()) continue
-        val shareIntent = Intent(Intent.ACTION_VIEW, Uri.parse("dovo://thread?id=${Uri.encode(id)}"))
+        val computer = if (runtimeId.isEmpty()) "" else "&runtimeId=${Uri.encode(runtimeId)}"
+        val shareIntent = Intent(Intent.ACTION_VIEW, Uri.parse("dovo://thread?id=${Uri.encode(id)}$computer"))
           .setPackage(context.packageName)
-        val builder = ShortcutInfo.Builder(context, "dovo-thread-$id")
+        val builder = ShortcutInfo.Builder(context, threadShortcutId(runtimeId, id))
           .setShortLabel(title)
           .setLongLabel(title)
           .setIcon(icon)
@@ -184,17 +281,21 @@ object DovoShareInbox {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
           builder.setLongLived(true)
         }
-        shortcuts.add(builder.build())
+        threads.add(builder.setActivity(activity).build())
       }
     }
-    runCatching { manager.dynamicShortcuts = shortcuts.take(manager.maxShortcutCountPerActivity) }
+    return manager.setDynamicShortcuts((threads + actions).take(capacity))
   }
 }
 
 class DovoShareInboxModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("DovoShareInbox")
-    AsyncFunction("pending") {
+    Events("onSharePublished")
+    OnStartObserving { DovoShareInbox.onPublished = { sendEvent("onSharePublished", emptyMap<String, Any>()) } }
+    OnStopObserving { DovoShareInbox.onPublished = null }
+    OnDestroy { DovoShareInbox.onPublished = null }
+    AsyncFunction("pending") { ->
       val context = appContext.reactContext ?: return@AsyncFunction "[]"
       DovoShareInbox.pending(context)
     }
@@ -205,7 +306,6 @@ class DovoShareInboxModule : Module() {
     AsyncFunction("publishShortcuts") { targetsJson: String, waitingCount: Int ->
       val context = appContext.reactContext ?: return@AsyncFunction false
       DovoShareInbox.publishAndroidShortcuts(context, targetsJson, waitingCount)
-      true
     }
   }
 }

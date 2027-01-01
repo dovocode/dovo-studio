@@ -1,3 +1,4 @@
+import { failedProbe } from '../shared/probe.js'
 import { checkedPolicyRun } from '../shared/permission-policy.js'
 import { ResponseError, ErrorCodes } from 'vscode-jsonrpc/node'
 import { nativeWait } from '../shared/native.js'
@@ -120,7 +121,7 @@ export function createHermesAdapter(): AgentAdapter {
       } catch (error) {
         return {
           provider: 'hermes',
-          available: false,
+          ...failedProbe(error),
           detail: `Install or update Hermes on this runtime and select its hermes executable. An explicit Hermes Python interpreter is also supported. ${error instanceof Error ? error.message : String(error)}`,
         }
       } finally {

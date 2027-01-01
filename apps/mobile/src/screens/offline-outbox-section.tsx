@@ -2,6 +2,14 @@ import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { runtimeComputerName } from '@dovo/protocol'
 import { View } from 'react-native'
 import { useRuntime } from '../runtime/connection/provider'
+import {
+  confirmDiscardAllSavedActions,
+  confirmDiscardSavedAction,
+  retryAllSavedActions,
+  retrySavedAction,
+} from '../runtime/connection/saved-action-prompts'
+import { SavedUploads } from '../runtime/connection/connection-status'
+import { useAction } from '../ui/controls/use-action'
 import { Text } from '../ui/content/text'
 import { SettingsAction as Action } from './settings-controls'
 import { SettingsGroup, settingsInset } from './settings-group'
@@ -11,7 +19,9 @@ import { useSettingsTheme as useTheme } from './settings-theme'
 export function OfflineOutboxSection() {
   const uiText = useInterfaceText()
   const { colors, styles } = useTheme()
-  const { overviews, mutationStatus, retryMutations, discardMutations } = useRuntime()
+  const { act, busy, error } = useAction()
+  const { overviews, attachmentUploads, mutationStatus, retryMutations, discardMutations } =
+    useRuntime()
 
   if (!mutationStatus || !overviews?.length) return null
 
@@ -30,8 +40,14 @@ export function OfflineOutboxSection() {
   return (
     <SettingsGroup title={uiText('Pending')}>
       <View style={{ paddingHorizontal: settingsInset, paddingVertical: 12, gap: 12 }}>
+        {!!error && (
+          <Text accessibilityRole="alert" style={styles.error}>
+            {error}
+          </Text>
+        )}
         {entries.map(({ entry, name, status }) => {
           const actions = status.actions ?? []
+          const uploads = attachmentUploads(entry.profile)
           return (
             <View
               key={entry.profile.id}
@@ -82,31 +98,49 @@ export function OfflineOutboxSection() {
                       label={uiText('Retry')}
                       disabled={!entry.connected}
                       onPress={() =>
-                        void retryMutations(entry.profile, item.reviewRequired, item.id)
+                        retrySavedAction(uiText, {
+                          reviewRequired: item.reviewRequired,
+                          retry: () => retryMutations(entry.profile, item.reviewRequired, item.id),
+                        })
                       }
                     />
                     <Action
                       secondary
                       destructive
                       label={uiText('Discard')}
-                      onPress={() => void discardMutations(entry.profile, item.id)}
+                      onPress={() =>
+                        confirmDiscardSavedAction(uiText, () =>
+                          discardMutations(entry.profile, item.id),
+                        )
+                      }
                     />
                   </View>
                 </View>
               ))}
-              <View style={[styles.row, { gap: 10, paddingTop: 4 }]}>
-                <Action
-                  label={uiText('Retry')}
-                  disabled={!entry.connected}
-                  onPress={() => void retryMutations(entry.profile, !!status.reviewRequired)}
-                />
-                <Action
-                  secondary
-                  destructive
-                  label={uiText('Clear')}
-                  onPress={() => void discardMutations(entry.profile)}
-                />
-              </View>
+              <SavedUploads entry={entry} act={act} busy={busy} uploads={uploads} />
+              {actions.length > 0 && (
+                <View style={[styles.row, { gap: 10, paddingTop: 4 }]}>
+                  <Action
+                    label={uiText('Retry')}
+                    disabled={!entry.connected}
+                    onPress={() =>
+                      retryAllSavedActions(uiText, {
+                        computerName: name,
+                        reviewRequired: status.reviewRequired,
+                        retry: () => retryMutations(entry.profile, !!status.reviewRequired),
+                      })
+                    }
+                  />
+                  <Action
+                    secondary
+                    destructive
+                    label={uiText('Clear')}
+                    onPress={() =>
+                      confirmDiscardAllSavedActions(uiText, () => discardMutations(entry.profile))
+                    }
+                  />
+                </View>
+              )}
             </View>
           )
         })}

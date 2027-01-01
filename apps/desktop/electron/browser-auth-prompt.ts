@@ -1,3 +1,4 @@
+import { registerEditMenu } from './edit-menu.js'
 import { app, BrowserWindow, type AuthInfo, type WebContents } from 'electron'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -229,6 +230,7 @@ contextBridge.exposeInMainWorld('authPrompt',{
     if (!window.isDestroyed()) window.close()
   }
 
+  registerEditMenu(window)
   window.webContents.ipc.handle('browser-auth:read', (event) =>
     event.senderFrame === window.webContents.mainFrame ? options.challenge : undefined,
   )

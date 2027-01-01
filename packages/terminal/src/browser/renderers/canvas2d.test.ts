@@ -5,6 +5,7 @@ import type {
   TerminalRenderOptions,
 } from '../render-types'
 import { Canvas2DPainter, createCanvas2D } from './canvas2d'
+import { contrastRatio } from '../contrast'
 
 type Op = { op: string; args: unknown[]; fill: string; font: string; alpha: number }
 
@@ -177,6 +178,24 @@ it('routes decorations and faint text through the unchanged styles', () => {
   expect(ops.filter((op) => op.op === 'fillRect' && op.fill === '#fff')).toHaveLength(1)
   const after = ops.find((op) => op.op === 'fillText' && op.args[0] === 'a')
   expect(after?.alpha).toBe(1)
+})
+
+it('keeps faint glyphs and underlines readable while allowing graphics to blend', () => {
+  const { context, painter } = setup()
+  const style = { foreground: 'rgb(128,128,128)', flags: 128 }
+  painter.render(
+    frame([[cell('a', style), cell('b', { ...style, flags: 128 | 4 }), cell('─', style)]]),
+    options,
+    12,
+    4,
+  )
+  const ops = context.take().filter((op) => op.op === 'fillText')
+  expect(text(ops)).toEqual(['a', 'b', '─'])
+  for (const { alpha } of ops.slice(0, 2)) {
+    const channel = Math.round(128 * alpha)
+    expect(contrastRatio(channel * 0x010101, 0)).toBeGreaterThanOrEqual(4.5)
+  }
+  expect(ops[2]?.alpha).toBe(0.5)
 })
 
 it('repaints only changed row bands and leaves an unchanged frame untouched', () => {

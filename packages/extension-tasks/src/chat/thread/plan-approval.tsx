@@ -151,6 +151,7 @@ export function PlanApproval({ task, embedded = false }: { task: Task; embedded?
                       type="text"
                       value={edit?.note ?? ''}
                       onChange={(event) => updateNote(step.index, event.target.value)}
+                      aria-label={`Note for step ${step.index + 1}`}
                       placeholder="Short note for this step…"
                       className="ml-4 h-7 w-auto px-2 py-0.5 text-micro"
                     />

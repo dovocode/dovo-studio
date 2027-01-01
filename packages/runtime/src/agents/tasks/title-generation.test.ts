@@ -1719,3 +1719,20 @@ it('allows Scope project selection to run against a direct text generator withou
     await rm(scratchDir, { recursive: true, force: true })
   }
 })
+
+it('accepts built-in title agents and executable-only ACP launches', () => {
+  const { titles, db } = setup()
+  try {
+    expect(titles.save({ agentId: 'dovo:codex', model: 'test' })).toMatchObject({
+      agentId: 'dovo:codex',
+    })
+    expect(
+      titles.save({
+        harness: { ...defaultTaskHarness('acp'), executablePath: '/opt/acp' },
+        model: 'test',
+      }),
+    ).toMatchObject({ harness: { executablePath: '/opt/acp' } })
+  } finally {
+    db.close()
+  }
+})

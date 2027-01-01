@@ -29,7 +29,7 @@ export function SearchField({
     <div className={cn('studio-search-field relative', containerClassName)}>
       <Search
         aria-hidden="true"
-        className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+        className="pointer-events-none absolute start-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
       />
       <Input
         {...props}
@@ -39,14 +39,14 @@ export function SearchField({
         readOnly={readOnly}
         value={value}
         onChange={(event) => onValueChange(event.target.value)}
-        className={cn('pl-9 pr-10 pointer-coarse:pr-12', className)}
+        className={cn('ps-9 pe-10 pointer-coarse:pe-12', className)}
       />
       {clearable && (
         <Button
           type="button"
           size="icon-xs"
           variant="ghost"
-          className="absolute right-1 top-1/2 -translate-y-1/2"
+          className="absolute end-1 top-1/2 -translate-y-1/2"
           aria-label={clearLabel}
           onMouseDown={(event) => event.preventDefault()}
           onClick={() => {

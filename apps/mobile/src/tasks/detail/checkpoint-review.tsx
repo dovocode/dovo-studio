@@ -215,6 +215,7 @@ export function CheckpointReview(props: CheckpointReviewProps & { ref?: Ref<Head
                       }}
                     >
                       <Image
+                        accessible={false}
                         pointerEvents="none"
                         source={{ uri: view.uri }}
                         resizeMode="stretch"

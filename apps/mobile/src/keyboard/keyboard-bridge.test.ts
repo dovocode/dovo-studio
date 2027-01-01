@@ -6,7 +6,7 @@ import {
   type selectKeyboardBridgeRuntime,
 } from './keyboard-bridge-selector'
 import { createKeyboardLinkReceiver, parseKeyboardDeepLink } from './keyboard-links'
-import type { KeyboardRuntimeCatalog } from './keyboard-store'
+import { buildKeyboardRuntimeCatalog, type KeyboardRuntimeCatalog } from './keyboard-store'
 
 type Slice = ReturnType<typeof selectKeyboardBridgeRuntime>
 
@@ -67,6 +67,7 @@ function makeSlice(overrides?: {
     overviews: [overview],
     selectedId: 'mac-1',
     readRuntime,
+    registryLoaded: true,
   }
 }
 
@@ -90,6 +91,49 @@ describe('parseKeyboardDeepLink', () => {
 })
 
 describe('sameKeyboardBridgeRuntime', () => {
+  it('counts secure input without copying its prompt and gates question actions by capability', () => {
+    const base = makeSlice()
+    const overview = base.overviews[0]!
+    const snapshot = {
+      ...overview.snapshot!,
+      secureInputs: [{ id: 'secret', taskId: 'task-1', prompt: 'private label' }],
+    } as unknown as RuntimeSnapshot
+    const secure = { ...base, overviews: [{ ...overview, snapshot }] }
+    expect(sameKeyboardBridgeRuntime(base, secure)).toBe(false)
+    const catalog = buildKeyboardRuntimeCatalog(secure)
+    expect(catalog.pendingCount).toBe(1)
+    expect(catalog.attentionItems?.[0]).toMatchObject({ kind: 'secureInput', taskId: 'task-1' })
+    expect(JSON.stringify(catalog)).not.toContain('private label')
+
+    const questions = Array.from({ length: 12 }, (_, i) => ({
+      id: String(i),
+      taskId: 'task-1',
+      prompt: { questions: [{ id: 'q', question: 'Where?', options: [] }] },
+    })) as unknown as RuntimeSnapshot['questions']
+    const withDeck = (decisionDeckSupported: boolean) => ({
+      ...base,
+      overviews: [
+        {
+          ...overview,
+          snapshot: {
+            ...snapshot,
+            questions,
+            decisionDeckSupported: decisionDeckSupported ? (true as const) : undefined,
+          },
+        },
+      ],
+    })
+    expect(sameKeyboardBridgeRuntime(withDeck(false), withDeck(true))).toBe(false)
+    expect(buildKeyboardRuntimeCatalog(withDeck(false)).decisionDeckItems).toBeUndefined()
+    const deck = buildKeyboardRuntimeCatalog(withDeck(true))
+    expect(deck.pendingCount).toBe(13)
+    expect(deck.attentionItems).toHaveLength(12)
+    expect(deck.decisionDeckItems?.[0]?.actionChoices.map((choice) => choice.id)).toEqual([
+      'answer',
+      'snooze',
+    ])
+  })
+
   it('ignores streamed message deltas, task updatedAt, and heartbeat lastSeen churn', () => {
     const base = makeSlice()
     const streamed: Slice = {

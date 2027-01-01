@@ -338,8 +338,13 @@ export function SavedFilePreview({
                   {cell.outputs.map((out, oi) =>
                     out.kind === 'image-png' ? (
                       <Image
+                        accessible
                         key={oi}
                         source={{ uri: `data:image/png;base64,${out.base64}` }}
+                        accessibilityLabel={uiText('{value0} preview of {value1}', {
+                          value0: `[${idx + 1}]`,
+                          value1: file.path,
+                        })}
                         style={{
                           height: Math.max(120, Math.min(180, Math.round(windowHeight * 0.24))),
                           width: '100%',
@@ -603,6 +608,7 @@ export function SavedFilePreview({
             </Text>
             {side?.image ? (
               <Image
+                accessible
                 source={{ uri: side.image }}
                 accessibilityLabel={uiText('{value0} preview of {value1}', {
                   value0: name,

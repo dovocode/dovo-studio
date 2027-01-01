@@ -57,6 +57,7 @@ export function projectWatchDecisionDeckCatalog(
       title: item.title.slice(0, 80),
       summary: item.summary.slice(0, 140),
       urgency: item.urgency,
+      actionChoices: item.actionChoices,
       createdAt: item.createdAt,
     }))
 }

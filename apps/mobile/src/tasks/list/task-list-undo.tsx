@@ -41,6 +41,7 @@ import {
   shouldAutoDismissUndoIntent,
   type UndoIntent,
 } from './task-list-undo-state'
+import { userErrorMessage } from '../../runtime/diagnostics/error-message'
 
 const actionResult = Schema.Struct({ ok: Schema.Boolean, undo: Schema.String })
 const undoResult = Schema.Struct({
@@ -182,14 +183,11 @@ export function TaskListUndoProvider({ children }: { children: ReactNode }) {
           void refreshRuntime(profile).catch((error: unknown) => {
             Alert.alert(
               uiText('Thread updated, but could not refresh'),
-              error instanceof Error ? error.message : String(error),
+              userErrorMessage(error, uiText),
             )
           })
         } catch (error) {
-          Alert.alert(
-            uiText('Could not confirm thread update'),
-            error instanceof Error ? error.message : String(error),
-          )
+          Alert.alert(uiText('Could not confirm thread update'), userErrorMessage(error, uiText))
         } finally {
           inFlight.current = false
           setBusy(false)
@@ -314,7 +312,7 @@ export function TaskListUndoProvider({ children }: { children: ReactNode }) {
           void refreshRuntime(selected.profile).catch((error: unknown) => {
             Alert.alert(
               uiText('Undo applied, but could not refresh'),
-              error instanceof Error ? error.message : String(error),
+              userErrorMessage(error, uiText),
             )
           })
         } else if (outcome.nextIntent) {

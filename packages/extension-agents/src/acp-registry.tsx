@@ -1,5 +1,6 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useConfirmation } from '@dovo/studio-core'
+import { errorText } from '@dovo/extension-tasks/error-text'
 import { Disclosure } from '@dovo/studio-ui'
 import { useApplicationState } from '@dovo/studio-core/state'
 import { useStudioHost, type WorkspaceContextValue } from '@dovo/studio-core'
@@ -85,10 +86,10 @@ export function AcpRegistry({
     ]).then(([registryResult, installedResult]) => {
       if (!active) return
       if (registryResult.status === 'fulfilled') setCatalog(registryResult.value)
-      else setError(message(registryResult.reason))
+      else setError(errorText(registryResult.reason))
       if (installedResult.status === 'fulfilled')
         setInstallations(installedResult.value.installations)
-      else setError(message(installedResult.reason))
+      else setError(errorText(installedResult.reason))
       setLoading(false)
     })
     return () => {
@@ -124,9 +125,9 @@ export function AcpRegistry({
       const value = await operation()
       onSuccess?.(value)
       setRefresh((current) => current + 1)
-      void refreshRuntimes().catch((cause: unknown) => setError(message(cause)))
+      void refreshRuntimes().catch((cause: unknown) => setError(errorText(cause)))
     } catch (cause) {
-      setError(message(cause))
+      setError(errorText(cause))
     } finally {
       setBusyId('')
     }
@@ -187,7 +188,7 @@ export function AcpRegistry({
           disabled={!connected || loading || !!busyId}
           onFinished={() => {
             setRefresh((current) => current + 1)
-            void refreshRuntimes().catch((cause: unknown) => setError(message(cause)))
+            void refreshRuntimes().catch((cause: unknown) => setError(errorText(cause)))
           }}
         />
       )}
@@ -458,7 +459,7 @@ function AcpAuthentication({
     if (!connected) return
     let active = true
     void refreshMethods().catch((cause: unknown) => {
-      if (active) setError(message(cause))
+      if (active) setError(errorText(cause))
     })
     return () => {
       active = false
@@ -473,7 +474,7 @@ function AcpAuthentication({
       try {
         await refreshMethods()
       } catch (cause) {
-        if (active) setError(message(cause))
+        if (active) setError(errorText(cause))
       }
       if (active) timer = setTimeout(() => void poll(), 1500)
     }
@@ -505,7 +506,7 @@ function AcpAuthentication({
       )
       await refreshMethods()
     } catch (cause) {
-      setError(message(cause))
+      setError(errorText(cause))
     } finally {
       setBusyId('')
     }
@@ -526,7 +527,7 @@ function AcpAuthentication({
           : value,
       )
     } catch (cause) {
-      setSessionsError(message(cause))
+      setSessionsError(errorText(cause))
     } finally {
       setSessionsBusy(false)
     }
@@ -552,7 +553,7 @@ function AcpAuthentication({
       )
       await loadSessions()
     } catch (cause) {
-      setSessionsError(message(cause))
+      setSessionsError(errorText(cause))
     } finally {
       setSessionsBusy(false)
     }
@@ -566,7 +567,7 @@ function AcpAuthentication({
       setNotice('Sign-in terminal closed. Check whether authentication completed.')
       await refreshMethods()
     } catch (cause) {
-      setError(message(cause))
+      setError(errorText(cause))
     } finally {
       setBusyId('')
     }
@@ -592,7 +593,7 @@ function AcpAuthentication({
       )
       setNotice(`Connection check succeeded · ${catalog.models.length} model choices.`)
     } catch (cause) {
-      setError(message(cause))
+      setError(errorText(cause))
     } finally {
       setBusyId('')
     }
@@ -611,7 +612,9 @@ function AcpAuthentication({
           aria-label={uiText('Refresh sign-in status')}
           title={uiText('Refresh sign-in status')}
           disabled={!connected || !!busyId}
-          onClick={() => void refreshMethods().catch((cause: unknown) => setError(message(cause)))}
+          onClick={() =>
+            void refreshMethods().catch((cause: unknown) => setError(errorText(cause)))
+          }
         >
           <RefreshCw size={14} />
         </Button>
@@ -644,7 +647,7 @@ function AcpAuthentication({
                 if (!browser) return
                 event.preventDefault()
                 void browser({ action: 'external', key: `acp:${installation.id}`, url }).catch(
-                  (cause: unknown) => setError(message(cause)),
+                  (cause: unknown) => setError(errorText(cause)),
                 )
               }}
               target="_blank"
@@ -871,5 +874,3 @@ function AcpAuthentication({
     </div>
   )
 }
-
-const message = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause))

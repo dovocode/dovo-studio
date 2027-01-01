@@ -282,6 +282,7 @@ export default function RepositoriesScreen() {
                               >
                                 {iconUri ? (
                                   <Image
+                                    accessible={false}
                                     source={{ uri: iconUri }}
                                     style={{ width: '100%', height: '100%' }}
                                   />
@@ -808,7 +809,7 @@ export function AddProject({
                         }
                         items={[
                           { id: 'private', name: uiText('Private') },
-                          { id: 'public', name: uiText('Public — visible to everyone') },
+                          { id: 'public', name: uiText('Public: visible to everyone') },
                         ]}
                       />
                       <Field

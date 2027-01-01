@@ -1,11 +1,6 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { terminalFileLinks, type TerminalFileLink } from './terminal-file-links'
-import {
-  classifyTerminalPasteRisk,
-  createRuntimeClient,
-  terminalScreenSchema,
-  terminalUrlAtColumn,
-} from '@dovo/protocol'
+import { createRuntimeClient, terminalScreenSchema, terminalUrlAtColumn } from '@dovo/protocol'
 import { Schema } from 'effect'
 import {
   startReconnecting,
@@ -34,8 +29,16 @@ import {
   type WorkspaceContextValue,
 } from '@dovo/studio-core'
 import { useSelectedWorkspace } from '../workspace-selector'
+import { TERMINAL_FONT_SIZE, zoomedFontSize } from './terminal-font-size'
+import {
+  isSameDestination,
+  pasteWarning,
+  type PasteDestination,
+  type TerminalPeer,
+} from './terminal-paste'
+import { TerminalPasteDialog, type PendingPaste } from './terminal-paste-dialog'
 import { terminalSelection } from './terminal-selection'
-import { Checkbox, ContextMenu } from '@dovo/studio-ui'
+import { ContextMenu } from '@dovo/studio-ui'
 import { copyTextToClipboard, readTextFromClipboard } from '@dovo/studio-ui/clipboard'
 
 import { useForegroundCompletion } from '../use-foreground-completion'
@@ -63,11 +66,12 @@ function downloadTerminalScrollback(filename: string, content: string) {
 export function TerminalSession({
   id,
   active,
+  selected = true,
   onAddSelection,
   onOpenFile,
   onBell,
-  onBroadcastInput,
-  registerInputSender,
+  broadcastPeers,
+  registerPeer,
   focusRequest = 0,
   findRequest = 0,
   onFindChange,
@@ -76,11 +80,14 @@ export function TerminalSession({
 }: {
   id: string
   active: boolean
+  /** False for the other visible panes of a split, so only one pane takes focus. */
+  selected?: boolean
   onAddSelection?: (text: string) => void
   onOpenFile?: (file: TerminalFileLink) => Promise<void>
   onBell?: () => void
-  onBroadcastInput?: (text: string, paste: boolean) => void
-  registerInputSender?: (send: ((text: string, paste?: boolean) => void) | null) => void
+  /** The terminals that currently receive everything typed or pasted here. */
+  broadcastPeers?: () => readonly TerminalPeer[]
+  registerPeer?: (peer: TerminalPeer | null) => void
   focusRequest?: number
   /** 0 hides the find bar. Each higher number opens it, or focuses it if it is open. */
   findRequest?: number
@@ -132,19 +139,16 @@ export function TerminalSession({
   const [hasSelection, setHasSelection] = useApplicationState(false)
   const [writable, setWritable] = useApplicationState(false)
   const [actionError, setActionError] = useApplicationState('')
-  const [pendingPaste, setPendingPaste] = useApplicationState<{
-    text: string
-    lineCount: number
-  } | null>(null)
+  const [pendingPaste, setPendingPaste] = useApplicationState<PendingPaste | null>(null)
   const [skipPasteConfirm, setSkipPasteConfirm] = useApplicationState(false)
   const skipPasteConfirmRef = useRef(skipPasteConfirm)
   skipPasteConfirmRef.current = skipPasteConfirm
   const onBellRef = useRef(onBell)
   onBellRef.current = onBell
-  const onBroadcastInputRef = useRef(onBroadcastInput)
-  onBroadcastInputRef.current = onBroadcastInput
-  const registerInputSenderRef = useRef(registerInputSender)
-  registerInputSenderRef.current = registerInputSender
+  const broadcastPeersRef = useRef(broadcastPeers)
+  broadcastPeersRef.current = broadcastPeers
+  const registerPeerRef = useRef(registerPeer)
+  registerPeerRef.current = registerPeer
   const [reconnectState, setReconnectState] = useApplicationState<ReconnectState | null>(null)
   const [retryCountdownSec, setRetryCountdownSec] = useApplicationState<number | null>(null)
   const reconnectHandleRef = useRef<ReturnType<typeof startReconnecting> | null>(null)
@@ -268,8 +272,8 @@ export function TerminalSession({
       event.preventDefault()
       event.stopPropagation()
       const nextSize = isZoomReset
-        ? 13
-        : Math.min(28, Math.max(9, terminalFontSize + (isZoomIn ? 1 : -1)))
+        ? TERMINAL_FONT_SIZE.default
+        : zoomedFontSize(terminalFontSize, isZoomIn ? 1 : -1)
       setZoomToast(nextSize)
       if (nextSize !== terminalFontSize) {
         updateAppPreferences({ terminalFontSize: nextSize })
@@ -326,16 +330,45 @@ export function TerminalSession({
   optionsRef.current = terminalOptions
   const terminalRef = useRef<BrowserTerminal | null>(null)
   const viewportListener = useRef<ViewportListener | undefined>(undefined)
+  const confirmingPaste = pendingPaste !== null
+  useEffect(() => {
+    if (!confirmingPaste) return
+    return () => terminalRef.current?.focus()
+  }, [confirmingPaste])
+  const pasteDestination = useCallback((): PasteDestination | null => {
+    if (!canWriteRef.current?.() || !inputAllowedRef.current) return null
+    const peers = broadcastPeersRef.current?.() ?? []
+    return { scope: actionScope.current, receivers: peers.filter((peer) => peer.canReceive()) }
+  }, [])
   const checkMultiLinePaste = useCallback((text: string) => {
     const terminal = terminalRef.current
-    if (!terminal || skipPasteConfirmRef.current) return true
-    const risk = classifyTerminalPasteRisk(text, terminal.hasBracketedPaste())
-    if (!terminal.hasBracketedPaste() && (risk.needsConfirmation || risk.lineCount > 1)) {
-      setPendingPaste({ text, lineCount: risk.lineCount })
-      return false
-    }
-    return true
+    const destination = pasteDestination()
+    if (!terminal || !destination) return false
+    const warning = pasteWarning(
+      text,
+      {
+        hasBracketedPaste: terminal.hasBracketedPaste(),
+        skipConfirmation: skipPasteConfirmRef.current,
+      },
+      destination.receivers,
+    )
+    if (!warning) return true
+    setPendingPaste({ text, destination, ...warning })
+    return false
   }, [])
+  const withdrawPaste = () => {
+    setPendingPaste(null)
+    setActionError('Nothing was pasted. This terminal or a receiving terminal changed first.')
+  }
+  // Runs after every render, because the receivers can change without a prop of this terminal.
+  useEffect(() => {
+    if (pendingPaste && !isSameDestination(pendingPaste.destination, pasteDestination()))
+      withdrawPaste()
+  })
+  const sendConfirmedPaste = ({ destination }: PendingPaste, text: string) => {
+    if (isSameDestination(destination, pasteDestination())) terminalRef.current?.paste(text)
+    else withdrawPaste()
+  }
   const showMatch = useCallback((match: TerminalFindMatch | null) => {
     const terminal = terminalRef.current
     if (!terminal) return
@@ -359,13 +392,19 @@ export function TerminalSession({
     canWriteRef.current = () => writable
     const terminal = new BrowserTerminal(optionsRef.current)
     terminalRef.current = terminal
-    registerInputSenderRef.current?.((text, paste) => {
-      if (canWriteRef.current?.() && inputAllowedRef.current) terminal.sendRawInput(text, paste)
+    registerPeerRef.current?.({
+      send: (text, paste) => {
+        if (canWriteRef.current?.() && inputAllowedRef.current) terminal.sendRawInput(text, paste)
+      },
+      hasBracketedPaste: () => terminal.hasBracketedPaste(),
+      canReceive: () => !!canWriteRef.current?.() && inputAllowedRef.current,
     })
     terminal.onError = (cause) => setError(cause.message)
     terminal.onViewport = (viewport) => viewportListener.current?.(viewport)
     terminal.onBell = () => onBellRef.current?.()
-    terminal.onUserInput = (text, paste) => onBroadcastInputRef.current?.(text, paste)
+    terminal.onUserInput = (text, paste) => {
+      for (const peer of broadcastPeersRef.current?.() ?? []) peer.send(text, paste)
+    }
     terminal.onBeforePaste = (text) => checkMultiLinePaste(text)
     terminal.onCopy = copyTextToClipboard
     // Browser paste events retain OS permissions. Electron uses its trusted clipboard bridge.
@@ -506,7 +545,7 @@ export function TerminalSession({
       window.removeEventListener('online', wake)
       document.removeEventListener('visibilitychange', wake)
       reconnectHandleRef.current = null
-      registerInputSenderRef.current?.(null)
+      registerPeerRef.current?.(null)
       void reconnect.stop()
       selection.dispose()
       terminal.dispose()
@@ -540,15 +579,15 @@ export function TerminalSession({
     if (active && focusRequest) terminalRef.current?.focus()
   }, [active, focusRequest])
   useEffect(() => {
-    if (!active) return
+    if (!active || !selected) return
     const handleFocusTerminal = (event: Event) => {
-      if (!terminalRef.current) return
+      if (event.defaultPrevented || !terminalRef.current) return
       event.preventDefault()
       terminalRef.current.focus()
     }
     window.addEventListener('dovo:focus-terminal', handleFocusTerminal)
     return () => window.removeEventListener('dovo:focus-terminal', handleFocusTerminal)
-  }, [active])
+  }, [active, selected])
   const currentMenu = () => {
     const context = menuContext.current
     return context &&
@@ -657,69 +696,6 @@ export function TerminalSession({
                 terminalRef.current?.focus()
               }}
             />
-          )}
-          {pendingPaste && (
-            <div
-              role="dialog"
-              aria-modal="true"
-              aria-label="Confirm multi-line paste"
-              className="absolute inset-x-4 top-4 z-30 mx-auto max-w-md rounded-[var(--radius-overlay)] border border-border-hairline bg-surface-l4 p-3 text-xs text-ink-primary shadow-[var(--skin-shadow-elevation-2)]"
-            >
-              <p className="font-medium">
-                Paste {pendingPaste.lineCount} lines without bracketed paste?
-              </p>
-              <p className="mt-1 text-micro text-muted-foreground">
-                The active program has not enabled bracketed paste mode, so newlines may execute
-                immediately.
-              </p>
-              <pre className="mt-2 max-h-28 overflow-auto rounded bg-muted/60 p-2 font-mono text-micro">
-                {pendingPaste.text.slice(0, 800)}
-                {pendingPaste.text.length > 800 ? '\n…' : ''}
-              </pre>
-              <label className="mt-2 flex items-center gap-1.5 text-micro text-muted-foreground">
-                <Checkbox
-                  checked={skipPasteConfirm}
-                  onCheckedChange={(value) => setSkipPasteConfirm(value === true)}
-                />
-                Do not ask again in this terminal
-              </label>
-              <div className="mt-2.5 flex justify-end gap-1.5">
-                <button
-                  type="button"
-                  className="rounded border border-border-hairline px-2 py-1 text-micro hover:bg-control-hover"
-                  onClick={() => {
-                    setPendingPaste(null)
-                    terminalRef.current?.focus()
-                  }}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  className="rounded border border-border-hairline px-2 py-1 text-micro hover:bg-control-hover"
-                  onClick={() => {
-                    const flattened = pendingPaste.text.replace(/\r?\n/g, ' ')
-                    setPendingPaste(null)
-                    terminalRef.current?.paste(flattened)
-                    terminalRef.current?.focus()
-                  }}
-                >
-                  Paste as single line
-                </button>
-                <button
-                  type="button"
-                  className="rounded bg-primary px-2 py-1 text-micro font-medium text-primary-foreground hover:opacity-90"
-                  onClick={() => {
-                    const raw = pendingPaste.text
-                    setPendingPaste(null)
-                    terminalRef.current?.paste(raw)
-                    terminalRef.current?.focus()
-                  }}
-                >
-                  Paste anyway
-                </button>
-              </div>
-            </div>
           )}
           <TerminalLivePill
             viewportListener={viewportListener}
@@ -912,7 +888,7 @@ export function TerminalSession({
         <ContextMenu.Item
           className={menuItem}
           onSelect={() =>
-            updateAppPreferences({ terminalFontSize: Math.min(28, terminalFontSize + 1) })
+            updateAppPreferences({ terminalFontSize: zoomedFontSize(terminalFontSize, 1) })
           }
         >
           Zoom in ({terminalFontSize}px)
@@ -920,17 +896,17 @@ export function TerminalSession({
         <ContextMenu.Item
           className={menuItem}
           onSelect={() =>
-            updateAppPreferences({ terminalFontSize: Math.max(9, terminalFontSize - 1) })
+            updateAppPreferences({ terminalFontSize: zoomedFontSize(terminalFontSize, -1) })
           }
         >
           Zoom out
         </ContextMenu.Item>
-        {terminalFontSize !== 13 && (
+        {terminalFontSize !== TERMINAL_FONT_SIZE.default && (
           <ContextMenu.Item
             className={menuItem}
-            onSelect={() => updateAppPreferences({ terminalFontSize: 13 })}
+            onSelect={() => updateAppPreferences({ terminalFontSize: TERMINAL_FONT_SIZE.default })}
           >
-            Reset zoom (13px)
+            Reset zoom ({TERMINAL_FONT_SIZE.default}px)
           </ContextMenu.Item>
         )}
         {onAddSelection && (
@@ -949,6 +925,15 @@ export function TerminalSession({
           </>
         )}
       </ContextMenu.Content>
+      {pendingPaste && (
+        <TerminalPasteDialog
+          paste={pendingPaste}
+          skipConfirmation={skipPasteConfirm}
+          onSkipConfirmation={setSkipPasteConfirm}
+          onPaste={(text) => sendConfirmedPaste(pendingPaste, text)}
+          onClose={() => setPendingPaste(null)}
+        />
+      )}
     </ContextMenu.Root>
   )
 }

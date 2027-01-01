@@ -1,3 +1,4 @@
+import { failedProbe } from '../shared/probe.js'
 import { checkedPolicyRun, toolPolicyDisposition } from '../shared/permission-policy.js'
 import { homedir } from 'node:os'
 import { relative, isAbsolute, delimiter, join, resolve, dirname } from 'node:path'
@@ -266,7 +267,7 @@ export function createCopilotAdapter(): AgentAdapter {
       } catch (error) {
         return {
           provider: 'copilot',
-          available: false,
+          ...failedProbe(error),
           detail: error instanceof Error ? error.message : String(error),
         }
       } finally {

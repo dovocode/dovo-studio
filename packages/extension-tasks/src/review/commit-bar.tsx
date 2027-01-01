@@ -38,6 +38,7 @@ import {
   Textarea,
 } from '@dovo/studio-ui'
 import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
+import { runVerificationCommand } from '@dovo/extension-scm/verify-command'
 import { useSelectedWorkspace } from '../workspace-selector'
 import { useReviewDraftText } from './review-drafts'
 import { ReviewDrawer } from './tools/review-tools'
@@ -46,13 +47,6 @@ const messageSchema = mutableStruct({ message: Schema.String })
 const commitSchema = mutableStruct({
   commit: Schema.String,
   pushError: Schema.optional(Schema.String),
-})
-const verifyRunResultSchema = mutableStruct({
-  id: Schema.optional(Schema.String),
-  exitCode: Schema.optional(Schema.NullOr(Schema.Number)),
-  status: Schema.optional(Schema.String),
-  output: Schema.optional(Schema.String),
-  summary: Schema.optional(Schema.String),
 })
 
 export const CONVENTIONAL_COMMIT_PREFIXES = [
@@ -204,6 +198,7 @@ export function CommitBar({
   }, [task.repositoryId])
   const [verifyFailure, setVerifyFailure] = useState<{
     command: string
+    reason: string
     exitCode: number | null
     output: string
   } | null>(null)
@@ -253,56 +248,35 @@ export function CommitBar({
   }
   if (!task.files.length && !status && !(canAmend && amend)) return null
   const idle = connected && !busy && task.status !== 'running'
+  const canCommit =
+    idle && !!message.trim() && (task.files.length > 0 || (canAmend && amend)) && !hasMergeConflicts
+  // The submitted request already holds these choices, so they must not change under it.
+  const submitting = !!busy && busy !== 'write'
   const runPrePushVerify = async (): Promise<boolean> => {
     const command = repoVerifyCommand.trim()
-    if (!prePushVerifyEnabled || !command || task.example) return true
+    if (!command || task.example) return true
     setBusy('verify')
     setVerifyFailure(null)
     setStatus(`Running pre-push verification: ${command}…`)
-    try {
-      const result = await request(
-        '/api/terminals/run',
-        {
-          taskId: task.id,
-          command,
-          newTerminal: true,
-          check: true,
-          waitMs: 60000,
-          title: 'Pre-push verify',
-        },
-        verifyRunResultSchema,
-      )
-      if (typeof result.exitCode === 'number' && result.exitCode !== 0) {
-        const failureOutput = (result.output || result.summary || '').trim()
-        setVerifyFailure({
-          command,
-          exitCode: result.exitCode,
-          output: failureOutput || `Command exited with status ${result.exitCode}.`,
-        })
-        setVerifyFailureExpanded(true)
-        setStatus(
-          `Pre-push verification failed (exit ${result.exitCode}). Push canceled. Fix or disable pre-push verify to continue.`,
-        )
-        return false
-      }
+    const result = await runVerificationCommand(request, {
+      taskId: task.id,
+      command,
+      title: 'Pre-push verify',
+    })
+    if (result.passed) {
       setStatus('Pre-push verification passed.')
       return true
-    } catch (cause) {
-      const errorText = cause instanceof Error ? cause.message : String(cause)
-      setVerifyFailure({
-        command,
-        exitCode: null,
-        output: errorText,
-      })
-      setVerifyFailureExpanded(true)
-      setStatus(`Pre-push verification failed: ${errorText}`)
-      return false
     }
+    const { reason, exitCode, output } = result
+    setVerifyFailure({ command, reason, exitCode, output })
+    setVerifyFailureExpanded(true)
+    setStatus(`${reason} Nothing was pushed. Fix it or turn off pre-push verify to continue.`)
+    return false
   }
   const askAgentToFixVerify = () => {
     if (!verifyFailure || sendingVerifyFix) return
     const prompt = [
-      `Pre-push verification failed when running \`${verifyFailure.command}\`${verifyFailure.exitCode !== null ? ` (exit ${verifyFailure.exitCode})` : ''}.`,
+      `The pre-push check \`${verifyFailure.command}\` did not pass. ${verifyFailure.reason}`,
       'Please fix the failure and re-run the verification command.',
       '',
       '```',
@@ -346,7 +320,7 @@ export function CommitBar({
       .finally(() => setBusy(''))
   }
   const commit = (pushAfter: boolean) => {
-    if (!idle || !message.trim()) return
+    if (!canCommit) return
     const submitted = readDraft()
     void (async () => {
       if (pushAfter && prePushActive) {
@@ -525,17 +499,10 @@ export function CommitBar({
             rows={1}
             value={message}
             maxLength={4000}
-            readOnly={
-              busy === 'verify' || busy === 'commit' || busy === 'commit-push' || busy === 'push'
-            }
+            readOnly={submitting}
             onChange={(event) => setMessage(event.target.value)}
             onKeyDown={(event) => {
-              if (
-                (event.metaKey || event.ctrlKey) &&
-                event.key === 'Enter' &&
-                message.trim() &&
-                idle
-              ) {
+              if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
                 event.preventDefault()
                 commit(event.shiftKey)
               }
@@ -561,12 +528,7 @@ export function CommitBar({
           size="sm"
           variant="outline"
           className="h-7.5 px-2.5 text-xs"
-          disabled={
-            !idle ||
-            !message.trim() ||
-            (!task.files.length && !(canAmend && amend)) ||
-            hasMergeConflicts
-          }
+          disabled={!canCommit}
           title={
             canAmend && amend
               ? `Amends the latest unpushed commit (${modLabel}Enter)`
@@ -585,12 +547,7 @@ export function CommitBar({
         <Button
           size="sm"
           className="h-7.5 px-2.5 text-xs"
-          disabled={
-            !idle ||
-            !message.trim() ||
-            (!task.files.length && !(canAmend && amend)) ||
-            hasMergeConflicts
-          }
+          disabled={!canCommit}
           title={`Stages every change, commits, and pushes (${modLabel}Shift+Enter)`}
           onClick={() => commit(true)}
         >
@@ -632,6 +589,7 @@ export function CommitBar({
                 <Checkbox
                   aria-label="Commit staged hunks only"
                   checked={stagedOnly}
+                  disabled={submitting}
                   onCheckedChange={(checked) => setStagedOnly(Boolean(checked))}
                 />
                 <span>Staged only</span>
@@ -645,6 +603,7 @@ export function CommitBar({
                 <Checkbox
                   aria-label="Amend last commit"
                   checked={amend}
+                  disabled={submitting}
                   onCheckedChange={(checked) => setAmend(Boolean(checked))}
                 />
                 <span>Amend last commit</span>

@@ -22,12 +22,14 @@ export function ArtifactSnapshot({
   connected,
   connecting,
   refreshKey,
+  decorative = false,
 }: {
   profile: RuntimeProfile
   artifact: ArtifactMetadata
   connected: boolean
   connecting: boolean
   refreshKey: number
+  decorative?: boolean
 }) {
   const uiText = useInterfaceText()
 
@@ -75,6 +77,7 @@ export function ArtifactSnapshot({
   }, [
     connected,
     refreshKey,
+    (decorative = false),
     identity,
     readRuntime,
     profile,
@@ -85,8 +88,8 @@ export function ArtifactSnapshot({
   return (
     <View
       accessible={false}
-      accessibilityElementsHidden
-      importantForAccessibility="no-hide-descendants"
+      accessibilityElementsHidden={decorative}
+      importantForAccessibility={decorative ? 'no-hide-descendants' : 'auto'}
       style={{
         height: 140,
         overflow: 'hidden',
@@ -97,6 +100,8 @@ export function ArtifactSnapshot({
     >
       {preview?.image ? (
         <Image
+          accessible={!decorative}
+          accessibilityLabel={decorative ? undefined : artifact.title}
           source={{ uri: preview.image }}
           resizeMode="cover"
           style={{ width: '100%', height: '100%' }}

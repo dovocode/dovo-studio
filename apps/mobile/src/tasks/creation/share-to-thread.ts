@@ -143,6 +143,19 @@ export function selectShareThreads(
   return candidates
 }
 
+/** The thread a share starts on. A chosen share target never falls back to a different thread. */
+export function defaultShareThread(
+  candidates: readonly ShareThreadCandidate[],
+  target: { readonly threadId?: string; readonly runtimeId?: string },
+): ShareThreadCandidate | undefined {
+  if (!target.threadId) return candidates[0]
+  return candidates.find(
+    (candidate) =>
+      candidate.taskId === target.threadId &&
+      (!target.runtimeId || candidate.runtimeId === target.runtimeId),
+  )
+}
+
 function capabilitiesFor(snapshot: RuntimeSnapshot): ThreadActionCapabilities {
   return {
     directMessageSupported: snapshot.directMessageSupported === true,

@@ -16,6 +16,7 @@ import {
 } from '@dovo/protocol'
 import { runClientEffect } from '@dovo/client-runtime'
 import { useRuntime } from '../runtime/connection/provider'
+import { unsupportedFeatureText } from '../runtime/connection/runtime-support'
 import { useApplicationState } from '../runtime/state/application-state'
 import { SettingsAction as Action } from '../screens/settings-controls'
 import { Text } from '../ui/content/text'
@@ -34,7 +35,8 @@ export function ScopedAgents({
 
   const { styles } = useTheme()
 
-  const { snapshot, callEffect, connected, refresh } = useRuntime()
+  const runtime = useRuntime()
+  const { snapshot, callEffect, connected, refresh } = runtime
   const { busy, error, act } = useAction()
   const [settings, setSettings] = useApplicationState<
     typeof scopedSettingsResultSchema.Type | null
@@ -104,9 +106,11 @@ export function ScopedAgents({
   if (!snapshot?.scopedAgentsSupported)
     return (
       <Text style={styles.muted}>
-        <InterfaceText>
-          {'Update this environment to configure named agents at all four scopes.'}
-        </InterfaceText>
+        {unsupportedFeatureText(
+          runtime,
+          uiText('Update this environment to configure named agents at all four scopes.'),
+          uiText,
+        )}
       </Text>
     )
   return (

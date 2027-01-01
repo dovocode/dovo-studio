@@ -18,6 +18,24 @@ interface ThreadWindowEntry {
 /** Automatic reloads of a crashed pop-out are spaced at least this far apart; a second crash
  * inside the window asks the person instead of looping. */
 const RELOAD_INTERVAL = 60_000
+const MIN_WIDTH = 640
+const MIN_HEIGHT = 480
+
+function threadBounds(saved?: Electron.Rectangle): Electron.Rectangle {
+  const area = saved
+    ? screen.getDisplayMatching(saved).workArea
+    : screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
+  const width = Math.min(Math.max(MIN_WIDTH, saved?.width ?? 1000), area.width)
+  const height = Math.min(Math.max(MIN_HEIGHT, saved?.height ?? 760), area.height)
+  const x = saved?.x ?? area.x + Math.floor((area.width - width) / 2)
+  const y = saved?.y ?? area.y + Math.floor((area.height - height) / 2)
+  return {
+    x: Math.min(Math.max(area.x, x), area.x + area.width - width),
+    y: Math.min(Math.max(area.y, y), area.y + area.height - height),
+    width,
+    height,
+  }
+}
 
 export function registerThreadWindows(rendererPath: string, preload: string) {
   const windows = new Map<string, ThreadWindowEntry>()
@@ -78,24 +96,31 @@ export function registerThreadWindows(rendererPath: string, preload: string) {
         .catch((error: unknown) => console.error('Thread window recovery prompt failed', error))
     })
   }
-  async function open(target: ThreadWindowTarget, bounds?: Electron.Rectangle) {
+  const minimum = (bounds: Electron.Rectangle) => ({
+    minWidth: Math.min(MIN_WIDTH, bounds.width),
+    minHeight: Math.min(MIN_HEIGHT, bounds.height),
+  })
+  async function open(target: ThreadWindowTarget, saved?: Electron.Rectangle) {
     const key = JSON.stringify([target.runtimeId, target.taskId])
     const existing = windows.get(key)
     if (existing && !existing.window.isDestroyed()) {
       await existing.ready
-      if (bounds && !existing.window.isDestroyed()) existing.window.setBounds(bounds)
+      if (saved && !existing.window.isDestroyed()) {
+        const bounds = threadBounds(saved)
+        const { minWidth, minHeight } = minimum(bounds)
+        existing.window.setMinimumSize(minWidth, minHeight)
+        existing.window.setBounds(bounds)
+      }
       focus(existing.window)
       return
     }
     const colors =
       readWindowColors(app.getPath('userData')) ??
       defaultWindowColors(nativeTheme.shouldUseDarkColors)
+    const bounds = threadBounds(saved)
     const window = createStudioWindow({
-      width: 1000,
-      height: 760,
       ...bounds,
-      minWidth: 640,
-      minHeight: 480,
+      ...minimum(bounds),
       title: `Dovo · ${target.title}`,
       show: false,
       backgroundColor: colors.background,
@@ -157,14 +182,7 @@ export function registerThreadWindows(rendererPath: string, preload: string) {
       [...windows.values()]
         .filter((e) => !e.window.isDestroyed())
         .map((e) => ({ target: e.target, bounds: e.window.getNormalBounds() })),
-    restore: (target: ThreadWindowTarget, bounds: Electron.Rectangle) => {
-      const area = screen.getDisplayMatching(bounds).workArea
-      const width = Math.min(Math.max(640, bounds.width), area.width),
-        height = Math.min(Math.max(480, bounds.height), area.height)
-      const x = Math.min(Math.max(area.x, bounds.x), area.x + area.width - width)
-      const y = Math.min(Math.max(area.y, bounds.y), area.y + area.height - height)
-      return open(target, { x, y, width, height })
-    },
+    restore: (target: ThreadWindowTarget, bounds: Electron.Rectangle) => open(target, bounds),
     dispose: () => {
       for (const { window } of windows.values()) if (!window.isDestroyed()) window.destroy()
       windows.clear()

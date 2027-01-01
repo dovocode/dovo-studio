@@ -7,7 +7,6 @@ import {
   togglePinnedCommand,
 } from './command-palette-query'
 import { extractFencedCodeBlocks } from './quick-ai-session'
-import { describeOutboxMutation } from './offline-outbox-drawer'
 import { modifiedSettingsViewIds } from './settings-nav'
 import { buildStudioShortcutReferenceGroups } from './app-settings/shortcuts'
 
@@ -47,28 +46,6 @@ describe('Wave 50 shell refinements (#41-#46)', () => {
     )
     expect(blocks).toEqual(['pnpm check:changed', 'const ok = true'])
     expect(extractFencedCodeBlocks('No code blocks here.')).toEqual([])
-  })
-
-  it('describes queued outbox API endpoints in plain language with input preview (#44)', () => {
-    expect(
-      describeOutboxMutation({
-        method: 'POST',
-        path: '/api/tasks/message',
-        input: { text: 'Ship the hotfix after tests pass' },
-      }),
-    ).toEqual({
-      label: 'Send thread message',
-      detail: 'Ship the hotfix after tests pass',
-    })
-    expect(
-      describeOutboxMutation({
-        method: 'POST',
-        path: '/api/custom/sync-state',
-      }),
-    ).toEqual({
-      label: 'Custom · Sync state',
-      detail: undefined,
-    })
   })
 
   it('detects modified settings sections compared to defaults (#45)', () => {

@@ -1,7 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useRef } from 'react'
 import { clientScopeKey } from '@dovo/client-runtime'
-import { useWorkspace, type WorkspaceContextValue } from './workspace/context'
-import { useWorkspaceSelector } from './workspace/selector'
+import * as workspaceContext from './workspace/context'
+import type { WorkspaceContextValue } from './workspace/context'
+import { useOptionalWorkspaceSelector } from './workspace/selector'
 
 export interface ConfirmationOptions {
   title: string
@@ -22,10 +23,21 @@ function selectConfirmationRuntimeScope(store: WorkspaceContextValue) {
   return JSON.stringify([store.activeRuntimeId, clientScopeKey(store.connection)])
 }
 
+function useOptionalWorkspaceFallback(): WorkspaceContextValue | null {
+  return typeof workspaceContext.useOptionalWorkspace === 'function'
+    ? workspaceContext.useOptionalWorkspace()
+    : workspaceContext.useWorkspace()
+}
+
 /** Pending decisions belong to the caller and its captured runtime, never a later workspace. */
 export function useConfirmation(contextKey?: string) {
   const request = useContext(ConfirmationContext)
-  const runtimeScope = useWorkspaceSelector(selectConfirmationRuntimeScope, Object.is, useWorkspace)
+  const runtimeScope = useOptionalWorkspaceSelector(
+    selectConfirmationRuntimeScope,
+    'no-workspace',
+    Object.is,
+    useOptionalWorkspaceFallback,
+  )
   const scope = JSON.stringify([runtimeScope, contextKey])
   const currentScope = useRef(scope)
   currentScope.current = scope

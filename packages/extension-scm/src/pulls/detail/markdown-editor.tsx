@@ -1,15 +1,18 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { Button, IconButton, MessageResponse, Textarea } from '@dovo/studio-ui'
 import { Heading, Bold, Italic, Quote, Code, Link, List, ListTodo } from 'lucide-react'
 
 export function PullMarkdownEditor({
+  label,
   value,
   onChange,
   disabled,
   baseURL,
   placeholder = 'Leave feedback on this pull request…',
 }: {
+  /** Visible label. Do not wrap this editor in a label: a click would press its first button. */
+  label?: string
   value: string
   onChange: (value: string) => void
   disabled: boolean
@@ -18,6 +21,7 @@ export function PullMarkdownEditor({
 }) {
   const uiText = useInterfaceText()
 
+  const inputId = useId()
   const [preview, setPreview] = useState(false)
   const input = useRef<HTMLTextAreaElement>(null)
   const insert = (before: string, after: string, placeholder: string) => {
@@ -32,7 +36,7 @@ export function PullMarkdownEditor({
       element.setSelectionRange(start + before.length, start + before.length + text.length)
     })
   }
-  return (
+  const editor = (
     <div className="overflow-hidden rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 focus-within:border-border-focus">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-hairline bg-surface-l2/60 px-3 py-2">
         <div
@@ -100,6 +104,7 @@ export function PullMarkdownEditor({
       ) : (
         <Textarea
           ref={input}
+          id={inputId}
           aria-label="PR action body"
           className="min-h-36 rounded-none border-0 bg-transparent px-4 py-3 text-sm shadow-none focus-visible:ring-0"
           value={value}
@@ -109,6 +114,15 @@ export function PullMarkdownEditor({
           onChange={(event) => onChange(event.target.value)}
         />
       )}
+    </div>
+  )
+  if (!label) return editor
+  return (
+    <div className="grid gap-2">
+      <label htmlFor={inputId} className="text-xs font-medium text-muted-foreground">
+        {label}
+      </label>
+      {editor}
     </div>
   )
 }

@@ -63,23 +63,23 @@ export function ReleaseDownloads() {
         <Button
           size="touch"
           variant={!isNightly ? 'secondary' : 'outline'}
-          className="h-auto min-h-11 flex-col items-start whitespace-normal px-6 py-5"
+          className="release-channel-option"
           type="button"
           aria-pressed={!isNightly}
           onClick={() => setChannel('stable')}
         >
-          <strong>Stable</strong>
+          <strong>{!isNightly && <span aria-hidden="true">✓ </span>}Stable</strong>
           <span>Recommended for everyday work</span>
         </Button>
         <Button
           size="touch"
           variant={isNightly ? 'secondary' : 'outline'}
-          className="h-auto min-h-11 flex-col items-start whitespace-normal px-6 py-5"
+          className="release-channel-option"
           type="button"
           aria-pressed={isNightly}
           onClick={() => setChannel('nightly')}
         >
-          <strong>Nightly</strong>
+          <strong>{isNightly && <span aria-hidden="true">✓ </span>}Nightly</strong>
           <span>Try the latest changes</span>
         </Button>
       </div>

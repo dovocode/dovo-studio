@@ -88,9 +88,9 @@
   content: counter(dovo-code-line);
   display: inline-block;
   width: 2.25rem;
-  margin-right: 0.75rem;
-  text-align: right;
-  opacity: 0.45;
+  margin-inline-end: 0.75rem;
+  text-align: end;
+  color: var(--ink-secondary);
   user-select: none;
 }
 

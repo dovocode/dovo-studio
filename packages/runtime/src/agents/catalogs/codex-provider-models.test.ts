@@ -190,7 +190,9 @@ it.each([401, 302, 200])(
     const f = await fixture()
     f.reply(status, { data: [{ id: null, secret: 'fixture-key' }] })
     const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    expect((await f.load()).models).toHaveLength(1)
+    const catalog = await f.load()
+    expect(catalog.models).toHaveLength(1)
+    expect(catalog.supplementalModelsUnavailable).toBe(true)
     expect(f.requests).toHaveLength(1)
     expect(warning).toHaveBeenCalledWith(
       'Could not refresh configured Codex provider models; using the app-server catalog.',

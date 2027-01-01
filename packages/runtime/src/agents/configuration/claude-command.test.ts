@@ -36,10 +36,12 @@ it.each(['{}', 'not JSON', '{"loggedIn":"true"}'])(
   'does not infer a login from invalid output %s',
   async (stdout) => {
     mocks.exec.mockResolvedValue({ stdout, stderr: '' })
-    expect(await claudeAuthenticated({ provider: 'claude', endpoint: '', model: '' })).toBe(false)
+    expect(
+      await claudeAuthenticated({ provider: 'claude', endpoint: '', model: '' }),
+    ).toBeUndefined()
   },
 )
-it('keeps missing, signed-out or timed-out CLIs unavailable', async () => {
+it('treats a failed status command as inconclusive', async () => {
   mocks.exec.mockRejectedValue(new Error('Unavailable'))
-  expect(await claudeAuthenticated({ provider: 'claude', endpoint: '', model: '' })).toBe(false)
+  expect(await claudeAuthenticated({ provider: 'claude', endpoint: '', model: '' })).toBeUndefined()
 })

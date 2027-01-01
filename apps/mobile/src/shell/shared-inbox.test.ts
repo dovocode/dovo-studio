@@ -1,6 +1,9 @@
 import { expect, it, vi } from 'vite-plus/test'
 import {
   ingestSharedHandoffs,
+  editSharedDraft,
+  shareMessageId,
+  sharedHandoffText,
   removeInboxEntry,
   restoreShortcutInbox,
   SHORTCUT_INBOX_STORAGE,
@@ -335,4 +338,62 @@ it('preserves shareIntent and formats Query repo and Start fix handoffs determin
     shareIntent: 'start_fix',
     text: 'Start fix:\nFix crash on empty diff\n\nReview this screenshot',
   })
+})
+
+it('keeps 11,998 characters plus a note editable and native-owned until shortened', async () => {
+  const incoming: SharedHandoff = {
+    ...handoff,
+    note: 'x',
+    payloads: [{ shareType: 'text', value: 'a'.repeat(11998) }, handoff.payloads[1]!],
+  }
+  const acknowledge = vi.fn<() => Promise<void>>(async () => {})
+  const ports = { acknowledge, ownFiles: async () => [file], save: async () => {} }
+  const draft = await ingestSharedHandoffs<SharedDraft>([], [incoming], ports)
+  expect(draft[0]).toMatchObject({ text: '', shareOverflow: true, files: [file] })
+  expect(sharedHandoffText(incoming)).toHaveLength(12001)
+  expect(acknowledge).not.toHaveBeenCalled()
+  const destination = { kind: 'new' } as const
+  expect(() =>
+    editSharedDraft(draft, handoff.id, { destination, text: sharedHandoffText(incoming) }),
+  ).toThrow('too long')
+  const edited = editSharedDraft(draft, handoff.id, {
+    destination,
+    text: sharedHandoffText(incoming).slice(0, 12000),
+  })
+  expect(edited[0].text).toHaveLength(12000)
+  expect(edited[0].shareError).toBeUndefined()
+  await ingestSharedHandoffs(edited, [incoming], ports)
+  expect(acknowledge).toHaveBeenCalledExactlyOnceWith(handoff.id)
+})
+
+it('counts Start fix and separators in the limit and preserves the retry for only the same delivery', async () => {
+  const incoming: SharedHandoff = {
+    ...handoff,
+    shareIntent: 'start_fix',
+    destination: { kind: 'new' },
+    payloads: [{ shareType: 'text', value: 'a'.repeat(11990) }],
+  }
+  const acknowledge = vi.fn<() => Promise<void>>(async () => {})
+  const draft = await ingestSharedHandoffs<SharedDraft>([], [incoming], {
+    acknowledge,
+    ownFiles: async () => [],
+    save: async () => {},
+  })
+  expect(acknowledge).not.toHaveBeenCalled()
+  expect(draft[0]).toMatchObject({
+    shareIntent: 'start_fix',
+    destination: { kind: 'new' },
+    shareOverflow: true,
+  })
+  const [saved] = editSharedDraft(draft, handoff.id, {
+    destination: { kind: 'existing', runtimeId: 'mac', threadId: 'thread' },
+    text: 'Edited',
+    shareAttempt: { intent: 'send', messageId: file.id },
+  })
+  const restored = JSON.parse(JSON.stringify(saved)) as SharedDraft
+  const target = { runtimeId: 'mac', taskId: 'thread' }
+  expect(shareMessageId(restored, target, 'send', 'Edited')).toBe(file.id)
+  expect(shareMessageId(restored, target, 'queue', 'Edited')).toBeUndefined()
+  expect(shareMessageId(restored, { ...target, runtimeId: 'pc' }, 'send', 'Edited')).toBeUndefined()
+  expect(shareMessageId(restored, target, 'send', 'Different')).toBeUndefined()
 })

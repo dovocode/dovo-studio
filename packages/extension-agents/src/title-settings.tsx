@@ -1,5 +1,6 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useConfirmation } from '@dovo/studio-core'
+import { errorText } from '@dovo/extension-tasks/error-text'
 import { Disclosure } from '@dovo/studio-ui'
 import { settingsChanges, supportsUtilities } from '@dovo/protocol'
 import { configuredTaskHarness } from '@dovo/protocol'
@@ -90,7 +91,7 @@ export function TitleSettings({ selection = false }: { selection?: boolean }) {
         }
       })
       .catch((e: unknown) => {
-        if (!stopped) setLoadError(message(e))
+        if (!stopped) setLoadError(errorText(e))
       })
     return () => {
       stopped = true
@@ -184,7 +185,7 @@ export function TitleSettings({ selection = false }: { selection?: boolean }) {
                   setBaseline(value)
                   setSaved(true)
                 })
-                .catch((e: unknown) => setError(message(e)))
+                .catch((e: unknown) => setError(errorText(e)))
                 .finally(() => setBusy(false))
             }}
           >
@@ -493,8 +494,8 @@ export function TitleSettings({ selection = false }: { selection?: boolean }) {
                         ],
                       ] as const
                     ).map(([key, label, placeholder]) => (
-                      <FormField key={key} layout="settings" label={`${label} custom instructions`}>
-                        <div className="grid gap-1.5">
+                      <div key={key} className="grid gap-1.5">
+                        <FormField layout="settings" label={`${label} custom instructions`}>
                           <Textarea
                             aria-label={`${label} custom instructions`}
                             rows={3}
@@ -505,20 +506,20 @@ export function TitleSettings({ selection = false }: { selection?: boolean }) {
                               edit({ ...settings, [key]: event.target.value || undefined })
                             }
                           />
-                          {settings[key] && (
-                            <div className="flex justify-end">
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="ghost"
-                                onClick={() => edit({ ...settings, [key]: undefined })}
-                              >
-                                Clear {label} instructions
-                              </Button>
-                            </div>
-                          )}
-                        </div>
-                      </FormField>
+                        </FormField>
+                        {settings[key] && (
+                          <div className="flex justify-end">
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => edit({ ...settings, [key]: undefined })}
+                            >
+                              Clear {label} instructions
+                            </Button>
+                          </div>
+                        )}
+                      </div>
                     ))}
                   </div>
                 ) : titleCustomInstructionsSupported ? (
@@ -528,8 +529,8 @@ export function TitleSettings({ selection = false }: { selection?: boolean }) {
                         'Added to the built-in title generation instructions. Leave blank to use defaults.',
                       )}
                     </p>
-                    <FormField layout="settings" label={uiText('Title custom instructions')}>
-                      <div className="grid gap-1.5">
+                    <div className="grid gap-1.5">
+                      <FormField layout="settings" label={uiText('Title custom instructions')}>
                         <Textarea
                           aria-label={uiText('Title custom instructions')}
                           rows={3}
@@ -540,20 +541,20 @@ export function TitleSettings({ selection = false }: { selection?: boolean }) {
                             edit({ ...settings, titlePrompt: event.target.value || undefined })
                           }
                         />
-                        {settings.titlePrompt && (
-                          <div className="flex justify-end">
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="ghost"
-                              onClick={() => edit({ ...settings, titlePrompt: undefined })}
-                            >
-                              {uiText('Clear Title instructions')}
-                            </Button>
-                          </div>
-                        )}
-                      </div>
-                    </FormField>
+                      </FormField>
+                      {settings.titlePrompt && (
+                        <div className="flex justify-end">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => edit({ ...settings, titlePrompt: undefined })}
+                          >
+                            {uiText('Clear Title instructions')}
+                          </Button>
+                        </div>
+                      )}
+                    </div>
                   </div>
                 ) : (
                   <p className="px-5 py-3 text-xs leading-relaxed text-muted-foreground">
@@ -617,4 +618,3 @@ export function TitleSettings({ selection = false }: { selection?: boolean }) {
     </section>
   )
 }
-const message = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause))

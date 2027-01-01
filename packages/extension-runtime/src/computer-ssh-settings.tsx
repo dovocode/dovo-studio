@@ -6,6 +6,7 @@ import {
   parseSshAddress,
   formatSshAddress,
   runtimePreferencesSchema,
+  runtimeReachability,
   type RuntimeOverview,
 } from '@dovo/protocol'
 import { Button, Input } from '@dovo/studio-ui'
@@ -95,8 +96,12 @@ export function ComputerSshSettings({ source }: { source: RuntimeOverview }) {
         {busy ? uiText('Saving…') : 'Save SSH address'}
       </Button>
       {!supported && (
-        <p className="text-xs text-muted-foreground">
-          Update this computer to share its SSH address.
+        <p role="status" className="text-xs text-muted-foreground">
+          {source.connected && source.snapshot
+            ? 'Update this computer to share its SSH address.'
+            : runtimeReachability(source) === 'offline'
+              ? 'Reconnect this computer to share its SSH address.'
+              : uiText('Connecting…')}
         </p>
       )}
       {error && (

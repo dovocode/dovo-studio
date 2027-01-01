@@ -24,12 +24,13 @@ const mocks = {
       constructor(...parts){this.uri=parts.map(part=>part.uri??part).join('/')}
       write(data){window.saved.push({uri:this.uri,data})}
     }`,
-  'react-native': `export const Platform={OS:'ios'},View=()=>null,PanResponder={},Image=()=>null,ActivityIndicator=()=>null,useWindowDimensions=()=>({width:390,height:844});`,
+  'expo-sharing': `export const shareAsync=async()=>{throw new Error('Error: Share unavailable')};`,
+  'react-native': `export const Alert={alert:(title,message)=>{window.shareError={title,message}}},Platform={OS:'ios'},View=()=>null,PanResponder={},Image=()=>null,ActivityIndicator=()=>null,useWindowDimensions=()=>({width:390,height:844});`,
   '../../../ui/content/text': 'export const Text=()=>null;',
   '../../../ui/controls/action': 'export const Action=()=>null;',
   '../../../ui/controls/icon-button': 'export const IconButton=()=>null;',
   '../../../ui/theme': 'export const useTheme=()=>({styles:{},colors:{}});',
-  '@dovo/protocol': `let next=0;export const randomUUID=()=>String(++next);export const attachmentReadSchema={};export const isImageAttachment=file=>file.mime==='image/png';`,
+  '@dovo/protocol': `let next=0;export const diagnosticMessage=error=>error instanceof Error?error.message:String(error);export const randomUUID=()=>String(++next);export const attachmentReadSchema={};export const isImageAttachment=file=>file.mime==='image/png';`,
   '@dovo/client-runtime': `export const runClientEffect=effect=>effect;`,
   '@dovo/studio-core/interface-language': `export const useInterfaceText=()=>text=>text;`,
   '../../../runtime/connection/provider': `export const useRuntime=()=>({callEffect:window.readImage});export const useRuntimeSelector=(select)=>select(useRuntime());export const sameRuntimeFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));`,
@@ -89,6 +90,12 @@ try {
   ])
   assert.equal(await page.evaluate(() => window.gallery.selectedID), '2')
   const uri = await page.evaluate(() => window.gallery.images.find((image) => image.id === '2').uri)
+  await page.evaluate(() => window.gallery.onShare({ nativeEvent: { id: '2' } }))
+  await page.waitForFunction(() => window.shareError)
+  assert.deepEqual(await page.evaluate(() => window.shareError), {
+    title: 'Could not share image',
+    message: 'Share unavailable',
+  })
   // Native decoding can fail after a successful download. Retry must fetch again and
   // publish a different URI, so the native decoder cannot reuse its failed identity.
   await page.getByRole('button', { name: 'Retry 2', exact: true }).click()
@@ -133,7 +140,7 @@ try {
   await page.waitForFunction(() => window.gallery.images.filter((image) => image.uri).length === 3)
   assert.deepEqual(errors, [])
   console.log(
-    'Gallery orchestration passed: adjacent loading, initial bytes, decode retry, new cache identity, unmount guard and cache setup recovery. Native controls are mocked in this check.',
+    'Gallery orchestration passed: adjacent loading, initial bytes, share error, decode retry, new cache identity, unmount guard and cache setup recovery. Native controls are mocked in this check.',
   )
 } finally {
   await browser.close()

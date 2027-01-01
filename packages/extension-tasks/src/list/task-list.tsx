@@ -1095,17 +1095,16 @@ export function TaskList({
       uiText('Unavailable computer')
     )
   }, [environment, sources, uiText])
-  const activeFocusLabel =
-    focusFilter === 'needs-you'
+  // The pressed focus pill already shows and clears the filter. A chip is needed once it empties.
+  const emptyFocusLabel =
+    focusFilter === 'needs-you' && !focusCounts.needsYouCount
       ? uiText('Needs you')
-      : focusFilter === 'working'
+      : focusFilter === 'working' && !focusCounts.workingCount
         ? uiText('Working')
-        : focusFilter === 'ready'
+        : focusFilter === 'ready' && !focusCounts.readyCount
           ? uiText('Ready')
           : ''
-  const hasActiveFilters = Boolean(
-    projectId || environment || focusFilter !== 'all' || query.trim(),
-  )
+  const hasActiveFilters = Boolean(projectId || environment || emptyFocusLabel || query.trim())
   const selectionMenu = useMemo(() => {
     const blocked = (index: number) => blockedKey[index] === '1'
     return (
@@ -1405,7 +1404,7 @@ export function TaskList({
                   }`}
                 >
                   <span
-                    className="size-1.5 animate-pulse rounded-full bg-primary"
+                    className="size-1.5 rounded-full bg-primary motion-safe:animate-pulse"
                     aria-hidden="true"
                   />
                   <span className="tabular-nums">
@@ -1467,14 +1466,14 @@ export function TaskList({
                   <X className="size-2.5 shrink-0 opacity-70" aria-hidden="true" />
                 </button>
               )}
-              {activeFocusLabel && (
+              {emptyFocusLabel && (
                 <button
                   type="button"
                   onClick={() => setFocusFilter('all')}
-                  aria-label={uiText('Remove focus filter {value0}', { value0: activeFocusLabel })}
+                  aria-label={uiText('Remove focus filter {value0}', { value0: emptyFocusLabel })}
                   className="inline-flex h-5.5 max-w-full items-center gap-1 rounded-full bg-accent/80 px-2 text-micro text-foreground hover:bg-accent"
                 >
-                  <span className="truncate">{activeFocusLabel}</span>
+                  <span className="truncate">{emptyFocusLabel}</span>
                   <X className="size-2.5 shrink-0 opacity-70" aria-hidden="true" />
                 </button>
               )}

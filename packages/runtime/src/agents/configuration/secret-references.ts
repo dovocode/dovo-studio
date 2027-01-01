@@ -47,6 +47,7 @@ export class SecretReferences {
   }
   invalidate(reference: AgentSecretReference) {
     this.cache.delete(JSON.stringify(decode(agentSecretReferenceSchema, reference)))
+    this.generation++
   }
   async close() {
     for (const entry of this.pending) entry.controller.abort()
@@ -179,6 +180,7 @@ export class SecretReferences {
           return value
         })
         .catch((cause) => {
+          if (this.cache.get(key) === created) this.cache.delete(key)
           if (cause instanceof OwnedProcessShutdownError) {
             created.shutdown = new OwnedProcessShutdownError(
               'Secret provider shutdown was not confirmed',

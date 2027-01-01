@@ -384,26 +384,28 @@ function JiraForm({
         {!manualProject &&
         !!discovery?.projects.length &&
         site.replace(/\/$/, '') === discovery.site.replace(/\/$/, '') ? (
-          <FormField label="Jira project">
-            <ChoicePicker
-              disabled={!!initial}
-              aria-label="Jira project"
-              value={project}
-              onValueChange={(value) => {
-                onDirty()
-                setProject(value)
-              }}
-            >
-              <option value="">Choose a project…</option>
-              {project && !discovery.projects.some((item) => item.key === project) && (
-                <option value={project}>{project}</option>
-              )}
-              {discovery.projects.map((item) => (
-                <option key={item.key} value={item.key}>
-                  {item.name} · {item.key}
-                </option>
-              ))}
-            </ChoicePicker>
+          <div className="grid gap-2">
+            <FormField label="Jira project">
+              <ChoicePicker
+                disabled={!!initial}
+                aria-label="Jira project"
+                value={project}
+                onValueChange={(value) => {
+                  onDirty()
+                  setProject(value)
+                }}
+              >
+                <option value="">Choose a project…</option>
+                {project && !discovery.projects.some((item) => item.key === project) && (
+                  <option value={project}>{project}</option>
+                )}
+                {discovery.projects.map((item) => (
+                  <option key={item.key} value={item.key}>
+                    {item.name} · {item.key}
+                  </option>
+                ))}
+              </ChoicePicker>
+            </FormField>
             <Button
               type="button"
               variant="ghost"
@@ -418,7 +420,7 @@ function JiraForm({
                 Showing available projects. Enter a key if yours is not listed.
               </p>
             )}
-          </FormField>
+          </div>
         ) : (
           <FormField label="Jira project key">
             <Input

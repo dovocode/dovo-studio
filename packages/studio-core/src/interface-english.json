@@ -1,0 +1,8 @@
+{
+  "usage": {
+    "{value0} \u2014 {value1} · Recorded usage survives thread deletion.": "{value0} to {value1} · Usage totals include deleted threads."
+  },
+  "connections": {
+    "Automatic \u2014 from Connect": "Automatic (from Connect)"
+  }
+}

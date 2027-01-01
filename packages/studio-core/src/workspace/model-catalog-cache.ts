@@ -4,15 +4,26 @@ import {
   modelCatalogPresentation,
   modelCatalogSchema,
   type ModelCatalog,
+  type RuntimeReadCache,
 } from '@dovo/protocol'
 import { sha256 } from '@noble/hashes/sha2.js'
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js'
+import { Schema } from 'effect'
 import { readWorkspaceDocument, writeWorkspaceDocument } from './read-cache'
 
-/** IndexedDB and pure SHA256 work on paired HTTP LAN/VPN clients too. */
-export function browserModelCatalogCache() {
-  return new ModelCatalogCache<ModelCatalog>({
-    storage: { getItem: readWorkspaceDocument, setItem: writeWorkspaceDocument },
+const catalogs = new WeakMap<RuntimeReadCache, ModelCatalogCache<ModelCatalog>>()
+
+/** The workspace cache fences late writes and clears this pairing's metadata on forget. */
+export function browserModelCatalogCache(owner?: RuntimeReadCache | null) {
+  const existing = owner && catalogs.get(owner)
+  if (existing) return existing
+  const cache = new ModelCatalogCache<ModelCatalog>({
+    storage: owner
+      ? {
+          getItem: async (key) => (await owner.read(key, Schema.String))?.value ?? null,
+          setItem: (key, value) => owner.write(key, value),
+        }
+      : { getItem: readWorkspaceDocument, setItem: writeWorkspaceDocument },
     hash: async (value) => bytesToHex(sha256(utf8ToBytes(value))),
     decode: (value) => {
       const result = decodeResult(modelCatalogSchema, value)
@@ -20,4 +31,6 @@ export function browserModelCatalogCache() {
     },
     presentation: modelCatalogPresentation,
   })
+  if (owner) catalogs.set(owner, cache)
+  return cache
 }

@@ -38,14 +38,30 @@ import {
   type ProblemReportRequest,
   type ProblemReportStart,
   type RuntimeProfile,
+  type RuntimeTarget,
+  type RuntimeOverview,
   type Task,
 } from '@dovo/protocol'
+import { matchesPairing, usePairingKey } from '../runtime-pairing'
 import { TaskLauncherControls } from '../task-launcher-controls'
 import { localDovoCheckout, localFixMessage } from './local-fix'
 import { ReportProblemFields, ReportProblemPreviewView } from './report-problem-view'
 
-type Reviewed = { runtimeId: string; request: ProblemReportRequest; preview: ProblemReportPreview }
+function reportStatus(overview: RuntimeOverview | undefined) {
+  if (!overview?.snapshot) return ' (connecting)'
+  if (!overview.connected) return ' (offline)'
+  if (!overview.snapshot.problemReportsSupported) return ' (update required)'
+  return ' (unavailable)'
+}
+
+type Reviewed = {
+  target: RuntimeTarget
+  pairing: string
+  request: ProblemReportRequest
+  preview: ProblemReportPreview
+}
 type Attempt = {
+  reviewed: Reviewed
   profile: RuntimeProfile
   task: Task
   path: '/api/problem-reports/start' | '/api/tasks/message'
@@ -95,16 +111,30 @@ export function ReportProblemDialog({ onClose }: { onClose: () => void }) {
     expected: '',
     include: defaultProblemReportInclude,
   })
-  const [selection, setSelection] = useState<LauncherAgent | null>(null)
-  const manualSelection = useRef(false)
-  const [reviewed, setReviewed] = useState<Reviewed | null>(null)
+  const pairing = usePairingKey(target?.profile)
+  const [manual, setManual] = useState<{ pairing: string; agent: LauncherAgent } | null>(null)
+  const manualSelection = manual?.pairing === pairing ? manual.agent : null
+  const previewOwner = useRef<string | null>(null)
+  const [review, setReviewed] = useState<Reviewed | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [showLocal, setShowLocal] = useState(false)
   const [copyStatus, setCopyStatus] = useState('')
-  const attempt = useRef<Attempt | null>(null)
+  const [retry, setRetry] = useState<Attempt | null>(null)
+  const pairingLost = retry && !matchesPairing(target?.profile, retry.profile)
+  const reviewed =
+    retry && !pairingLost ? retry.reviewed : review?.pairing === pairing ? review : null
+  useEffect(() => {
+    if (previewOwner.current !== null) {
+      previewOwner.current = null
+      setBusy(false)
+    }
+    setManual(null)
+    setReviewed(null)
+    setError('')
+  }, [pairing])
   const errors = useMemo(() => recentClientErrors(), [])
-  const local = !reviewed && !busy && (showLocal || !available)
+  const local = !reviewed && !busy && !pairingLost && (showLocal || !available)
   const diagnostics = local
     ? localProblemDiagnostics(
         clientInfo(appInfo),
@@ -119,19 +149,18 @@ export function ReportProblemDialog({ onClose }: { onClose: () => void }) {
   // The default agent follows the chosen computer until the person picks another one.
   const scratch = target?.scratch
   const snapshot = target?.snapshot
-  useEffect(() => {
-    if (manualSelection.current) return
-    setSelection(snapshot && scratch ? launcherDefaultAgent(snapshot, scratch) : null)
-  }, [snapshot, scratch])
-  const selectionIssue = selection?.harness
-    ? permissionPolicyUIIssue(selection.harness, snapshot?.permissionPolicySupported === true)
-    : undefined
-  const locked = busy || !!attempt.current
+  const selection =
+    manualSelection ?? (snapshot && scratch ? launcherDefaultAgent(snapshot, scratch) : null)
+  const selectionIssue =
+    !retry && selection?.harness && snapshot
+      ? permissionPolicyUIIssue(selection.harness, snapshot.permissionPolicySupported === true)
+      : undefined
+  const locked = busy || !!retry
   const dovoCheckout =
     snapshot?.threadStartSupported && localDovoCheckout(snapshot.workspace.repositories)
 
   const preview = async () => {
-    if (!target?.available || busy) return
+    if (!target?.available || locked) return
     const request = problemReportRequest(
       {
         ...form,
@@ -145,6 +174,7 @@ export function ReportProblemDialog({ onClose }: { onClose: () => void }) {
       errors,
     )
     if (!request.description) return
+    previewOwner.current = pairing
     setBusy(true)
     setError('')
     try {
@@ -154,39 +184,53 @@ export function ReportProblemDialog({ onClose }: { onClose: () => void }) {
         request,
         problemReportPreviewSchema,
       )
-      setReviewed({ runtimeId: target.profile.id, request, preview: result })
+      if (previewOwner.current === pairing)
+        setReviewed({ target: target.profile, pairing, request, preview: result })
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause))
+      if (previewOwner.current === pairing)
+        setError(cause instanceof Error ? cause.message : String(cause))
     } finally {
-      setBusy(false)
+      if (previewOwner.current === pairing) {
+        previewOwner.current = null
+        setBusy(false)
+      }
     }
   }
 
   // Keep the thread and message IDs across retries, so a lost response cannot start twice.
   const prepare = (place: 'triage' | 'local-fix'): Attempt => {
     const repository = place === 'triage' ? target?.scratch : dovoCheckout
-    if (!reviewed || !target?.snapshot || !repository || !selection)
+    if (
+      !reviewed ||
+      !target?.available ||
+      !target.snapshot ||
+      !matchesPairing(target.profile, reviewed.target) ||
+      !repository ||
+      !selection
+    )
       throw new Error('Choose a connected computer and an agent.')
     const { request, preview } = reviewed
     const task: Task = {
       ...createLauncherTask(
         target.snapshot,
         repository,
-        manualSelection.current ? selection : launcherDefaultAgent(target.snapshot, repository),
+        manualSelection ?? launcherDefaultAgent(target.snapshot, repository),
         problemReportTitle(request.description),
         randomUUID(),
       ),
-      harnessCustomized: manualSelection.current || undefined,
+      harnessCustomized: !!manualSelection || undefined,
     }
     const messageId = randomUUID()
     return place === 'triage'
       ? {
+          reviewed,
           profile: target.profile,
           task,
           path: '/api/problem-reports/start',
           body: problemReportStart(request, preview, task, messageId),
         }
       : {
+          reviewed,
           profile: target.profile,
           task,
           path: '/api/tasks/message',
@@ -195,16 +239,24 @@ export function ReportProblemDialog({ onClose }: { onClose: () => void }) {
   }
 
   const start = async (place: 'triage' | 'local-fix') => {
-    if (!reviewed || busy || selectionIssue) return
+    if (
+      !reviewed ||
+      !target?.available ||
+      !matchesPairing(target.profile, reviewed.target) ||
+      busy ||
+      selectionIssue
+    )
+      return
     setBusy(true)
     setError('')
     try {
-      const current = (attempt.current ??= prepare(place))
+      const current = retry ?? prepare(place)
+      setRetry(current)
       await readRuntime(current.profile, current.path, current.body, threadStartResultSchema)
       void refreshRuntime(current.profile).catch((cause: unknown) =>
         console.error('Could not refresh after starting a problem report:', cause),
       )
-      openThread?.({
+      void openThread?.({
         runtimeId: current.profile.id,
         threadId: current.task.id,
         title: current.task.title,
@@ -275,10 +327,7 @@ export function ReportProblemDialog({ onClose }: { onClose: () => void }) {
                 <Select
                   value={target?.profile.id ?? ''}
                   disabled={locked}
-                  onValueChange={(value) => {
-                    manualSelection.current = false
-                    setRuntimeId(value)
-                  }}
+                  onValueChange={setRuntimeId}
                 >
                   <SelectTrigger aria-label={uiText('Computer')}>
                     <SelectValue placeholder="No connected computer supports problem reports" />
@@ -291,11 +340,10 @@ export function ReportProblemDialog({ onClose }: { onClose: () => void }) {
                         disabled={!entry.available}
                       >
                         {runtimeComputerName({ profile: entry.profile, snapshot: entry.snapshot })}
-                        {entry.available
-                          ? ''
-                          : entry.supported
-                            ? ' (offline)'
-                            : ' (update required)'}
+                        {!entry.available &&
+                          reportStatus(
+                            runtimes.find((item) => matchesPairing(item.profile, entry.profile)),
+                          )}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -305,21 +353,23 @@ export function ReportProblemDialog({ onClose }: { onClose: () => void }) {
                 <div className="grid gap-2 text-xs font-medium text-muted-foreground">
                   Agent that runs the triage
                   <div className="flex flex-wrap items-center gap-1 rounded-md border border-border p-1">
-                    <WorkspaceScope key={target.profile.id} profile={target.profile}>
+                    <WorkspaceScope key={pairing} profile={target.profile}>
                       <TaskLauncherControls
                         repository={target.scratch}
                         selection={selection}
                         disabled={locked}
-                        onChange={(next) => {
-                          manualSelection.current = true
-                          setSelection(next)
-                        }}
+                        onChange={(agent) => setManual({ pairing, agent })}
                       />
                     </WorkspaceScope>
                   </div>
                 </div>
               )}
             </ReportProblemFields>
+          )}
+          {pairingLost && (
+            <p role="alert">
+              The original pairing changed. Check whether the thread started before sending again.
+            </p>
           )}
           {local && copyStatus && <p role="status">{copyStatus}</p>}
           {!local && (error || selectionIssue) && (
@@ -362,21 +412,20 @@ export function ReportProblemDialog({ onClose }: { onClose: () => void }) {
               >
                 {uiText('Edit report')}
               </Button>
-              {dovoCheckout && !attempt.current && (
+              {dovoCheckout && !retry && (
                 <Button
                   variant="outline"
-                  disabled={busy || !!selectionIssue}
+                  disabled={busy || !target?.available || !!selectionIssue}
                   onClick={() => void start('local-fix')}
                 >
                   {uiText('Fix in local Dovo checkout')}
                 </Button>
               )}
-              <Button disabled={busy || !!selectionIssue} onClick={() => void start('triage')}>
-                {busy
-                  ? 'Starting…'
-                  : attempt.current
-                    ? uiText('Retry start')
-                    : uiText('Start triage thread')}
+              <Button
+                disabled={busy || !target?.available || !!selectionIssue}
+                onClick={() => void start('triage')}
+              >
+                {busy ? 'Starting…' : retry ? uiText('Retry start') : uiText('Start triage thread')}
               </Button>
             </>
           ) : (
@@ -387,8 +436,22 @@ export function ReportProblemDialog({ onClose }: { onClose: () => void }) {
               <Button variant="outline" disabled={busy} onClick={onClose}>
                 {uiText('Cancel')}
               </Button>
+              {pairingLost && (
+                <Button
+                  disabled={busy}
+                  onClick={() => {
+                    setRetry(null)
+                    setReviewed(null)
+                    setError('')
+                    setRuntimeId(target?.profile.id ?? '')
+                    setManual(null)
+                  }}
+                >
+                  Choose another destination
+                </Button>
+              )}
               <Button
-                disabled={busy || !target?.available || !form.description.trim()}
+                disabled={locked || !target?.available || !form.description.trim()}
                 onClick={() => void preview()}
               >
                 {busy ? 'Preparing preview…' : uiText('Preview')}

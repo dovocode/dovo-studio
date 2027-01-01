@@ -62,7 +62,7 @@ export async function codexProviderModels(
   rpc: MessageConnection,
   agent: AgentDiscovery,
   models: ModelCatalog['models'],
-): Promise<ModelCatalog['models']> {
+): Promise<ModelCatalog['models'] | undefined> {
   try {
     const response: unknown = await rpc
       .sendRequest('config/read', { includeLayers: false })
@@ -137,6 +137,6 @@ export async function codexProviderModels(
     console.warn(
       'Could not refresh configured Codex provider models; using the app-server catalog.',
     )
-    return models
+    return undefined
   }
 }

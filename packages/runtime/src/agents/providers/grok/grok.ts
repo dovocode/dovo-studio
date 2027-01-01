@@ -1,3 +1,4 @@
+import { failedProbe } from '../shared/probe.js'
 import { checkedPolicyRun } from '../shared/permission-policy.js'
 import type { Agent, AgentDiscovery } from '@dovo/protocol'
 import type { AcpLaunch, AgentAdapter } from '../../execution/types.js'
@@ -46,7 +47,7 @@ export function createGrokAdapter(): AgentAdapter {
       } catch (error) {
         return {
           provider: 'grok',
-          available: false,
+          ...failedProbe(error),
           detail: error instanceof Error ? error.message : String(error),
         }
       }

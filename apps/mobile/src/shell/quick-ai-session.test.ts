@@ -38,6 +38,7 @@ function makeOverview(
   name: string,
   options: {
     connected: boolean
+    error?: string
     hasSnapshot?: boolean
     quickAiSupported?: true
   },
@@ -49,7 +50,7 @@ function makeOverview(
     lastSeen: null,
     pulls: { total: 0, needsAttention: 0, reviewRequested: 0, partial: false },
     pullError: '',
-    error: '',
+    error: options.error ?? '',
     snapshot:
       options.hasSnapshot === false
         ? null
@@ -217,9 +218,14 @@ describe('quick-ai-session', () => {
     })
   })
 
-  it('distinguishes older runtimes without quickAiSupported, offline computers, and supported runtimes', () => {
+  it('distinguishes older runtimes without quickAiSupported, connecting, offline computers, and supported runtimes', () => {
     const older = makeOverview('1', 'Legacy Mac', { connected: true, quickAiSupported: undefined })
-    const offline = makeOverview('2', 'Sleeping Studio', { connected: false, hasSnapshot: false })
+    const connecting = makeOverview('2', 'Waking Studio', { connected: false, hasSnapshot: false })
+    const offline = makeOverview('5', 'Sleeping Studio', {
+      connected: false,
+      error: 'Timed out',
+      hasSnapshot: false,
+    })
     const supported = makeOverview('3', 'Modern Mac', { connected: true, quickAiSupported: true })
 
     expect(quickAiRuntimeAvailability(undefined)).toEqual({ status: 'no-runtime' })
@@ -227,9 +233,31 @@ describe('quick-ai-session', () => {
       status: 'unsupported',
       runtimeName: 'Legacy Mac',
     })
+    expect(quickAiRuntimeAvailability(connecting)).toEqual({
+      status: 'connecting',
+      runtimeName: 'Waking Studio',
+    })
     expect(quickAiRuntimeAvailability(offline)).toEqual({
       status: 'offline',
       runtimeName: 'Sleeping Studio',
+    })
+    // A saved workspace from before an update does not prove that the computer is still outdated.
+    const wakingWithOldCache = makeOverview('6', 'Waking Mac', {
+      connected: false,
+      quickAiSupported: undefined,
+    })
+    expect(quickAiRuntimeAvailability(wakingWithOldCache)).toEqual({
+      status: 'connecting',
+      runtimeName: 'Waking Mac',
+    })
+    const asleep = makeOverview('4', 'Sleeping Mac', {
+      connected: false,
+      error: 'Timed out',
+      quickAiSupported: undefined,
+    })
+    expect(quickAiRuntimeAvailability(asleep)).toEqual({
+      status: 'offline',
+      runtimeName: 'Sleeping Mac',
     })
     expect(quickAiRuntimeAvailability(supported)).toEqual({
       status: 'supported',

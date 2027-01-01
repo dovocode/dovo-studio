@@ -1,7 +1,7 @@
 import { InterfaceText } from '@dovo/studio-core/interface-language'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { View, TextInput, useWindowDimensions } from 'react-native'
+import { type FlatList as RNFlatList, TextInput, useWindowDimensions, View } from 'react-native'
 import { spreadsheetPreviewSchema, type SpreadsheetPreview } from '@dovo/protocol'
 import * as runtimeProvider from '../../runtime/connection/provider'
 import type { Runtime } from '../../runtime/connection/context'
@@ -12,6 +12,7 @@ function selectCallConnection(runtime: Runtime) {
 }
 import { useTheme } from '../../ui/theme'
 import {
+  AppFlatList as FlatList,
   AppScrollView as ScrollView,
   type AppScrollViewRef,
   useViewportScrollbars,
@@ -21,6 +22,9 @@ import { Sheet } from '../../ui/layout/sheet'
 import { Choice } from '../../ui/controls/choice'
 import { Action } from '../../ui/controls/action'
 import { Text } from '../../ui/content/text'
+
+const ROWS_PER_PAGE = 25
+const HEADING_HEIGHT = 36
 
 export function ProjectSpreadsheet({
   taskId,
@@ -40,7 +44,7 @@ export function ProjectSpreadsheet({
   const { height: windowHeight } = useWindowDimensions()
   const tableMaxHeight = Math.max(260, Math.min(Math.round(windowHeight * 0.56), 640))
   const horizontalScrollRef = useRef<AppScrollViewRef>(null)
-  const verticalScrollRef = useRef<AppScrollViewRef>(null)
+  const verticalScrollRef = useRef<RNFlatList<readonly string[]>>(null)
   const [sheet, setSheet] = useState('')
   const [retry, setRetry] = useState(0)
   const [page, setPage] = useState(0)
@@ -86,7 +90,7 @@ export function ProjectSpreadsheet({
   }, [call, identity, taskId, checkoutId, path, sheet])
   const preview = current?.value
   const visibleRows = useMemo(
-    () => (preview ? preview.rows.slice(page * 25, (page + 1) * 25) : []),
+    () => (preview ? preview.rows.slice(page * ROWS_PER_PAGE, (page + 1) * ROWS_PER_PAGE) : []),
     [preview, page],
   )
   const columnCount = useMemo(
@@ -99,23 +103,25 @@ export function ProjectSpreadsheet({
     for (let i = 0; i < columnCount; i++) total += widths[i] ?? 140
     return total
   }, [columnCount, widths])
-  const estimatedHeight = useMemo(() => {
-    if (!visibleRows.length) return undefined
-    let total = 36
+  const rowHeight = (index: number) => heights[page * ROWS_PER_PAGE + index] ?? 40
+  const rowLayout = useMemo(() => {
+    const offsets: number[] = []
+    let end = HEADING_HEIGHT
     for (let index = 0; index < visibleRows.length; index++) {
-      total += heights[page * 25 + index] ?? 40
+      offsets.push(end)
+      end += heights[page * ROWS_PER_PAGE + index] ?? 40
     }
-    return total
+    return { offsets, height: visibleRows.length ? end : undefined }
   }, [visibleRows, heights, page])
   const scrollbars = useViewportScrollbars({
     contentWidth: estimatedWidth,
-    contentHeight: estimatedHeight,
+    contentHeight: rowLayout.height,
     resetKey: JSON.stringify([path, sheet, page, widths, heights]),
   })
   const handleScrollVertical = useCallback(
     (offset: number) => {
       scrollbars.syncScrollOffset('y', offset)
-      verticalScrollRef.current?.scrollTo({ y: offset, animated: false })
+      verticalScrollRef.current?.scrollToOffset({ offset, animated: false })
     },
     [scrollbars.syncScrollOffset],
   )
@@ -309,9 +315,17 @@ export function ProjectSpreadsheet({
               style={{ width: '100%', maxWidth: '100%', maxHeight: tableMaxHeight, flexGrow: 0 }}
               contentContainerStyle={estimatedWidth ? { width: estimatedWidth } : undefined}
             >
-              <ScrollView
+              <FlatList
                 ref={verticalScrollRef}
-                nestedScrollEnabled
+                data={visibleRows}
+                keyExtractor={(_, index) => String(page * ROWS_PER_PAGE + index)}
+                extraData={rowLayout}
+                getItemLayout={(_, index) => ({
+                  index,
+                  length: rowHeight(index),
+                  offset: rowLayout.offsets[index] ?? 0,
+                })}
+                initialNumToRender={12}
                 keyboardShouldPersistTaps="handled"
                 showsVerticalScrollIndicator={false}
                 onLayout={scrollbars.onVerticalLayout}
@@ -319,11 +333,10 @@ export function ProjectSpreadsheet({
                 onContentSizeChange={scrollbars.onVerticalContentSizeChange}
                 scrollEventThrottle={32}
                 style={{ width: estimatedWidth ?? '100%', maxHeight: tableMaxHeight, flexGrow: 0 }}
-              >
-                <View style={estimatedWidth ? { width: estimatedWidth } : undefined}>
+                ListHeaderComponent={
                   <View
                     accessibilityLabel={uiText('Spreadsheet column headings')}
-                    style={{ flexDirection: 'row' }}
+                    style={{ flexDirection: 'row', height: HEADING_HEIGHT }}
                   >
                     <Text style={[cellStyle, { width: 44, backgroundColor: colors.surface }]}>
                       #
@@ -340,37 +353,30 @@ export function ProjectSpreadsheet({
                       </Text>
                     ))}
                   </View>
-                  {visibleRows.map((cells, index) => {
-                    const number = page * 25 + index
-                    return (
-                      <View
-                        key={number}
-                        style={{ flexDirection: 'row', height: heights[number] ?? 40 }}
-                      >
-                        <Text style={[cellStyle, { width: 44, backgroundColor: colors.surface }]}>
-                          {number + 1}
+                }
+                renderItem={({ item: cells, index }) => {
+                  const height = rowHeight(index)
+                  return (
+                    <View style={{ flexDirection: 'row', height }}>
+                      <Text style={[cellStyle, { width: 44, backgroundColor: colors.surface }]}>
+                        {page * ROWS_PER_PAGE + index + 1}
+                      </Text>
+                      {Array.from({ length: columnCount }, (_, i) => (
+                        <Text
+                          key={i}
+                          selectable
+                          style={[
+                            cellStyle,
+                            { width: widths[i] ?? 140, height, overflow: 'hidden' },
+                          ]}
+                        >
+                          {cells[i] ?? ''}
                         </Text>
-                        {Array.from({ length: columnCount }, (_, i) => (
-                          <Text
-                            key={i}
-                            selectable
-                            style={[
-                              cellStyle,
-                              {
-                                width: widths[i] ?? 140,
-                                height: heights[number] ?? 40,
-                                overflow: 'hidden',
-                              },
-                            ]}
-                          >
-                            {cells[i] ?? ''}
-                          </Text>
-                        ))}
-                      </View>
-                    )
-                  })}
-                </View>
-              </ScrollView>
+                      ))}
+                    </View>
+                  )
+                }}
+              />
             </ScrollView>
             <ViewportScrollbarOverlay
               metrics={scrollbars.metrics}
@@ -384,8 +390,8 @@ export function ProjectSpreadsheet({
           <Text style={styles.muted}>
             <InterfaceText
               values={{
-                value0: Math.min(page * 25 + 1, preview.rows.length),
-                value1: Math.min((page + 1) * 25, preview.rows.length),
+                value0: Math.min(page * ROWS_PER_PAGE + 1, preview.rows.length),
+                value1: Math.min((page + 1) * ROWS_PER_PAGE, preview.rows.length),
                 value2: preview.rows.length,
               }}
             >
@@ -402,7 +408,7 @@ export function ProjectSpreadsheet({
             <Action
               secondary
               label={uiText('Next rows')}
-              disabled={(page + 1) * 25 >= preview.rows.length}
+              disabled={(page + 1) * ROWS_PER_PAGE >= preview.rows.length}
               onPress={() => setPage((value) => value + 1)}
             />
           </View>

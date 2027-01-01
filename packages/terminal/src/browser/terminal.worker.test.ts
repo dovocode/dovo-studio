@@ -282,10 +282,10 @@ it('outlines the cursor without focus and fills it with focus', async () => {
 })
 
 it('lifts near-invisible program text and leaves graphics and legible colors alone', async () => {
-  output('\x1b[34mB─\x1b[38;2;200;80;80mR\x1b[0m')
+  output('\x1b[34mB─\x1b[38;2;220;100;100mR\x1b[0m')
   await wait(16)
   expect(drawnColor('─')).toBe('rgb(0,0,128)')
-  expect(drawnColor('R')).toBe('rgb(200,80,80)')
+  expect(drawnColor('R')).toBe('rgb(220,100,100)')
   expect(drawnColor('B')).toMatch(/^rgb\((\d+),\1,(?!128\b)\d+\)$/)
 })
 

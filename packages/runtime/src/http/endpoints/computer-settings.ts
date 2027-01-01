@@ -194,6 +194,9 @@ export async function computerSettings(s: Services, path: string, value: unknown
       return { ...result, checks, ok: checks.every((check) => check.status === 'pass') }
     }
     if (path === '/api/locked-use/panic-relock') {
+      const { pauseAllAgents } = z
+        .object({ pauseAllAgents: z.boolean().optional() })
+        .parse(value ?? {})
       const revokedAt = new Date().toISOString()
       const turns = s.computerUseBroker.lockedTurns()
       const ids = new Set(turns.map((t) => t.taskId))
@@ -201,11 +204,16 @@ export async function computerSettings(s: Services, path: string, value: unknown
       if ('taskId' in grant) ids.add(grant.taskId)
       const revoke = s.lockedUseProvider.revoke({ reason: 'Emergency relock' })
       let cancelledRuns = 0
-      for (const task of s.store.get().tasks)
-        if (ids.has(task.id) && task.activeRunId) {
+      for (const task of s.store.get().tasks) {
+        if (!task.activeRunId || (!pauseAllAgents && !ids.has(task.id))) continue
+        try {
           s.tasks.cancel(task.id, task.activeRunId)
           cancelledRuns++
+        } catch (error) {
+          // A run can finish while another task is being cancelled.
+          if (!(error instanceof HttpError && error.status === 409)) throw error
         }
+      }
       await Promise.all([
         revoke,
         ...turns.map((turn) => s.computerUseBroker.releaseTurn(turn.turnId, 'Emergency relock')),
@@ -217,7 +225,13 @@ export async function computerSettings(s: Services, path: string, value: unknown
         actor,
         detail: relocked ? 'Revoked' : 'Relock unconfirmed',
       })
-      return { ok: relocked, relocked, cancelledRuns, revokedAt }
+      return {
+        ok: relocked,
+        relocked,
+        cancelledRuns,
+        revokedAt,
+        pausedAllAgents: Boolean(pauseAllAgents),
+      }
     }
     throw new HttpError(404, 'Unknown operation.')
   } catch (error) {

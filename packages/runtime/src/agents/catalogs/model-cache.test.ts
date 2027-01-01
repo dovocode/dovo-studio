@@ -327,3 +327,32 @@ it('invalidates cached catalogs when a turn executes an unrecognized new model I
   expect(reload).toHaveBeenCalledTimes(1)
   expect(cache.observeExecutedModel(provider, 'claude-opus-5-6[1m]')).toBe(false)
 })
+
+it('ignores a background result after a newer forced refresh has finished', async () => {
+  const { cache } = setup()
+  const provider = key('race')
+  const now = vi.spyOn(Date, 'now').mockReturnValue(0)
+  await cache.get(provider, async () => catalog)
+  now.mockReturnValue(61_000)
+  const older = deferredPromise<ModelCatalog>()
+  await cache.get(provider, () => older.promise)
+  const newer = { models: [{ id: 'new', name: 'New' }], reasoning: [] }
+  await cache.get(provider, async () => newer, true)
+  older.resolve(catalog)
+  await new Promise<void>((resolve) => setImmediate(resolve))
+  expect(await cache.get(provider, async () => catalog)).toEqual(newer)
+  expect(cache.peek(provider)?.models).toEqual(newer.models)
+  expect(cache.revisionFor(provider)).toBe(1)
+})
+
+it('preserves complete presentation and retries a partial Codex response immediately', async () => {
+  const { cache } = setup()
+  const provider = key('supplemented')
+  const complete = { ...catalog, models: [...catalog.models, { id: 'extra', name: 'Extra' }] }
+  await cache.get(provider, async () => complete)
+  await cache.get(provider, async () => ({ ...catalog, supplementalModelsUnavailable: true }), true)
+  expect(cache.peek(provider)?.models).toHaveLength(2)
+  const retry = vi.fn<() => Promise<ModelCatalog>>(async () => complete)
+  expect(await cache.get(provider, retry)).toEqual(complete)
+  expect(retry).toHaveBeenCalledOnce()
+})

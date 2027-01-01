@@ -6,6 +6,21 @@ import { MdxUiBlockView } from './mdx-ui-blocks'
 import MessageResponseImpl from './message-response-impl'
 
 describe('MdxUiBlockView and backtick MDX rendering', () => {
+  it('scales progress and checklist fills without resizing their layout boxes', () => {
+    const source = `
+<Progress label="Rollout" value={3} max={4} />
+<InteractiveChecklist title="Release checklist">
+  <CheckTask label="Build" checked />
+  <CheckTask label="Publish" />
+</InteractiveChecklist>
+`
+    const block = parseMdxUiBlock(source)
+    const html = renderToStaticMarkup(createElement(MdxUiBlockView, { block: block!, source }))
+    expect(html).toContain('transform:scaleX(0.75)')
+    expect(html).toContain('transform:scaleX(0.5)')
+    expect(html).not.toContain('transition-[width]')
+  })
+
   it('renders all 20 extended declarative MDX components without errors', () => {
     const source = `
 <Kbd keys={["⌘", "K"]} label="Command palette" />
@@ -402,6 +417,9 @@ describe('MdxUiBlockView and backtick MDX rendering', () => {
     expect(block?.nodes).toHaveLength(43)
 
     const html = renderToStaticMarkup(createElement(MdxUiBlockView, { block: block!, source }))
+    expect(html).toContain('aria-label="Filter items…"')
+    expect(html).toContain('aria-label="Filter table rows"')
+    expect(html).toContain('aria-label="Search terms…"')
     expect(html).toContain('Which cache layer?')
     expect(html).toContain('Launch readiness')
     expect(html).toContain('Seat pricing')

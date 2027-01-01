@@ -37,6 +37,7 @@ import {
   taskDisplayProject,
   runtimeComputerName,
   resolveThreadRuntime,
+  runtimeReachability,
   runtimeSyncOnline,
   conversationPageSchema,
   readConversationHistory,
@@ -184,6 +185,7 @@ import { ProjectApprovalRules } from './project-approval-rules'
 import { ReviewFindings } from '../conversation/components/review-findings'
 import { randomUUID } from 'expo-crypto'
 import { ArtifactBrowser } from '../../ui/content/artifacts'
+import { userErrorMessage } from '../../runtime/diagnostics/error-message'
 type StartupControls = {
   temporary: boolean
   onStartInBackground: NonNullable<ComponentProps<typeof Composer>['onStartInBackground']>
@@ -630,7 +632,7 @@ function InspectedThread({
   const { styles } = useTheme()
   const { focused } = useNavigation()
   const keyboardVisible = useSoftwareKeyboard()
-  const { owner, sourceConnected, task, refreshRuntime, recovering } = useSelectedRuntime(
+  const { owner, reachability, task, refreshRuntime, recovering } = useSelectedRuntime(
     runtimeProvider,
     useCallback(
       (runtime: Runtime) => {
@@ -638,7 +640,7 @@ function InspectedThread({
         const source = runtime.overviews.find((item) => item.profile.id === resolvedOwner?.id)
         return {
           owner: resolvedOwner,
-          sourceConnected: source?.connected ?? false,
+          reachability: source ? runtimeReachability(source) : 'offline',
           task: source?.snapshot?.workspace.tasks.find((item) => item.id === target.taskId),
           refreshRuntime: runtime.refreshRuntime,
           recovering: runtime.recovering,
@@ -661,7 +663,11 @@ function InspectedThread({
       <View style={styles.screen}>
         <ScreenHeader title={uiText('Task')} leading={<HeaderBackButton onPress={onClose} />} />
         <Text style={[styles.muted, { padding: 16 }]}>
-          {uiText(!owner || !sourceConnected ? 'Offline' : 'Loading conversation…')}
+          {reachability === 'offline'
+            ? uiText('Offline')
+            : reachability === 'connecting'
+              ? uiText('Connecting…')
+              : uiText('Loading conversation…')}
         </Text>
         <Action
           secondary
@@ -991,11 +997,7 @@ function TaskDetailContent({
       (result) => {
         if (result === 'copied') AccessibilityInfo.announceForAccessibility('Copied')
       },
-      (error: unknown) =>
-        Alert.alert(
-          uiText('Could not copy'),
-          error instanceof Error ? error.message : String(error),
-        ),
+      (error: unknown) => Alert.alert(uiText('Could not copy'), userErrorMessage(error, uiText)),
     )
   const conversationActions: HeaderAction[] = task.messages.length
     ? [

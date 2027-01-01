@@ -25,12 +25,14 @@ export function NewTask({
   onCreated,
   onCancel,
   onRetryShare,
+  beforeCreate,
 }: {
   repositoryId?: string
   initial?: ShortcutInput
   onCreated: (id: string) => void
   onCancel: () => void
   onRetryShare?: () => void
+  beforeCreate?: (repositoryId: string) => Promise<void>
 }) {
   const uiText = useInterfaceText()
 
@@ -121,6 +123,7 @@ export function NewTask({
     const request = createRequest.current(requestKey, () =>
       transferSharedDraft({
         create: async () => {
+          await beforeCreate?.(repositoryId)
           if (!existing)
             await call(
               '/api/workspace',
@@ -157,6 +160,7 @@ export function NewTask({
   }, [
     id,
     initial,
+    beforeCreate,
     call,
     connected,
     profile?.id,

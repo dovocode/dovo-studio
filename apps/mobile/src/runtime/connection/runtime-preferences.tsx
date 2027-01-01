@@ -32,6 +32,7 @@ import {
 } from '@dovo/protocol'
 import { useApplicationState } from '../state/application-state'
 import { useRuntime } from './provider'
+import { connectionStatusText } from './runtime-support'
 import { useAction } from '../../ui/controls/use-action'
 import { SettingsChoice as Choice } from '../../screens/settings-controls'
 import { SettingsField as Field } from '../../screens/settings-controls'
@@ -59,7 +60,8 @@ export function RuntimePreferences({ section }: { section?: RuntimePreferencesSe
   const show = (group: RuntimePreferencesSection) => !section || section === group
   const { styles } = useTheme()
 
-  const { connected, snapshot, readEffect, callEffect, overviews, activeId } = useRuntime()
+  const runtime = useRuntime()
+  const { connected, snapshot, readEffect, callEffect, overviews, activeId } = runtime
   const webRulesSupported = snapshot?.allowWebRequests !== undefined
   const [value, setValue] = useApplicationState<Preferences | null>(null)
   const [memoryProjects, setMemoryProjects] = useApplicationState<
@@ -290,9 +292,11 @@ export function RuntimePreferences({ section }: { section?: RuntimePreferencesSe
       )}
       {!connected ? (
         <Text accessibilityRole="alert" style={styles.muted}>
-          <InterfaceText>
-            {'This computer is offline. Reconnect to load and change its preferences.'}
-          </InterfaceText>
+          {connectionStatusText(
+            runtime,
+            uiText,
+            uiText('This computer is offline. Reconnect to load and change its preferences.'),
+          )}
         </Text>
       ) : !value && !loadError ? (
         <Text accessibilityLiveRegion="polite" style={styles.muted}>

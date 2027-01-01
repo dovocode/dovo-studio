@@ -51,7 +51,7 @@ import { runClientEffect, startPolling } from '@dovo/client-runtime'
 import { WorkspaceStore } from '../storage/workspace.js'
 import { Tasks } from '../agents/tasks/tasks.js'
 import { HttpError, errorMessage } from '../errors.js'
-import { validateAutomation } from './validation.js'
+import { automationWorkspace, validateAutomation } from './validation.js'
 import { precedingStepResult, taskStepObjective } from './step-input.js'
 import { readStepResult, stepResultInstructions } from './step-result.js'
 import { providerFailureKind } from '../agents/execution/provider-failure.js'
@@ -413,7 +413,7 @@ export class Jobs {
     const workspace = this.store.get()
     const current = workspace.automations.find((flow) => flow.id === run.automationId)
     const { report, scenario } = replayAutomation(run, current, {
-      workspace,
+      workspace: automationWorkspace(this.store),
       webhookBlocked,
       now: Date.parse(run.createdAt),
     })
@@ -967,7 +967,7 @@ export class Jobs {
     const flow = this.store.get().automations.find((flow) => flow.id === id)
     if (!flow) throw new HttpError(404, 'Automation not found')
     try {
-      validateAutomation(flow, this.store.get())
+      validateAutomation(flow, automationWorkspace(this.store))
     } catch (error) {
       throw new HttpError(400, errorMessage(error))
     }
@@ -1032,7 +1032,7 @@ export class Jobs {
       throw new HttpError(409, 'Only failed or stopped runs can be retried')
     this.requireIdle(existing.automationId, id)
     try {
-      validateAutomation(existing.flow, this.store.get())
+      validateAutomation(existing.flow, automationWorkspace(this.store))
     } catch (error) {
       throw new HttpError(400, errorMessage(error))
     }
@@ -2791,7 +2791,7 @@ export class Jobs {
         const trigger = flow.nodes.find((n) => n.data.kind === 'trigger')
         if (trigger?.data.trigger === 'once') {
           this.saveNext(flow.id, undefined)
-          validateAutomation(flow, this.store.get())
+          validateAutomation(flow, automationWorkspace(this.store))
           const due = automationOnceTime(trigger.data.runAt, trigger.data.timezone)
           this.scheduleErrors.delete(flow.id)
           if (due > now) continue
@@ -2825,7 +2825,7 @@ export class Jobs {
         const signature = JSON.stringify(trigger.data)
         let next = this.next.get(flow.id)
         if (!next || next.signature !== signature) {
-          validateAutomation(flow, this.store.get())
+          validateAutomation(flow, automationWorkspace(this.store))
           next = {
             signature,
             at:

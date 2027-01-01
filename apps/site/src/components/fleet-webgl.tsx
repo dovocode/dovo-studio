@@ -10,7 +10,7 @@ type Props = {
   reduced: boolean
   onReady: (ready: boolean) => void
 }
-const counts = [1, 4, 16, 64, 256]
+const counts = [1, 4, 16, 64]
 const colors: readonly Vec3[] = [
   [0.48, 0.79, 1],
   [0.4, 0.91, 0.91],
@@ -32,7 +32,7 @@ function constellation(stage: number): Node[] {
     const local = index % perGroup
     const center = centers[group]
     const angle = local * 2.399963
-    const radius = local === 0 ? 0 : Math.sqrt(local / perGroup) * (stage === 4 ? 0.28 : 0.2)
+    const radius = local === 0 ? 0 : Math.sqrt(local / perGroup) * 0.2
     return {
       position: [
         center[0] + Math.cos(angle) * radius,
@@ -40,7 +40,7 @@ function constellation(stage: number): Node[] {
         center[2] + Math.sin(local * 1.7) * radius * 0.55,
       ],
       color: colors[group],
-      size: local === 0 ? 16 : local % 4 === 0 ? 8 : stage === 4 ? 4.5 : 8,
+      size: local === 0 ? 16 : 8,
     }
   })
 }
@@ -240,7 +240,7 @@ export function FleetWebGL({ stage, running, reduced, onReady }: Props) {
         })
         for (let group = 0; group < 4; group++) {
           const center = centers[group]
-          const radius = state.stage === 4 ? 0.33 : 0.25
+          const radius = 0.25
           const orbit = (angle: number): Vec3 => [
             center[0] + Math.cos(angle) * radius * compression,
             center[1] + Math.sin(angle) * radius * 0.68,
@@ -261,7 +261,7 @@ export function FleetWebGL({ stage, running, reduced, onReady }: Props) {
         }
       }
 
-      const anchor: Vec3 = [0, state.stage === 4 ? 0.16 : 0.79, 0.1]
+      const anchor: Vec3 = [0, 0.79, 0.1]
       const perGroup = state.stage === 0 ? 1 : counts[state.stage] / 4
       for (let index = 0; index < nodes.length; index++) {
         const node = nodes[index]
@@ -331,68 +331,6 @@ export function FleetWebGL({ stage, running, reduced, onReady }: Props) {
           )
         }
       }
-      if (state.stage === 4) {
-        const connectPeers = (start: Vec3, end: Vec3, phase: number, crossRuntime: boolean) => {
-          const curve = (progress: number): Vec3 => [
-            start[0] + (end[0] - start[0]) * progress,
-            start[1] +
-              (end[1] - start[1]) * progress +
-              Math.sin(progress * Math.PI) * (crossRuntime ? 0.07 : 0.025),
-            start[2] + (end[2] - start[2]) * progress + Math.sin(progress * Math.PI) * 0.08,
-          ]
-          const segments = crossRuntime ? 12 : 6
-          const color: Vec3 = crossRuntime ? [0.065, 0.15, 0.2] : [0.07, 0.19, 0.25]
-          for (let segment = 0; segment < segments; segment++)
-            links.push(
-              { position: curve(segment / segments), color, size: 1 },
-              { position: curve((segment + 1) / segments), color, size: 1 },
-            )
-          signals.push(
-            {
-              position: curve((clock * 0.18 + phase) % 1),
-              color: [0.45, 0.8, 1],
-              size: crossRuntime ? 4.5 : 3,
-            },
-            {
-              position: curve(1 - ((clock * 0.14 + phase + 0.4) % 1)),
-              color: [0.6, 0.9, 1],
-              size: 2.5,
-            },
-          )
-        }
-        for (let group = 0; group < 4; group++) {
-          for (let local = 0; local < perGroup; local++)
-            connectPeers(
-              nodes[group * perGroup + local].position,
-              nodes[group * perGroup + ((local + 7) % perGroup)].position,
-              local * 0.618 + group * 0.17,
-              false,
-            )
-          for (let peer = group + 1; peer < 4; peer++) {
-            for (let lane = 0; lane < 8; lane++)
-              connectPeers(
-                nodes[group * perGroup + ((lane * 7 + peer * 3) % perGroup)].position,
-                nodes[peer * perGroup + ((lane * 9 + group * 5) % perGroup)].position,
-                lane * 0.13 + peer * 0.19,
-                true,
-              )
-          }
-        }
-        for (let segment = 0; segment < 12; segment++)
-          links.push(
-            { position: [0, 0.79 - (segment / 12) * 0.63, 0.1], color: [0.3, 0.5, 0.6], size: 1 },
-            {
-              position: [0, 0.79 - ((segment + 1) / 12) * 0.63, 0.1],
-              color: [0.3, 0.5, 0.6],
-              size: 1,
-            },
-          )
-        signals.push({
-          position: [0, 0.79 - ((clock * 0.3) % 1) * 0.63, 0.1],
-          color: [0.8, 0.95, 1],
-          size: 8,
-        })
-      }
       drawBatch(links, gl.LINES)
       drawBatch(signals, gl.POINTS)
       drawBatch(
@@ -402,15 +340,7 @@ export function FleetWebGL({ stage, running, reduced, onReady }: Props) {
         })),
         gl.POINTS,
       )
-      drawBatch(
-        [
-          { position: [0, 0.79, 0.1], color: [0.8, 0.95, 1], size: 26 },
-          ...(state.stage === 4
-            ? [{ position: anchor, color: [0.7, 0.9, 1] as Vec3, size: 58 }]
-            : []),
-        ],
-        gl.POINTS,
-      )
+      drawBatch([{ position: [0, 0.79, 0.1], color: [0.8, 0.95, 1], size: 26 }], gl.POINTS)
       // Wide halos make the GPU point cores feel luminous without an expensive blur pass.
       drawBatch(
         nodes
@@ -482,11 +412,6 @@ export function FleetWebGL({ stage, running, reduced, onReady }: Props) {
       <span className="webgl-you">
         YOU<span>Set the direction</span>
       </span>
-      {stage === 4 && (
-        <span className="webgl-do">
-          Do<span>Plan · Delegate · Coordinate</span>
-        </span>
-      )}
       {stage >= 1 && (
         <div className="webgl-labels">
           {['Your laptop', 'Build server', 'Workstation', 'Test runner'].map((name, index) => (

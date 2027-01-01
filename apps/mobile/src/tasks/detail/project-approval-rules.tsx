@@ -3,6 +3,7 @@ import { Effect } from 'effect'
 import { View } from 'react-native'
 import { responses, workspacePatchResultSchema } from '@dovo/protocol'
 import * as runtimeProvider from '../../runtime/connection/provider'
+import { unsupportedFeatureText } from '../../runtime/connection/runtime-support'
 import { sameRuntimeSlice, useSelectedRuntime } from '../../runtime/connection/selector'
 import { Action } from '../../ui/controls/action'
 import { useAction } from '../../ui/controls/use-action'
@@ -19,11 +20,13 @@ export function ProjectApprovalRules({
 }) {
   const uiText = useInterfaceText()
 
-  const { connected, callEffect, project, allowWebRequests, trustLedgerSupported } =
+  const { callEffect, project, allowWebRequests, trustLedgerSupported, ...connection } =
     useSelectedRuntime(
       runtimeProvider,
       (runtime) => ({
         connected: runtime.connected,
+        error: runtime.error,
+        snapshot: !!runtime.snapshot,
         callEffect: runtime.callEffect,
         project: runtime.snapshot?.workspace.repositories.find((item) => item.id === repositoryId),
         allowWebRequests: runtime.snapshot?.allowWebRequests,
@@ -31,6 +34,7 @@ export function ProjectApprovalRules({
       }),
       sameRuntimeSlice,
     )
+  const { connected } = connection
   const { styles } = useTheme()
   const { act, busy, error } = useAction()
   const webRulesSupported = allowWebRequests !== undefined
@@ -42,7 +46,11 @@ export function ProjectApprovalRules({
         <InterfaceText
           values={{
             value0: !webRulesSupported
-              ? uiText('Update Dovo on this computer to use web approval rules.')
+              ? unsupportedFeatureText(
+                  connection,
+                  uiText('Update Dovo on this computer to use web approval rules.'),
+                  uiText,
+                )
               : allowWebRequests
                 ? uiText(
                     'Web requests are always allowed on this computer. Change that in computer preferences before changing the project rule.',

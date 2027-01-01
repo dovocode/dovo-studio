@@ -18,9 +18,7 @@ export default function Home() {
       <div className="hero-stage">
         <section className="hero wrap">
           <div className="hero-copy">
-            <p className="eyebrow">
-              <span className="status-dot" /> THE WORKSPACE FOR CODING AGENTS
-            </p>
+            <p className="eyebrow">THE WORKSPACE FOR CODING AGENTS</p>
             <h1>
               Your agents.
               <br />
@@ -39,7 +37,7 @@ export default function Home() {
                 </Link>
               </Button>
               <a href="#product" className="hero-explore">
-                Explore the workspace <span aria-hidden="true">↗</span>
+                Explore the workspace <span aria-hidden="true">↓</span>
               </a>
             </div>
             <p className="hero-note">macOS / Windows / Linux</p>
@@ -52,13 +50,10 @@ export default function Home() {
         </section>
         <div className="wrap hero-preview">
           <div className="preview-toolbar">
-            <span>
-              <i /> <i /> <i />
-            </span>
             <span>Dovo Studio / Workbench</span>
-            <span className="preview-live">● Demo workspace</span>
+            <span className="preview-live">Demo workspace</span>
           </div>
-          <WorkspaceScreenshot />
+          <WorkspaceScreenshot linkLabel="View full-size workbench screenshot" />
           <div className="preview-caption">
             <span>IDEA → AGENT → REVIEW → SHIP</span>
             <span>One workspace. Every step of the build.</span>
@@ -103,11 +98,11 @@ export default function Home() {
       </section>
       <section className="section wrap" id="features">
         <div className="section-heading">
-          <p className="eyebrow">01 / THE WORKSPACE</p>
+          <p className="eyebrow">THE WORKSPACE</p>
           <h2>
-            All the context.
+            One workspace.
             <br />
-            All the momentum.
+            Full context.
           </h2>
           <p>From the first idea to the final diff, keep the context close to the work.</p>
         </div>
@@ -119,7 +114,6 @@ export default function Home() {
                   <path d="M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-8l-6 4v-4H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z" />
                   <path d="m7 9 3 3-3 3m6 0h4" />
                 </svg>
-                <span>01</span>
               </div>
               <h3>Give your agents direction.</h3>
               <p>
@@ -138,7 +132,6 @@ export default function Home() {
                   <circle cx="18" cy="5" r="3" />
                   <path d="M6 8v8m12-8a8 8 0 0 1-8 8H6" />
                 </svg>
-                <span>02</span>
               </div>
               <h3>Own the final diff.</h3>
               <p>
@@ -157,9 +150,8 @@ export default function Home() {
                   <rect x="16" y="16" width="6" height="6" rx="1" />
                   <path d="M8 12h4m0 0V5h4m-4 7v7h4" />
                 </svg>
-                <span>03</span>
               </div>
-              <h3>Put busywork on autopilot.</h3>
+              <h3>Automate repeatable workflows.</h3>
               <p>
                 Build automations with schedules, webhooks and task runs. Keep human review in the
                 loop where it matters.
@@ -170,28 +162,31 @@ export default function Home() {
         </div>
         <ProductTour />
         <div className="automation-showcase">
-          <p className="eyebrow">02 / AUTOMATIONS</p>
+          <p className="eyebrow">AUTOMATIONS</p>
           <h3>Build the flow. Keep a human in the loop.</h3>
           <p>Connect schedules, agent tasks and review steps in the actual automation editor.</p>
-          <WorkspaceScreenshot automation />
+          <WorkspaceScreenshot
+            variant="automations"
+            linkLabel="View full-size automation editor screenshot"
+          />
         </div>
       </section>
       <FeatureShowcase />
       <AgentFleet />
       <section className="ownership wrap">
         <div>
-          <p className="eyebrow">03 / LOCAL AT THE CORE</p>
+          <p className="eyebrow">LOCAL AT THE CORE</p>
           <h2>
-            Your machine.
+            Runs on your
             <br />
-            Your rules.
+            own hardware.
           </h2>
           <p>
             Your runtime keeps projects, agent credentials and workspace data on your computer or
             server. Connect directly over your LAN, Tailscale or NetBird, with optional HTTPS.
           </p>
           <Link className="text-link" href="/docs/">
-            How it fits together <span aria-hidden="true">↗</span>
+            How it fits together
           </Link>
         </div>
         <div
@@ -205,7 +200,6 @@ export default function Home() {
           </div>
           <div className="map-line" aria-hidden="true" />
           <div className="map-host">
-            <span className="status-dot" />
             <strong>Your runtime</strong>
             <small>Projects · Agents · Workspace data</small>
           </div>
@@ -222,16 +216,12 @@ export default function Home() {
       </div>
       <section className="faq section wrap" id="questions">
         <div>
-          <p className="eyebrow">04 / THE DETAILS</p>
-          <h2>
-            Clear answers.
-            <br />
-            Then, go build.
-          </h2>
+          <p className="eyebrow">QUESTIONS</p>
+          <h2>Common questions.</h2>
           <p>
-            Everything else?{' '}
+            Looking for setup details?{' '}
             <Link className="text-link" href="/docs/">
-              Head to the docs ↗
+              Read the docs
             </Link>
           </p>
         </div>
@@ -278,13 +268,13 @@ export default function Home() {
         </div>
       </section>
       <section className="closing wrap">
-        <p className="eyebrow">YOUR NEXT CHAPTER STARTS HERE</p>
+        <p className="eyebrow">GET STARTED</p>
         <h2>
-          Big ideas deserve
+          Keep your agents, code,
           <br />
-          <span>a better workspace.</span>
+          <span>and review in one place.</span>
         </h2>
-        <p>Open your project. Pick your agent. Get to work.</p>
+        <p>Install Dovo Studio, add your project, and start your first thread.</p>
         <Button asChild size="touch">
           <Link href="/download/">
             Download Dovo Studio <span aria-hidden="true">↓</span>

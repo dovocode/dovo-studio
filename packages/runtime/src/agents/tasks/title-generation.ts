@@ -7,7 +7,6 @@ import {
   canChangeTaskCheckout,
   linkedCheckoutsSchema,
   resolveTaskDefaults,
-  resolveTaskAgent,
 } from '@dovo/protocol'
 import { isDeepStrictEqual } from 'node:util'
 import { type TitleGenerationSettings } from '@dovo/protocol'
@@ -26,6 +25,7 @@ import {
   titleGenerationSettingsSchema,
   titleSettingsForHarness,
   resolveTitleHarness,
+  hasAcpLaunch,
   quickAiRequestSchema,
   quickAiTextLimit,
   generateTitleSchema,
@@ -160,24 +160,14 @@ export class TitleGeneration {
     )
       throw new HttpError(400, 'Choose an explicit utility harness and model.')
     const selected =
-      settings.harness?.provider ??
-      this.store.get().agents.find((agent) => agent.id === settings.agentId)?.provider
-    if (selected && !supportsUtilities(selected))
+      settings.harness ?? this.store.agentsFor().find((agent) => agent.id === settings.agentId)
+    if (selected && !supportsUtilities(selected.provider))
       throw new HttpError(
         400,
         'Hermes, Grok and Muse cannot disable tools for titles or dictation. Choose another utility provider.',
       )
-    if (
-      !settings.harness &&
-      settings.agentId &&
-      !this.store.get().agents.some((a) => a.id === settings.agentId)
-    )
-      throw new HttpError(400, 'Choose an available harness')
-    if (
-      settings.harness?.provider === 'acp' &&
-      !settings.harness.acpInstallationId &&
-      !settings.harness.endpoint.trim()
-    )
+    if (settings.agentId && !selected) throw new HttpError(400, 'Choose an available harness')
+    if (selected?.provider === 'acp' && !hasAcpLaunch(selected))
       throw new HttpError(400, 'Choose an installed ACP title agent or enter its executable')
     if (settings.harness?.acpInstallationId)
       this.agents.launch({ ...settings.harness, model: settings.model })
@@ -468,7 +458,7 @@ export class TitleGeneration {
               this.store.get().repositories.find((repo) => repo.id === task.repositoryId),
               repository,
               defaults,
-              this.store.get().agents,
+              this.store.agentsFor(task.repositoryId),
             )
             // Explicit concrete models (harnessCustomized with no mode) and explicit
             // automatic modes survive Scope resolution; untouched drafts use Scope's default.
@@ -754,7 +744,7 @@ export class TitleGeneration {
     )
   }
   private quickAiSelections() {
-    const agents = this.store.get().agents
+    const agents = this.store.agentsFor()
     const utility = this.read()
     const choices = [
       { key: 'utility', label: 'Default', settings: utility },
@@ -958,7 +948,7 @@ export class TitleGeneration {
   validateReview(settings: TitleGenerationSettings, depth: PullReviewDepth) {
     if ((!settings.harness && !settings.agentId) || !settings.model.trim())
       throw new HttpError(400, 'Choose a reviewer harness and model.')
-    const harness = resolveTitleHarness(settings, this.store.get().agents)
+    const harness = resolveTitleHarness(settings, this.store.agentsFor())
     if (!harness || !supportsPullReview(harness.provider, depth))
       throw new HttpError(
         400,
@@ -972,7 +962,7 @@ export class TitleGeneration {
         400,
         'Choose an explicit utility harness and model in Settings → Agents. The Scope, Tune and Maestro selector inherits the title model unless overridden.',
       )
-    const harness = resolveTitleHarness(settings, this.store.get().agents)
+    const harness = resolveTitleHarness(settings, this.store.agentsFor())
     if (!harness) throw new HttpError(400, 'Choose a title-generation harness in Settings → Agents')
     if (!supportsUtilities(harness.provider))
       throw new HttpError(
@@ -986,7 +976,8 @@ export class TitleGeneration {
       throw new HttpError(403, 'Enable Tab completion in this computer’s settings first.')
     const task = this.store.task(id)
     const turn = task.turns?.at(-1)
-    const harness = resolveTaskAgent(task, this.store.get().agents)
+    const agents = this.store.agentsFor(task.repositoryId)
+    const harness = this.store.taskAgent(task)
     const model = (turn?.model || harness?.model || '').trim()
     if (
       turn?.id !== turnId ||
@@ -995,7 +986,7 @@ export class TitleGeneration {
       harness.provider !== turn.provider ||
       !supportsUtilities(turn.provider) ||
       !model ||
-      (harness.provider === 'acp' && !harness.acpInstallationId && !harness.endpoint.trim())
+      (harness.provider === 'acp' && !hasAcpLaunch(harness))
     )
       return Promise.resolve({ turnId, text: '' })
     const key = JSON.stringify([id, turnId])
@@ -1006,9 +997,7 @@ export class TitleGeneration {
         this.runEffect(taskTranscript(task).slice(-24000), controller, 'suggestion', {
           ...titleSettingsForHarness(harness),
           model,
-          agentId: this.store.get().agents.some((agent) => agent.id === harness.id)
-            ? harness.id
-            : '',
+          agentId: agents.some((agent) => agent.id === harness.id) ? harness.id : '',
           reasoning: turn.reasoning || '',
         }),
       ),

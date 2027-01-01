@@ -5,13 +5,15 @@ import { MAX_ATTACHMENT_BYTES, isImageAttachment, threadStartResultSchema } from
 import { randomUUID } from 'expo-crypto'
 import { File } from 'expo-file-system'
 import { Effect } from 'effect'
-import { useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { Image, Pressable, TextInput, useWindowDimensions, View } from 'react-native'
 import { AppScrollView as ScrollView } from '../../ui/layout/scroll'
 import { CreationTarget } from '../../runtime/connection/creation-target'
-import { useRuntime } from '../../runtime/connection/provider'
+import { useRuntime, useRuntimeRef } from '../../runtime/connection/provider'
 import { useApplicationState } from '../../runtime/state/application-state'
 import { mobileWorkflow, nativeEffect } from '../../runtime/state/native-effect'
+import { shareMessageId, type ShareEdit } from '../../shell/shared-inbox'
+import { sharedTextLimit } from '../../shell/shared-message'
 import type { ShortcutInput } from '../../shell/shortcuts'
 import { Text } from '../../ui/content/text'
 import { Action } from '../../ui/controls/action'
@@ -22,6 +24,7 @@ import { useTheme } from '../../ui/theme'
 import { optimizeAttachmentImage } from '../composer/optimize-attachment-image'
 import { NewTask } from './new-task'
 import {
+  defaultShareThread,
   resolveShareThreadSubmit,
   selectShareThreads,
   type OpenThreadRef,
@@ -31,11 +34,13 @@ import {
 export function ShareInboxSheet({
   initial,
   preferredThread,
+  saveShare,
   onDone,
   onCancel,
   onRetryShare,
 }: {
   initial: ShortcutInput
+  saveShare: (id: string, edit: ShareEdit) => Promise<void>
   preferredThread: OpenThreadRef | null
   onDone: (runtimeId: string, taskId: string) => void
   onCancel: () => void
@@ -46,81 +51,112 @@ export function ShareInboxSheet({
   const { height: windowHeight } = useWindowDimensions()
   const noteMaxHeight = Math.max(88, Math.min(160, Math.round(windowHeight * 0.22)))
   const runtime = useRuntime()
+  const runtimeRef = useRuntimeRef()
 
-  const effectivePreferredThread = useMemo<OpenThreadRef | null>(() => {
-    if (initial.targetThreadId) {
-      const runtimeId =
-        initial.targetRuntimeId ||
-        runtime.overviews.find((ov) =>
-          ov.snapshot?.workspace.tasks.some((t) => t.id === initial.targetThreadId),
-        )?.profile.id ||
-        preferredThread?.runtimeId ||
-        ''
-      if (runtimeId) return { runtimeId, taskId: initial.targetThreadId }
-    }
-    return preferredThread
-  }, [initial.targetThreadId, initial.targetRuntimeId, preferredThread, runtime.overviews])
-
+  const targetThreadId =
+    initial.destination?.kind === 'existing' ? initial.destination.threadId : initial.targetThreadId
+  const targetRuntimeId = initial.destination?.runtimeId ?? initial.targetRuntimeId
+  const effectivePreferredThread = useMemo<OpenThreadRef | null>(
+    () =>
+      targetThreadId && targetRuntimeId
+        ? { runtimeId: targetRuntimeId, taskId: targetThreadId }
+        : preferredThread,
+    [targetThreadId, targetRuntimeId, preferredThread],
+  )
   const allCandidates = useMemo(
     () => selectShareThreads(runtime.overviews, effectivePreferredThread, ''),
     [runtime.overviews, effectivePreferredThread],
   )
-  const [destination, setDestination] = useApplicationState<'existing' | 'new'>(() =>
-    allCandidates.length > 0 ? 'existing' : 'new',
+  const [destination, setDestination] = useApplicationState<'existing' | 'new'>(
+    () =>
+      initial.destination?.kind ??
+      (targetThreadId || allCandidates.length > 0 ? 'existing' : 'new'),
   )
+  const [creating, setCreating] = useApplicationState(false)
   const [query, setQuery] = useApplicationState('')
   const [note, setNote] = useApplicationState(initial.text)
-  const [selectedKey, setSelectedKey] = useApplicationState(() => {
-    if (initial.targetThreadId) {
-      const match = allCandidates.find((c) => c.task.id === initial.targetThreadId)
-      if (match) return match.key
-    }
-    return allCandidates[0]?.key ?? ''
-  })
+  const defaultKey =
+    defaultShareThread(allCandidates, {
+      threadId: targetThreadId,
+      runtimeId: targetRuntimeId,
+    })?.key ?? ''
+  const [selectedKey, setSelectedKey] = useApplicationState(defaultKey)
+  // A share can open Dovo before its computers connect. Keep the first match after that, because
+  // new activity reorders the list while the user reads it.
+  useEffect(() => {
+    if (!selectedKey && defaultKey) setSelectedKey(defaultKey)
+  }, [selectedKey, defaultKey, setSelectedKey])
   const [busyIntent, setBusyIntent] = useApplicationState<ShareSubmitIntent | null>(null)
   const [error, setError] = useApplicationState('')
 
   // Stable IDs per attempt so retrying after a transient failure never duplicates attachments or messages.
   const uploadedAttachmentIds = useRef(new Map<string, string>())
-  const attemptMessageIds = useRef(new Map<string, string>())
+  const submitting = useRef(false)
 
   const candidates = useMemo(
     () => selectShareThreads(runtime.overviews, effectivePreferredThread, query),
     [runtime.overviews, effectivePreferredThread, query],
   )
 
-  const selected =
-    candidates.find((item) => item.key === selectedKey) ??
-    allCandidates.find((item) => item.key === selectedKey) ??
-    candidates[0] ??
-    allCandidates[0] ??
-    null
+  const selected = allCandidates.find((item) => item.key === selectedKey) ?? null
 
+  const selectedVisible =
+    !!selected && candidates.slice(0, 25).some((item) => item.key === selected.key)
   const files = initial.files ?? []
+  const tooLong = note.length > sharedTextLimit
+  const blocked = tooLong || (!!initial.shareError && (!initial.shareOverflow || !initial.text))
+  const canSubmit = selectedVisible && !blocked && !busyIntent
   const trimmedNote = note.trim()
   const hasPayload = trimmedNote.length > 0 || files.length > 0
   const submitPlan = selected ? resolveShareThreadSubmit(selected.task, selected.snapshot) : null
+  const connectedWorkspace = (runtimeId: string) => {
+    const current = runtimeRef.current.overviews.find((entry) => entry.profile.id === runtimeId)
+    if (!current?.connected || !current.snapshot) throw new Error(uiText('Computer offline'))
+    return current.snapshot.workspace
+  }
 
-  if (destination === 'new') {
+  if (creating) {
     return (
-      <CreationTarget alwaysChoose title={uiText('New thread from share')} onClose={onCancel}>
+      <CreationTarget
+        alwaysChoose
+        initialRuntimeId={
+          initial.destination?.kind === 'new' ? initial.destination.runtimeId : undefined
+        }
+        title={uiText('New thread from share')}
+        onClose={() => setCreating(false)}
+      >
         {(runtimeId) => (
           <View style={{ gap: 8 }}>
-            {allCandidates.length > 0 && (
-              <View style={{ paddingHorizontal: 16, paddingTop: 4 }}>
-                <Action
-                  label={uiText('Send to existing thread instead')}
-                  variant="outline"
-                  compact
-                  onPress={() => setDestination('existing')}
-                />
-              </View>
-            )}
+            <View style={{ paddingHorizontal: 16, paddingTop: 4 }}>
+              <Action
+                label={uiText('Send to existing thread instead')}
+                variant="outline"
+                compact
+                onPress={() => {
+                  setCreating(false)
+                  setDestination('existing')
+                }}
+              />
+            </View>
             <NewTask
-              initial={{ ...initial, text: note }}
+              initial={{ ...initial, text: note, shareError: undefined }}
+              beforeCreate={async (repositoryId) => {
+                await saveShare(initial.id, {
+                  text: note,
+                  repositoryId,
+                  destination: { kind: 'new', runtimeId },
+                })
+                if (
+                  !connectedWorkspace(runtimeId).repositories.some(
+                    (repo) => repo.id === repositoryId,
+                  )
+                ) {
+                  throw new Error(uiText('Choose an available project before opening the chat.'))
+                }
+              }}
               onRetryShare={onRetryShare}
               onCreated={(id) => onDone(runtimeId, id)}
-              onCancel={onCancel}
+              onCancel={() => setCreating(false)}
             />
           </View>
         )}
@@ -129,27 +165,54 @@ export function ShareInboxSheet({
   }
 
   const submitToThread = (intent: ShareSubmitIntent) => {
-    if (!selected || !submitPlan || busyIntent || initial.shareError) return
+    if (!selected || !submitPlan || !canSubmit || submitting.current) return
+    if (intent === 'queue' ? !submitPlan.canQueue : !submitPlan.canSend) return
     if (!hasPayload) {
       setError(uiText('Add a message or shared attachment before sending.'))
       return
     }
+    submitting.current = true
     setBusyIntent(intent)
     setError('')
 
-    const messageKey = `${initial.id}:${selected.runtimeId}:${selected.taskId}:${intent}`
-    const messageId = attemptMessageIds.current.get(messageKey) ?? randomUUID()
-    attemptMessageIds.current.set(messageKey, messageId)
-
+    const retryId = shareMessageId(initial, selected, intent, note)
+    const messageId = retryId ?? randomUUID()
+    const uploadIds = files.map(
+      (_, index) => (retryId && initial.shareAttempt?.uploadIds?.[index]) || randomUUID(),
+    )
     const { action, request, runId } = submitPlan.buildRequest(intent)
     const temporaryFiles: File[] = []
+    const ensureAvailable = () => {
+      if (
+        !connectedWorkspace(selected.runtimeId).tasks.some(
+          (task) => task.id === selected.taskId && !task.archived && !task.archivedAt,
+        )
+      ) {
+        throw new Error(
+          uiText(
+            'The thread you chose is not available yet. Wait for its computer to connect, or choose another thread.',
+          ),
+        )
+      }
+    }
 
     void runClientEffect(
       mobileWorkflow(function* () {
+        yield* nativeEffect(() =>
+          saveShare(initial.id, {
+            text: note,
+            destination: {
+              kind: 'existing',
+              threadId: selected.taskId,
+              runtimeId: selected.runtimeId,
+            },
+            shareAttempt: { intent, messageId, ...(uploadIds.length ? { uploadIds } : {}) },
+          }),
+        )
         const attachmentIds: string[] = []
-        for (const sharedFile of files) {
-          const cacheKey = `${selected.runtimeId}:${selected.taskId}:${sharedFile.id}`
-          const existingId = uploadedAttachmentIds.current.get(cacheKey)
+        for (const [index, sharedFile] of files.entries()) {
+          const uploadId = uploadIds[index]
+          const existingId = uploadedAttachmentIds.current.get(uploadId)
           if (existingId) {
             attachmentIds.push(existingId)
             continue
@@ -179,7 +242,7 @@ export function ShareInboxSheet({
             throw new Error(uiText('{value0} is larger than 5 MB.', { value0: prepared.name }))
           }
           const data = yield* nativeEffect(() => file.base64())
-          const uploadId = randomUUID()
+          ensureAvailable()
           const uploaded = yield* runtime.requestAttachmentEffect(
             selected.profile,
             {
@@ -191,7 +254,7 @@ export function ShareInboxSheet({
             },
             false,
           )
-          uploadedAttachmentIds.current.set(cacheKey, uploaded.attachment.id)
+          uploadedAttachmentIds.current.set(uploadId, uploaded.attachment.id)
           attachmentIds.push(uploaded.attachment.id)
         }
 
@@ -203,6 +266,7 @@ export function ShareInboxSheet({
         }
 
         const sendWithRequest = (encoded: typeof request) => {
+          ensureAvailable()
           if (encoded.endpoint === '/api/tasks/steer') {
             return runtime.readRuntimeEffect(
               selected.profile,
@@ -250,6 +314,7 @@ export function ShareInboxSheet({
         ),
         Effect.catch((cause) =>
           Effect.sync(() => {
+            submitting.current = false
             setBusyIntent(null)
             setError(cause instanceof Error ? cause.message : String(cause))
           }),
@@ -260,58 +325,79 @@ export function ShareInboxSheet({
 
   const footer = (
     <View style={{ gap: 8 }}>
-      {selected && submitPlan && (
-        <View style={{ flexDirection: 'row', gap: 8 }}>
-          {submitPlan.primaryIntent === 'queue' ? (
-            <>
-              <View style={{ flex: 1 }}>
-                <Action
-                  wide
-                  label={busyIntent === 'queue' ? uiText('Queueing…') : uiText('Queue on thread')}
-                  disabled={!hasPayload || Boolean(busyIntent) || Boolean(initial.shareError)}
-                  onPress={() => submitToThread('queue')}
-                />
-              </View>
-              {submitPlan.canSend && (
-                <Action
-                  variant="outline"
-                  label={busyIntent === 'send' ? uiText('Sending…') : uiText(submitPlan.sendLabel)}
-                  disabled={!hasPayload || Boolean(busyIntent) || Boolean(initial.shareError)}
-                  onPress={() => submitToThread('send')}
-                />
+      {destination === 'new' ? (
+        <Action
+          wide
+          label={uiText('Continue')}
+          disabled={
+            blocked ||
+            !hasPayload ||
+            !runtime.overviews.some((entry) => entry.connected && entry.snapshot)
+          }
+          onPress={() => setCreating(true)}
+        />
+      ) : (
+        selected &&
+        submitPlan && (
+          <>
+            <Text style={styles.text}>{[selected.title, selected.computerName].join(' · ')}</Text>
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              {submitPlan.primaryIntent === 'queue' && submitPlan.canQueue ? (
+                <>
+                  <View style={{ flex: 1 }}>
+                    <Action
+                      wide
+                      label={
+                        busyIntent === 'queue' ? uiText('Queueing…') : uiText('Queue on thread')
+                      }
+                      disabled={!hasPayload || !canSubmit}
+                      onPress={() => submitToThread('queue')}
+                    />
+                  </View>
+                  {submitPlan.canSend && (
+                    <Action
+                      variant="outline"
+                      label={
+                        busyIntent === 'send' ? uiText('Sending…') : uiText(submitPlan.sendLabel)
+                      }
+                      disabled={!hasPayload || !canSubmit}
+                      onPress={() => submitToThread('send')}
+                    />
+                  )}
+                </>
+              ) : (
+                <>
+                  {submitPlan.canSend && (
+                    <View style={{ flex: 1 }}>
+                      <Action
+                        wide
+                        label={
+                          busyIntent === 'send'
+                            ? uiText('Sending…')
+                            : uiText(
+                                submitPlan.sendLabel === 'Send'
+                                  ? 'Send to thread'
+                                  : submitPlan.sendLabel,
+                              )
+                        }
+                        disabled={!hasPayload || !canSubmit}
+                        onPress={() => submitToThread('send')}
+                      />
+                    </View>
+                  )}
+                  {submitPlan.canQueue && (
+                    <Action
+                      variant="outline"
+                      label={busyIntent === 'queue' ? uiText('Queueing…') : uiText('Queue')}
+                      disabled={!hasPayload || !canSubmit}
+                      onPress={() => submitToThread('queue')}
+                    />
+                  )}
+                </>
               )}
-            </>
-          ) : (
-            <>
-              {submitPlan.canSend && (
-                <View style={{ flex: 1 }}>
-                  <Action
-                    wide
-                    label={
-                      busyIntent === 'send'
-                        ? uiText('Sending…')
-                        : uiText(
-                            submitPlan.sendLabel === 'Send'
-                              ? 'Send to thread'
-                              : submitPlan.sendLabel,
-                          )
-                    }
-                    disabled={!hasPayload || Boolean(busyIntent) || Boolean(initial.shareError)}
-                    onPress={() => submitToThread('send')}
-                  />
-                </View>
-              )}
-              {submitPlan.canQueue && (
-                <Action
-                  variant="outline"
-                  label={busyIntent === 'queue' ? uiText('Queueing…') : uiText('Queue')}
-                  disabled={!hasPayload || Boolean(busyIntent) || Boolean(initial.shareError)}
-                  onPress={() => submitToThread('queue')}
-                />
-              )}
-            </>
-          )}
-        </View>
+            </View>
+          </>
+        )
       )}
     </View>
   )
@@ -406,7 +492,9 @@ export function ShareInboxSheet({
                   }}
                 >
                   <Image
+                    accessible
                     source={{ uri: file.uri }}
+                    accessibilityLabel={uiText('Shared image {value0}', { value0: file.name })}
                     style={{ width: '100%', height: '100%' }}
                     resizeMode="cover"
                   />
@@ -468,97 +556,118 @@ export function ShareInboxSheet({
         />
       </View>
 
-      {!!initial.shareError && <Text style={styles.error}>{initial.shareError}</Text>}
+      {tooLong && (
+        <Text accessibilityRole="alert" style={styles.error}>
+          {uiText('Shared text is too long. Share up to 12,000 characters.')}
+        </Text>
+      )}
+      {!!initial.shareError && (!initial.shareOverflow || !initial.text) && (
+        <Text style={styles.error}>{initial.shareError}</Text>
+      )}
       {!!initial.shareError && initial.shareRetryable !== false && (
         <Action label={uiText('Retry shared files')} secondary onPress={onRetryShare} />
       )}
       {!!error && <Text style={styles.error}>{error}</Text>}
 
-      {/* Thread search & picker */}
-      <SearchField
-        label={uiText('Search threads')}
-        value={query}
-        onChangeText={setQuery}
-        placeholder={uiText('Filter by thread, project, or computer')}
-      />
-
-      {candidates.length === 0 ? (
-        <View style={{ gap: 10, paddingVertical: 8 }}>
-          <Text style={styles.muted}>
-            {allCandidates.length === 0
-              ? uiText('No active threads found on connected computers.')
-              : uiText('No threads match your search.')}
-          </Text>
-          <Action
-            label={uiText('Create new thread instead')}
-            variant="outline"
-            onPress={() => setDestination('new')}
+      {destination === 'existing' && (
+        <>
+          {!!(targetThreadId || selectedKey) && !selected && (
+            <Text accessibilityRole="alert" style={styles.muted}>
+              {uiText(
+                'The thread you chose is not available yet. Wait for its computer to connect, or choose another thread.',
+              )}
+            </Text>
+          )}
+          {/* Thread search & picker */}
+          <SearchField
+            label={uiText('Search threads')}
+            value={query}
+            onChangeText={setQuery}
+            placeholder={uiText('Filter by thread, project, or computer')}
           />
-        </View>
-      ) : (
-        <View
-          style={{
-            backgroundColor: colors.surface,
-            borderRadius: designTokens.radius.card,
-            borderWidth: 1,
-            borderColor: colors.border,
-            overflow: 'hidden',
-          }}
-        >
-          {candidates.slice(0, 25).map((item, idx) => {
-            const isSelected = selected?.key === item.key
-            const statusText = item.running
-              ? item.queueCount > 0
-                ? uiText('Working · {value0} queued', { value0: item.queueCount })
-                : uiText('Working')
-              : item.queueCount > 0
-                ? item.queuePaused
-                  ? uiText('{value0} queued (paused)', { value0: item.queueCount })
-                  : uiText('{value0} queued', { value0: item.queueCount })
-                : item.isPreferred
-                  ? uiText('Current thread')
-                  : ''
-            return (
-              <Pressable
-                key={item.key}
-                accessibilityRole="radio"
-                accessibilityState={{ selected: isSelected }}
+
+          {candidates.length === 0 ? (
+            <View style={{ gap: 10, paddingVertical: 8 }}>
+              <Text style={styles.muted}>
+                {allCandidates.length === 0
+                  ? uiText('No active threads found on connected computers.')
+                  : uiText('No threads match your search.')}
+              </Text>
+              <Action
                 disabled={Boolean(busyIntent)}
-                onPress={() => {
-                  setSelectedKey(item.key)
-                  setError('')
-                }}
-                style={{
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  gap: 10,
-                  paddingHorizontal: 14,
-                  paddingVertical: 11,
-                  backgroundColor: isSelected ? colors.selection : 'transparent',
-                  borderBottomWidth: idx < Math.min(candidates.length, 25) - 1 ? 1 : 0,
-                  borderBottomColor: colors.border,
-                }}
-              >
-                <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                  <Text
-                    numberOfLines={1}
+                label={uiText('Create new thread instead')}
+                variant="outline"
+                onPress={() => setDestination('new')}
+              />
+            </View>
+          ) : (
+            <View
+              style={{
+                backgroundColor: colors.surface,
+                borderRadius: designTokens.radius.card,
+                borderWidth: 1,
+                borderColor: colors.border,
+                overflow: 'hidden',
+              }}
+            >
+              {candidates.slice(0, 25).map((item, idx) => {
+                const isSelected = selected?.key === item.key
+                const statusText = item.running
+                  ? item.queueCount > 0
+                    ? uiText('Working · {value0} queued', { value0: item.queueCount })
+                    : uiText('Working')
+                  : item.queueCount > 0
+                    ? item.queuePaused
+                      ? uiText('{value0} queued (paused)', { value0: item.queueCount })
+                      : uiText('{value0} queued', { value0: item.queueCount })
+                    : item.isPreferred
+                      ? uiText('Current thread')
+                      : ''
+                return (
+                  <Pressable
+                    key={item.key}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected: isSelected }}
+                    disabled={Boolean(busyIntent)}
+                    onPress={() => {
+                      setSelectedKey(item.key)
+                      setError('')
+                    }}
                     style={{
-                      fontSize: 14,
-                      fontWeight: isSelected ? '600' : '500',
-                      color: isSelected ? colors.accent : colors.text,
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 10,
+                      paddingHorizontal: 14,
+                      paddingVertical: 11,
+                      backgroundColor: isSelected ? colors.selection : 'transparent',
+                      borderBottomWidth: idx < Math.min(candidates.length, 25) - 1 ? 1 : 0,
+                      borderBottomColor: colors.border,
                     }}
                   >
-                    {item.title}
-                  </Text>
-                  <Text numberOfLines={1} style={{ fontSize: 12, color: colors.muted }}>
-                    {[item.projectName, item.computerName, statusText].filter(Boolean).join(' · ')}
-                  </Text>
-                </View>
-                {isSelected && <Icon name="check" size={16} color={colors.accent} />}
-              </Pressable>
-            )
-          })}
-        </View>
+                    <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                      <Text
+                        numberOfLines={1}
+                        style={{
+                          fontSize: 14,
+                          fontWeight: isSelected ? '600' : '500',
+                          color: isSelected ? colors.accent : colors.text,
+                        }}
+                      >
+                        {item.title}
+                      </Text>
+                      <Text numberOfLines={1} style={{ fontSize: 12, color: colors.muted }}>
+                        {[item.projectName, item.computerName, statusText]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </Text>
+                    </View>
+                    {isSelected && <Icon name="check" size={16} color={colors.accent} />}
+                  </Pressable>
+                )
+              })}
+            </View>
+          )}
+        </>
       )}
     </Sheet>
   )

@@ -4,6 +4,8 @@ import { isRruleSchedule, nextRruleOccurrence } from './rrule.js'
 import { mcpEventArguments, mcpEventBotId } from './triggers.js'
 import { CronDate, CronExpressionParser } from 'cron-parser'
 import { resolveTaskAgent } from '../workspace.js'
+import { hasAcpLaunch } from '../tasks/acp-harness.js'
+import { builtInAgentPresets } from '../tasks/agent-presets.js'
 import { supportsAccess } from '../auth/access.js'
 import type { Automation, Task, Workspace } from '../workspace.js'
 
@@ -81,6 +83,7 @@ export function automationIssues(
   flow: Automation,
   /** Pass `tasks` to check Bot step targets; clients without thread data skip that check. */
   workspace: Pick<Workspace, 'agents' | 'repositories'> & {
+    agentsFor?: (repositoryId: string) => Workspace['agents']
     tasks?: readonly { id: string; bot?: unknown; archivedAt?: string | null }[]
   },
 ): string[] {
@@ -269,13 +272,17 @@ export function automationIssues(
           errors.push(`Linked project does not support worktrees in ${data.label}.`)
       }
       if (!data.objective.trim()) errors.push(`Add instructions to ${data.label}.`)
-      const agent = resolveTaskAgent({ ...data, id: node.id }, workspace.agents)
+      const agents = workspace.agentsFor?.(data.repositoryId) ?? [
+        ...workspace.agents,
+        ...builtInAgentPresets(),
+      ]
+      const agent = resolveTaskAgent({ ...data, id: node.id }, agents)
       // With no explicit agent or harness, Tasks.create applies the project defaults.
       if (!agent && (data.agentId || data.harness))
         errors.push(`Choose an agent for ${data.label}.`)
       if (agent && !supportsAccess(agent.provider, agent.permission))
         errors.push(`Choose a supported permission mode for ${data.label}.`)
-      if (agent?.provider === 'acp' && !agent.acpInstallationId && !agent.endpoint.trim())
+      if (agent?.provider === 'acp' && !hasAcpLaunch(agent))
         errors.push(`Choose an installed ACP agent or executable for ${data.label}.`)
       if (!workspace.repositories.some((repo) => repo.id === data.repositoryId))
         errors.push(`Choose a repository for ${data.label}.`)

@@ -826,7 +826,7 @@ function MdxDetailsNode({
         <ChevronRight
           className={cn(
             'size-3.5 shrink-0 text-ink-tertiary motion-safe:transition-transform',
-            open && 'rotate-90',
+            open ? 'rotate-90' : 'rtl:rotate-180',
           )}
           aria-hidden="true"
         />
@@ -908,7 +908,7 @@ function MdxFileTreeEntryView({ entry }: { entry: MdxUiFileTreeEntry }) {
         <ChevronRight
           className={cn(
             'size-3 shrink-0 text-ink-tertiary motion-safe:transition-transform',
-            open && 'rotate-90',
+            open ? 'rotate-90' : 'rtl:rotate-180',
           )}
           aria-hidden="true"
         />
@@ -1103,10 +1103,10 @@ function MdxNodeView({
           >
             <div
               className={cn(
-                'h-full rounded-full motion-safe:transition-[width]',
+                'h-full w-full origin-left rounded-full transition-transform motion-reduce:transition-none',
                 toneBarClass[node.tone],
               )}
-              style={{ width: `${pct}%` }}
+              style={{ transform: `scaleX(${pct / 100})` }}
             />
           </div>
           {node.caption && <div className="mt-1.5 text-xs text-ink-secondary">{node.caption}</div>}
@@ -2532,7 +2532,10 @@ function MdxNodeView({
             return (
               <span key={idx} className="inline-flex items-center gap-1">
                 {idx > 0 && (
-                  <ChevronRight className="size-3 text-ink-tertiary" aria-hidden="true" />
+                  <ChevronRight
+                    className="size-3 text-ink-tertiary rtl:rotate-180"
+                    aria-hidden="true"
+                  />
                 )}
                 {item.href && !isLast ? (
                   <a
@@ -2627,7 +2630,7 @@ function MdxNodeView({
               <div key={idx} className="flex items-center gap-2">
                 {idx > 0 && (
                   <ChevronRight
-                    className="size-3.5 shrink-0 text-ink-tertiary"
+                    className="size-3.5 shrink-0 text-ink-tertiary rtl:rotate-180"
                     aria-hidden="true"
                   />
                 )}
@@ -5814,7 +5817,7 @@ function MdxAccordionNode({
                   <ChevronRight
                     className={cn(
                       'size-3.5 shrink-0 text-ink-tertiary transition-transform',
-                      isOpen && 'rotate-90',
+                      isOpen ? 'rotate-90' : 'rtl:rotate-180',
                     )}
                     aria-hidden="true"
                   />

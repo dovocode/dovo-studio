@@ -788,7 +788,7 @@ function TaskRowView({
           className={cn(
             'studio-thread-actions pointer-events-none absolute flex h-6 items-center gap-0.5 text-muted-foreground opacity-0 transition-[opacity,transform] duration-150 ease-out group-hover/task:pointer-events-auto group-hover/task:opacity-100 group-has-[:focus-visible]/task:pointer-events-auto group-has-[:focus-visible]/task:opacity-100 has-[[data-open]]:pointer-events-auto has-[[data-open]]:opacity-100 motion-safe:translate-x-0.5 motion-safe:group-hover/task:translate-x-0 motion-safe:group-has-[:focus-visible]/task:translate-x-0 motion-safe:has-[[data-open]]:translate-x-0 motion-reduce:transition-none',
             compact ? 'top-1.5' : 'top-1',
-            'right-2',
+            'end-2',
           )}
         >
           <TaskLifecycleActions key={owner.runtimeId ?? 'local'} task={task} owner={owner} />

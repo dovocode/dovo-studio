@@ -1,7 +1,8 @@
 import { useCallback, useSyncExternalStore, type Dispatch, type SetStateAction } from 'react'
 
 // Keep only the edited text. Verified source identity scopes persistent comments.
-const drafts = new Map<string, { text: string }>()
+// `superseded` is the stored text that a rejected storage write left behind this entry.
+const drafts = new Map<string, { text: string; superseded?: string | null }>()
 const listeners = new Map<string, Set<() => void>>()
 const notify = (id: string) => listeners.get(id)?.forEach((listener) => listener())
 const commentStorageKey = (key: string) => `dovo.work.comment-draft.${key}`
@@ -26,14 +27,24 @@ function writeComment(key: string, text?: string) {
   }
 }
 
+/** Removes the confirmed comment. Text edited here or in another window since then stays. */
+function clearSubmittedComment(key: string, submitted: string) {
+  const id = key + ':body'
+  const unsaved = drafts.get(id)
+  const stored = readComment(key)
+  const confirmed = unsaved?.text === submitted
+  if (confirmed) drafts.delete(id)
+  if (stored === submitted || (confirmed && stored === unsaved.superseded)) writeComment(key)
+  notify(id)
+}
+
 export function clearWorkDraft(key: string, comment?: { submitted: string }) {
-  if (comment && readComment(key) === comment.submitted) writeComment(key)
+  if (comment) clearSubmittedComment(key, comment.submitted)
   for (const field of drafts.keys())
-    if (field.startsWith(key + ':')) {
+    if (field.startsWith(key + ':') && !(comment && field === key + ':body')) {
       drafts.delete(field)
       notify(field)
     }
-  if (comment) notify(key + ':body')
 }
 export function useWorkDraftText(key: string, field: string, initial: string, persistent = false) {
   const id = key + ':' + field
@@ -68,7 +79,8 @@ export function useWorkDraftText(key: string, field: string, initial: string, pe
       // Successful form submission clears its fields through clearWorkDraft.
       const saved = persistent && writeComment(key, value === initial ? undefined : value)
       // Keep a local override when the browser rejects a storage write.
-      if (!saved && (value !== initial || persistent)) drafts.set(id, { text: value })
+      if (!saved && (value !== initial || persistent))
+        drafts.set(id, { text: value, ...(persistent && { superseded: readComment(key) }) })
       notify(id)
     },
     [id, initial, key, persistent, read],

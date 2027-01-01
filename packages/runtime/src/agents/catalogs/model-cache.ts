@@ -402,12 +402,18 @@ export class ModelCatalogCache {
   ) {
     if (this.revalidating.has(key) || this.pending.has(key)) return
     if (this.pending.size + this.revalidating.size >= limit) return
+    const generation = this.entries.get(key)
     const task = Promise.resolve()
       .then(load)
       .then((loaded) => {
         const value = decode(modelCatalogSchema, loaded)
         validate()
-        if (!value.models.length) return
+        if (
+          this.entries.get(key) !== generation ||
+          !value.models.length ||
+          value.supplementalModelsUnavailable
+        )
+          return
         const now = Date.now()
         const changed = catalogContentSignature(value) !== previousSignature
         this.entries.set(key, { loadedAt: now, expires: now + ttl, value })
@@ -460,7 +466,7 @@ export class ModelCatalogCache {
       .then((loaded) => {
         const value = decode(modelCatalogSchema, loaded)
         validate()
-        if (value.models.length) {
+        if (value.models.length && !value.supplementalModelsUnavailable) {
           const loadedAt = Date.now()
           this.entries.set(key, { loadedAt, expires: loadedAt + ttl, value })
           this.trim(this.entries)

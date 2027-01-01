@@ -61,6 +61,7 @@ function PageContent({ extensionId, pageId }: { extensionId: string; pageId: str
       <ExtensionComponents
         entry={entry}
         contribution={page}
+        heading="h2"
         save={(settings) => state.saveSettings(entry, settings)}
       />
     </div>

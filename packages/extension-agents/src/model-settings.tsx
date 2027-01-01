@@ -1,5 +1,6 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useAppPreferences, updateAppPreferences } from '@dovo/studio-core'
+import { errorText } from '@dovo/extension-tasks/error-text'
 import {
   Badge,
   Button,
@@ -161,9 +162,7 @@ export function ModelSettings({
                     setError('')
                     void request('/api/agents/models/reset', {}, runtimeDefaultsSchema)
                       .then(refreshRuntimes)
-                      .catch((error: unknown) =>
-                        setError(error instanceof Error ? error.message : String(error)),
-                      )
+                      .catch((error: unknown) => setError(errorText(error)))
                       .finally(() => setResetting(false))
                   }}
                 >

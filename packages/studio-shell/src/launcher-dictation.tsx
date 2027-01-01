@@ -364,6 +364,10 @@ export function LauncherDictation({
     return words.length
   }, [transcript])
   const downloading = installing || status?.downloading === true
+  const downloadPercent =
+    status && downloading
+      ? dictationDownloadProgress(status.downloaded, status.downloadingModelId ?? activeModel.id)
+      : 0
 
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.nativeEvent.isComposing) return
@@ -657,23 +661,12 @@ export function LauncherDictation({
                     Downloading{' '}
                     {resolveDictationModel(status.downloadingModelId ?? activeModel.id).name}…
                   </span>
-                  <span className="font-mono tabular-nums">
-                    {dictationDownloadProgress(
-                      status.downloaded,
-                      status.downloadingModelId ?? activeModel.id,
-                    )}
-                    %
-                  </span>
+                  <span className="font-mono tabular-nums">{downloadPercent}%</span>
                 </div>
                 <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-l3">
                   <div
-                    className="h-full rounded-full bg-ink-accent transition-[width] duration-200"
-                    style={{
-                      width: `${dictationDownloadProgress(
-                        status.downloaded,
-                        status.downloadingModelId ?? activeModel.id,
-                      )}%`,
-                    }}
+                    className="h-full w-full origin-left rounded-full bg-ink-accent transition-transform duration-200 motion-reduce:transition-none"
+                    style={{ transform: `scaleX(${downloadPercent / 100})` }}
                   />
                 </div>
               </div>

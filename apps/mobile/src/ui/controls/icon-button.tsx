@@ -16,6 +16,7 @@ import { Icon, type IconName } from './icon'
 import { NativeIcon, NativeMenuButton } from './native-icon'
 import type { MenuAction } from './action-menu'
 import { useRef } from 'react'
+import { touchTarget } from '../touch-target'
 import { useLiquidGlass } from '../layout/floating-chrome'
 import { useTheme } from '../theme'
 
@@ -208,11 +209,12 @@ export function IconButton(props: IconButtonProps) {
     disabled,
     prominent,
     selected,
-    size = 44,
+    size: requestedSize = 44,
     variant = 'plain',
     destructive = false,
     color,
   } = props
+  const size = requestedSize === 48 ? 48 : touchTarget
   if (Platform.OS === 'ios' && menuActions) {
     return (
       <NativeActionMenu
@@ -296,7 +298,6 @@ export function IconButton(props: IconButtonProps) {
                     : colors.surface,
         borderWidth: variant !== 'bordered' ? 0 : highContrast ? 1 : StyleSheet.hairlineWidth,
         borderColor: colors.border,
-        opacity: disabled ? 0.4 : 1,
         transform: [
           { scale: pressed && (selected || prominent || variant === 'filled') ? 0.96 : 1 },
         ],
@@ -311,7 +312,11 @@ export function IconButton(props: IconButtonProps) {
                 borderRadius: size,
                 alignItems: 'center',
                 justifyContent: 'center',
-                backgroundColor: destructive ? colors.error : colors.action,
+                backgroundColor: disabled
+                  ? colors.selection
+                  : destructive
+                    ? colors.error
+                    : colors.action,
               }
             : undefined
         }
@@ -321,16 +326,18 @@ export function IconButton(props: IconButtonProps) {
           size={icon === 'stop' ? 18 : 20}
           filled={icon === 'stop'}
           color={
-            variant === 'filled'
-              ? destructive
-                ? colors.onError
-                : colors.onAccent
-              : (color ??
-                (variant === 'bordered' && prominent && !disabled
-                  ? colors.onAccent
-                  : selected
-                    ? colors.accent
-                    : colors.text))
+            disabled
+              ? colors.muted
+              : variant === 'filled'
+                ? destructive
+                  ? colors.onError
+                  : colors.onAccent
+                : (color ??
+                  (variant === 'bordered' && prominent && !disabled
+                    ? colors.onAccent
+                    : selected
+                      ? colors.accent
+                      : colors.text))
           }
         />
       </View>

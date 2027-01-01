@@ -24,6 +24,8 @@ import {
   type LanDiscoveredRuntime,
 } from '@dovo/protocol'
 import { ComputerUpdates } from './computer-updates'
+import { describeRecoveredEdit } from './recovered-edit'
+import { RecoveredEditDetails } from './recovered-edit-details'
 import { Effect, Schema } from 'effect'
 import { runtimeRequestEffect } from '@dovo/studio-core'
 import { useApplicationState } from '@dovo/studio-core/state'
@@ -61,6 +63,18 @@ import {
   DropdownMenu,
   cn,
 } from '@dovo/studio-ui'
+/** The recovered edits of one computer, while their dialog is open. */
+type RecoveredEdits = {
+  owner: RuntimeProfile
+  edits: readonly WorkspaceRecovery[]
+  nextCursor?: string
+  warnings: readonly string[]
+}
+
+function recoveredEditTitle(edit: WorkspaceRecovery): string {
+  const { record, fields } = describeRecoveredEdit(edit)
+  return [record, fields.map((field) => field.label).join(', ')].filter(Boolean).join(' · ')
+}
 function classifyRuntimeTransport(connection: RuntimeConnection): {
   label: string
   tone: string
@@ -292,10 +306,7 @@ export function PairingClient({
     discardMutations,
   } = useSelectedWorkspace(selectPairingClient, samePairingClientSelection)
   const runtimes = orderRuntimeOverviews(rawRuntimes, pinOverrides)
-  const [recoveryCursor, setRecoveryCursor] = useApplicationState<string | undefined>(undefined)
-  const [recoveryOwner, setRecoveryOwner] = useApplicationState<RuntimeProfile | null>(null)
-  const [recoveryWarnings, setRecoveryWarnings] = useApplicationState<string[]>([])
-  const [recoveries, setRecoveries] = useApplicationState<WorkspaceRecovery[] | null>(null)
+  const [recovery, setRecovery] = useApplicationState<RecoveredEdits | null>(null)
   const [address, setAddress] = useApplicationState(''),
     [name, setName] = useApplicationState('My computer'),
     [code, setCode] = useApplicationState(''),
@@ -335,11 +346,15 @@ export function PairingClient({
       setLanScanning(false)
     }
   }, [lanDiscoveryHost, lanScanning, readRuntime])
+  const lanDiscoveryHostId = lanDiscoveryHost?.profile.id
+  const scannedOnOpen = useRef(new Set<string>())
   useEffect(() => {
-    if (open && lanDiscoveryHost && !lanScanned && !lanScanning) {
+    if (!open) scannedOnOpen.current.clear()
+    else if (lanDiscoveryHostId && !lanScanning && !scannedOnOpen.current.has(lanDiscoveryHostId)) {
+      scannedOnOpen.current.add(lanDiscoveryHostId)
       void scanLan()
     }
-  }, [open, lanDiscoveryHost, lanScanned, lanScanning, scanLan])
+  }, [open, lanDiscoveryHostId, lanScanning, scanLan])
   useEffect(() => {
     if (discovered) {
       setAddress(discovered.address)
@@ -389,7 +404,7 @@ export function PairingClient({
     let stopped = false
     const poll = Effect.gen(function* () {
       if (Date.parse(pending.expiresAt) <= Date.now()) {
-        setError('This pairing request expired. Generate a new code on the host.')
+        setError('This pairing request expired. Generate a new code on that computer.')
         setPending(null)
         return
       }
@@ -428,7 +443,7 @@ export function PairingClient({
           setError('')
         }
       } else if (result.status === 'denied') {
-        setError('The host declined this device. Generate a new code to try again.')
+        setError('The computer declined this device. Generate a new code to try again.')
         setPending(null)
       } else setError('')
     })
@@ -460,6 +475,28 @@ export function PairingClient({
     } finally {
       setBusy(false)
     }
+  }
+  const loadOlderEdits = async (shown: RecoveredEdits) => {
+    if (!shown.nextCursor) return
+    const older = await readRuntime(
+      shown.owner,
+      '/api/workspace/recovered-edits?cursor=' + encodeURIComponent(shown.nextCursor),
+      undefined,
+      workspaceRecoveriesSchema,
+      'GET',
+    )
+    // Closing the dialog or opening another computer replaces the edits this page belongs to.
+    setRecovery((current) =>
+      current === shown
+        ? {
+            ...shown,
+            edits: [
+              ...new Map([...shown.edits, ...older.edits].map((edit) => [edit.id, edit])).values(),
+            ],
+            nextCursor: older.nextCursor,
+          }
+        : current,
+    )
   }
   const openNewConnection = () => {
     setError('')
@@ -801,10 +838,12 @@ export function PairingClient({
                                 workspaceRecoveriesSchema,
                                 'GET',
                               )
-                              setRecoveries(value.edits)
-                              setRecoveryCursor(value.nextCursor)
-                              setRecoveryOwner(entry.profile)
-                              setRecoveryWarnings(value.warnings ?? [])
+                              setRecovery({
+                                owner: entry.profile,
+                                edits: value.edits,
+                                nextCursor: value.nextCursor,
+                                warnings: value.warnings ?? [],
+                              })
                             })
                           }
                         >
@@ -1018,8 +1057,8 @@ export function PairingClient({
           <DialogDescription className="shrink-0">
             {replaceId &&
               'Pair the new address using a fresh code from the same computer. The saved connection stays unchanged until pairing succeeds. '}
-            On the host, generate a pairing code in Devices & runtime or run the pair command. Use
-            an address reachable from this device.
+            On the computer you want to connect, open Devices & runtime and generate a pairing code,
+            or run the pair command. Use an address this device can reach.
           </DialogDescription>
           <form
             className="flex min-h-0 flex-1 flex-col gap-4"
@@ -1062,7 +1101,7 @@ export function PairingClient({
                   <div className="flex items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
                       <Radar aria-hidden="true" className="size-3.5 text-primary" />
-                      Nearby LAN runtimes (mDNS)
+                      Computers on this network
                     </span>
                     <Button
                       type="button"
@@ -1072,7 +1111,7 @@ export function PairingClient({
                       disabled={lanScanning || !!pending || busy}
                       onClick={() => void scanLan()}
                     >
-                      {lanScanning ? 'Scanning…' : 'Scan LAN'}
+                      {lanScanning ? 'Scanning…' : 'Scan network'}
                     </Button>
                   </div>
                   {lanScanError && (
@@ -1107,8 +1146,7 @@ export function PairingClient({
                     lanScanned &&
                     !lanScanning && (
                       <p className="text-micro text-muted-foreground">
-                        No nearby LAN runtimes advertised yet. Enter an HTTP or VPN address manually
-                        below.
+                        No computers found on this network. Enter a LAN or VPN address below.
                       </p>
                     )
                   )}
@@ -1128,8 +1166,8 @@ export function PairingClient({
                 />
               </FormField>
               <p className="-mt-2 text-xs text-muted-foreground">
-                Use the computer’s LAN or VPN address, or its loopback address if the runtime is on
-                this computer. HTTP and optional HTTPS are supported.
+                Use the computer’s LAN or VPN address, or its loopback address if Dovo runs on this
+                computer. HTTP works, and HTTPS is optional.
               </p>
               <FormField label="This device’s name">
                 <Input
@@ -1155,7 +1193,7 @@ export function PairingClient({
               </FormField>
               {pending && (
                 <p role="status" className="text-xs text-muted-foreground">
-                  Connecting… If this code requires approval, approve this device on the host.
+                  Connecting… If this code requires approval, approve this device on that computer.
                 </p>
               )}
               {error && (
@@ -1169,67 +1207,49 @@ export function PairingClient({
                 {uiText('Cancel')}
               </Button>
               <Button disabled={busy || !!pending}>
-                {pending ? uiText('Connecting…') : 'Connect runtime'}
+                {pending ? uiText('Connecting…') : 'Connect computer'}
               </Button>
             </div>
           </form>
         </DialogContent>
       </Dialog>
       <Dialog
-        open={recoveries !== null}
+        open={recovery !== null}
         onOpenChange={(open) => {
-          if (!open) setRecoveries(null)
+          if (!open) setRecovery(null)
         }}
       >
         <DialogContent className="flex max-h-[85dvh] flex-col overflow-hidden">
           <DialogTitle className="shrink-0">Recovered edits</DialogTitle>
           <DialogDescription className="shrink-0">
-            Conflicting edits are saved here while the runtime value stays in use. Select and copy
-            an edit to recover it.
+            These edits did not apply, so the computer kept its own values. Copy anything you still
+            need.
           </DialogDescription>
-          {recoveryWarnings.map((warning) => (
+          {recovery?.warnings.map((warning) => (
             <p key={warning} role="status" className="shrink-0">
               {warning}
             </p>
           ))}
           <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain pr-1">
-            {recoveries?.length === 0 && <p>No recovered edits.</p>}
-            {recoveries?.map((edit) => (
+            {recovery?.edits.length === 0 && <p>No recovered edits.</p>}
+            {recovery?.edits.map((edit) => (
               <Disclosure
                 key={edit.id}
                 title={
-                  <>
-                    {edit.createdAt} · {edit.patch.collection}/{edit.patch.id}
-                  </>
+                  <span className="flex min-w-0 flex-col text-left">
+                    <span>{recoveredEditTitle(edit)}</span>
+                    <span className="break-all text-micro font-normal text-muted-foreground">
+                      {edit.createdAt} · {edit.patch.collection}/{edit.patch.id}
+                    </span>
+                  </span>
                 }
               >
-                <pre className="whitespace-pre-wrap break-all text-xs select-text">
-                  {JSON.stringify(edit, null, 2)}
-                </pre>
+                <RecoveredEditDetails edit={edit} />
               </Disclosure>
             ))}
           </div>
-          {recoveryCursor && recoveryOwner && (
-            <Button
-              disabled={busy}
-              onClick={() =>
-                void act(async () => {
-                  const value = await readRuntime(
-                    recoveryOwner,
-                    '/api/workspace/recovered-edits?cursor=' + encodeURIComponent(recoveryCursor),
-                    undefined,
-                    workspaceRecoveriesSchema,
-                    'GET',
-                  )
-                  setRecoveries((previous) => [
-                    ...new Map(
-                      [...(previous ?? []), ...value.edits].map((edit) => [edit.id, edit]),
-                    ).values(),
-                  ])
-                  setRecoveryCursor(value.nextCursor)
-                })
-              }
-            >
+          {recovery?.nextCursor && (
+            <Button disabled={busy} onClick={() => void act(() => loadOlderEdits(recovery))}>
               Load older edits
             </Button>
           )}

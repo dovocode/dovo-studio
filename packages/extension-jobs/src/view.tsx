@@ -5,6 +5,7 @@ import {
   resolveRuntimeTarget,
   runtimeComputerName,
   runtimeReachability,
+  type RuntimeTarget,
 } from '@dovo/protocol'
 import { PageHeader, SidebarHeader, useLeftSidebar, useSidebarKeyboard } from '@dovo/studio-ui'
 import { SearchField } from '@dovo/studio-ui/search-field'
@@ -82,6 +83,13 @@ const remembered: {
   attentionOnly: false,
   scroll: 0,
   selected: null,
+}
+type PauseUndo = {
+  /** The computer and pairing that made the change. Undo never applies to another one. */
+  runtime: RuntimeTarget
+  automationId: string
+  name: string
+  previousEnabled: boolean
 }
 type Creation = {
   example?: { starter: AutomationStarterExample; repositoryId: string }
@@ -212,11 +220,9 @@ export default function JobsView({ entityId, automationTarget, navigationKey }: 
   const [enabledFilter, setEnabledFilter] = useApplicationState<JobsEnabledFilter>(
     initialPrefs.enabledFilter,
   )
-  const [pauseUndo, setPauseUndo] = useApplicationState<{
-    automationId: string
-    name: string
-    previousEnabled: boolean
-  } | null>(null)
+  const [pauseUndo, setPauseUndo] = useApplicationState<PauseUndo | null>(null)
+  const activePauseUndo =
+    pauseUndo && isActiveRuntime(pauseUndo.runtime, activeRuntimeId, connection) ? pauseUndo : null
   const list = useRef<HTMLElement>(null)
   useLayoutEffect(() => {
     if (list.current) list.current.scrollTop = remembered.scroll
@@ -295,14 +301,19 @@ export default function JobsView({ entityId, automationTarget, navigationKey }: 
     }))
     try {
       await flush()
-      setPauseUndo({ automationId: row.flow.id, name: row.flow.name, previousEnabled })
+      setPauseUndo({
+        runtime: row.runtime.profile,
+        automationId: row.flow.id,
+        name: row.flow.name,
+        previousEnabled,
+      })
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause))
     }
   }
   const undoPauseToggle = async () => {
-    if (!pauseUndo || !connected) return
-    const target = pauseUndo
+    if (!activePauseUndo || !connected) return
+    const target = activePauseUndo
     setPauseUndo(null)
     setWorkspace((current) => ({
       ...current,
@@ -628,14 +639,14 @@ export default function JobsView({ entityId, automationTarget, navigationKey }: 
                   </p>
                 </div>
               )}
-              {pauseUndo && (
+              {activePauseUndo && (
                 <div
                   role="status"
                   className="mx-auto mt-2 flex w-full max-w-4xl items-center justify-between gap-2 rounded-[var(--radius-control)] border border-border-hairline bg-surface-l2 px-3 py-1.5 text-xs"
                 >
                   <span>
-                    {pauseUndo.previousEnabled ? 'Paused' : 'Resumed'} triggers for{' '}
-                    <strong>{pauseUndo.name}</strong>.
+                    {activePauseUndo.previousEnabled ? 'Paused' : 'Resumed'} triggers for{' '}
+                    <strong>{activePauseUndo.name}</strong>.
                   </span>
                   <div className="flex items-center gap-1">
                     <Button
@@ -643,6 +654,7 @@ export default function JobsView({ entityId, automationTarget, navigationKey }: 
                       size="sm"
                       variant="outline"
                       className="h-6 gap-1 px-2 text-micro"
+                      disabled={!connected}
                       onClick={() => void undoPauseToggle()}
                     >
                       <Undo2 className="size-3" aria-hidden="true" />
@@ -825,7 +837,7 @@ export default function JobsView({ entityId, automationTarget, navigationKey }: 
                                       isCompleted
                                         ? 'bg-status-success'
                                         : isRunning
-                                          ? 'animate-pulse bg-current'
+                                          ? 'bg-current motion-safe:animate-pulse'
                                           : 'bg-current',
                                     )}
                                   />

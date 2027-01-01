@@ -1,3 +1,4 @@
+/// <reference types="node" />
 import { createHash } from 'node:crypto'
 import { expect, it, vi } from 'vite-plus/test'
 import { ModelCatalogCache, type ModelCatalogCacheScope } from './model-catalog-cache.js'
@@ -68,6 +69,7 @@ it('single-flights before asynchronous hydration and caches nonempty live succes
   await cache.load(scope(), request)
   expect(request).toHaveBeenCalledTimes(1)
   expect(cache.peek(scope())).toEqual(catalog)
+  expect(cache.peekLive(scope())).toEqual(catalog)
   await cache.load(scope(), request, true)
   expect(request).toHaveBeenCalledTimes(2)
 })
@@ -85,6 +87,7 @@ it('restores stale presentation across reload and runtime restart, immediately i
   await restored.ensure(scope('boot-2', 'logical-runtime/account-private'))
   expect(restored.peek(scope('boot-2', 'logical-runtime/account-private'))).toEqual(safe)
   expect(restored.isFresh(scope('boot-2', 'logical-runtime/account-private'))).toBe(false)
+  expect(restored.peekLive(scope('boot-2', 'logical-runtime/account-private'))).toBeNull()
   const server = vi.fn<() => Promise<Catalog | null>>(async () => null)
   const live = vi.fn<() => Promise<Catalog>>(async () => catalog)
   await restored.load(scope('boot-2', 'logical-runtime/account-private'), live, false, server)
@@ -145,6 +148,7 @@ it('retains last-good names with failed/empty discovery, strips live fields and 
     ),
   ).rejects.toThrow('Sign in required')
   expect(cache.peek(scope())).toEqual(safe)
+  expect(cache.peekLive(scope())).toBeNull()
   expect(cache.isFresh(scope())).toBe(false)
   const empty = vi.fn<() => Promise<Catalog>>(async () => ({ models: [] }))
   expect(await cache.load(scope(), empty)).toEqual(safe)
@@ -161,10 +165,12 @@ it('keeps newly discovered live controls even when no models are advertised, wit
   const controls = { models: [], private: 'new-live-controls' }
   await cache.load(scope(), async () => controls)
   expect(cache.peek(scope())).toEqual(controls)
+  expect(cache.peekLive(scope())).toEqual(controls)
   expect(cache.isFresh(scope())).toBe(false)
   await cache.load(scope(), async () => catalog)
   await cache.load(scope(), async () => controls, true)
   expect(cache.peek(scope())).toEqual({ ...controls, models: catalog.models })
+  expect(cache.peekLive(scope())).toBe(controls)
   expect(cache.isFresh(scope())).toBe(false)
 })
 
@@ -276,9 +282,11 @@ it('bounds retained catalog bytes and in-flight work without losing single-fligh
 
 it('exposes only safe presentation as soon as a live TTL expires, even before another load', async () => {
   const { cache } = setup()
-  await cache.load(scope(), async () => catalog)
-  const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 300001)
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(1000)
   try {
+    await cache.load(scope(), async () => catalog)
+    clock.mockReturnValue(301001)
+    expect(cache.peekLive(scope())).toBeNull()
     expect(cache.isFresh(scope())).toBe(false)
     expect(cache.peek(scope())).toEqual(safe)
     expect(cache.peek(scope())?.private).toBeUndefined()

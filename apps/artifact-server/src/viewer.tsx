@@ -11,6 +11,7 @@ import {
 } from '@dovo/protocol'
 import {
   Button,
+  HostedBrand,
   Input,
   Card,
   Badge,
@@ -515,7 +516,12 @@ function App() {
           })}
         </div>
         {createdLink && (
-          <CopyLink url={createdLink} label="Shareable artifact link" action={action} />
+          <CopyLink
+            key={createdLink}
+            url={createdLink}
+            label="Shareable artifact link"
+            action={action}
+          />
         )}{' '}
         {access.links.map((share) => (
           <div className="row" key={share.id}>
@@ -582,10 +588,7 @@ function App() {
   return (
     <div className={publication ? 'app-shell app-shell--viewer' : 'app-shell'}>
       <header className="site-header">
-        <a className="brand" href="/" aria-label="Dovo Artifacts home">
-          dovo<span className="brand-divider">/</span>
-          <span className="brand-product">Artifacts</span>
-        </a>
+        <HostedBrand product="Artifacts" />
         {publication && (
           <div className="artifact-title">
             <h1 title={publication.publication.title}>{publication.publication.title}</h1>
@@ -630,7 +633,7 @@ function App() {
               <p>
                 {id
                   ? 'Sign in with the account that was invited, or ask the owner to share access.'
-                  : 'A dedicated space for the reports, prototypes and ideas you share.'}
+                  : 'Open a report or prototype to view it or manage who can access it.'}
               </p>
             </div>
             {!accountOpen && (!session || id) && (

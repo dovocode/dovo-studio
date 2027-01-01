@@ -640,6 +640,9 @@
       display: none;
     }
   }
+  body:has(.dovo-dialog-content[data-open] .studio-task-sidebar) .studio-composer-activity-anchor {
+    visibility: hidden;
+  }
   .studio-composer-activity-anchor {
     display: flex;
     justify-content: center;
@@ -1023,7 +1026,7 @@
     color: var(--ink-primary);
   }
 
-  /* Stop control rotating conic ring (uses currentColor for alpha mask, zero #000) */
+  /* Use currentColor for the stop button ring mask. */
   .task-composer [data-composer-stop] {
     background-image: none;
     overflow: visible;
@@ -1372,15 +1375,19 @@
     }
   }
 
-  /* Reduced motion collapses all CSS transitions/animations cleanly across every layer (zero !important) */
-  :root[data-motion='reduce'] :is(*, *::before, *::after) {
+  /* Apply reduced motion to generated content as well as elements. */
+  :root[data-motion='reduce'] *,
+  :root[data-motion='reduce'] *::before,
+  :root[data-motion='reduce'] *::after {
     animation-duration: 0ms;
     animation-iteration-count: 1;
     transition-duration: 0ms;
     scroll-behavior: auto;
   }
   @media (prefers-reduced-motion: reduce) {
-    :root :is(*, *::before, *::after) {
+    :root *,
+    :root *::before,
+    :root *::after {
       animation-duration: 0ms;
       animation-iteration-count: 1;
       transition-duration: 0ms;

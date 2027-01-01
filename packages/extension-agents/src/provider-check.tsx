@@ -14,6 +14,7 @@ import {
   type ProviderStatus,
   type WorkspaceContextValue,
 } from '@dovo/studio-core'
+import { errorText } from '@dovo/extension-tasks/error-text'
 import { useSelectedWorkspace } from './workspace-selector'
 import { Button } from '@dovo/studio-ui'
 import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
@@ -205,7 +206,7 @@ export function ProviderCheck({
       responses.provider,
     )
       .then(setResult)
-      .catch((error: unknown) => setError(error instanceof Error ? error.message : String(error)))
+      .catch((error: unknown) => setError(errorText(error)))
       .finally(() => setBusy(false))
   }
   const copyCommand = () => {

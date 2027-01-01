@@ -33,6 +33,16 @@ function fixture() {
     },
   }
 }
+it('points to Speech & dictation before starting capture without a model', async () => {
+  const f = fixture()
+  f.bridge.status = async () => ({ engine: true, model: false, downloading: false, downloaded: 0 })
+  await dictationSession.start(f.options)
+  expect(dictationSession.read()).toMatchObject({
+    phase: 'error',
+    error: expect.stringContaining('Settings → Conversation & input → Speech & dictation'),
+  })
+  expect(f.bridge.start).not.toHaveBeenCalled()
+})
 it('keeps the original destination through navigation and retains text when its draft is no longer mounted', async () => {
   const f = fixture()
   await dictationSession.start(f.options)

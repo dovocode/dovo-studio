@@ -3,6 +3,8 @@ import { sha256 } from '@noble/hashes/sha2.js'
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js'
 import {
   composerModelReference,
+  modelDiscoveryInput,
+  type AgentDiscovery,
   matchedModelMentionReasoningLevels,
   modelMentionQueryWords,
   modelMentionLabel,
@@ -44,9 +46,7 @@ export type ModelMentionScopeInput = {
   > | null
   taskId: string
   repositoryId?: string
-  agents?: readonly (Pick<Agent, 'id' | 'name'> &
-    HarnessBrandTarget &
-    Partial<Pick<Agent, 'configDirectory' | 'env' | 'envSecrets' | 'model'>>)[]
+  agents?: readonly (Pick<Agent, 'id' | 'name'> & AgentDiscovery)[]
 }
 
 export type ModelMentionRequester = (
@@ -93,18 +93,7 @@ export function modelMentionScopeKey(input: ModelMentionScopeInput): string {
     .map((item) => [item.id, item.name, item.version, item.installedAt, !!item.needsRepair])
   const agents = [...(input.agents ?? [])]
     .sort((a, b) => a.id.localeCompare(b.id))
-    .map((agent) => [
-      agent.id,
-      agent.name,
-      agent.provider,
-      agent.acpInstallationId ?? '',
-      agent.endpoint ?? '',
-      agent.executablePath ?? '',
-      agent.configDirectory ?? '',
-      agent.args ?? [],
-      sortedEntries(agent.env),
-      sortedEntries(agent.envSecrets),
-    ])
+    .map((agent) => [agent.id, agent.name, modelDiscoveryInput(agent)])
   const payload = [
     'model-mentions-v1',
     input.activeRuntimeId ?? '',

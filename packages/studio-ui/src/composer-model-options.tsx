@@ -260,7 +260,7 @@ export function ComposerEffortColumn({
             })}
           </div>
         )}
-        {!automatic && efforts.length === 0 && !loading && (
+        {!automatic && catalog && efforts.length === 0 && !loading && !error && (
           <p className="px-1 pt-2 text-xs text-ink-secondary @lg:px-2.5">
             No effort levels advertised.
           </p>
@@ -341,7 +341,8 @@ export function ComposerPickerDaybreak({
               disabled={
                 choice.id !== '' &&
                 choice.id !== 'standard' &&
-                !catalog?.codex?.daybreakPrograms.some((program) => program === choice.id)
+                !!catalog?.codex &&
+                !catalog.codex.daybreakPrograms.some((program) => program === choice.id)
               }
             >
               {choice.name}

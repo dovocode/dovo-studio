@@ -33,6 +33,9 @@ export function currentRuntimeOverview(
   overview: RuntimeOverview | undefined,
 ) {
   if (!overview || !resolveRuntimeTarget([profile], overview.profile)) return undefined
+  const observedId = overview.snapshot?.runtimeId ?? overview.profile.connection.runtimeId
+  if (observedId && profile.connection.runtimeId && observedId !== profile.connection.runtimeId)
+    return undefined
   return overview.profile === profile ? overview : { ...overview, profile }
 }
 

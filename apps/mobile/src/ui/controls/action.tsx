@@ -1,6 +1,7 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Platform, Pressable } from 'react-native'
 import { Text } from '../content/text'
+import { touchTarget } from '../touch-target'
 import { IconButton } from './icon-button'
 import { buttonBevel } from './button-bevel'
 import { flushPressFill } from './press-fill'
@@ -79,12 +80,12 @@ function TextAction({
       }
       onPress={onPress}
       style={({ pressed }) => ({
-        minWidth: 44,
+        minWidth: touchTarget,
         maxWidth: '100%',
         flexShrink: 1,
         alignSelf: wide ? 'stretch' : 'flex-start',
-        minHeight: compact ? 42 : wide ? 50 : 44,
-        // Text-only actions align with the content they belong to; the hit area stays 44pt.
+        minHeight: wide ? 50 : touchTarget,
+        // Text-only actions align with the content they belong to; the hit area stays full size.
         paddingHorizontal: flush ? 0 : compact ? 14 : 16,
         paddingVertical: compact ? 9 : 10,
         alignItems: 'center',
@@ -93,9 +94,11 @@ function TextAction({
         borderWidth: variant === 'outline' ? 1 : 0,
         borderColor: colors.border,
         backgroundColor: filled
-          ? danger
-            ? colors.error
-            : colors.action
+          ? disabled
+            ? colors.selection
+            : danger
+              ? colors.error
+              : colors.action
           : variant === 'outline'
             ? pressed
               ? colors.selection
@@ -104,7 +107,6 @@ function TextAction({
               ? colors.selection
               : 'transparent',
         boxShadow: !raised || pressed ? 'none' : buttonBevel(mode, filled ? 'solid' : 'neutral'),
-        opacity: disabled ? 0.4 : 1,
         ...(flush && pressed ? flushPressFill(colors.selection) : {}),
         transform: [{ translateY: (raised || filled) && !disabled && pressed ? 1 : 0 }],
       })}
@@ -113,15 +115,17 @@ function TextAction({
         style={{
           fontSize: compact ? 14 : 15,
           fontWeight: '600',
-          color: !filled
-            ? danger
-              ? colors.error
-              : variant === 'outline'
-                ? colors.text
-                : colors.accent
-            : danger
-              ? colors.onError
-              : colors.onAccent,
+          color: disabled
+            ? colors.muted
+            : !filled
+              ? danger
+                ? colors.error
+                : variant === 'outline'
+                  ? colors.text
+                  : colors.accent
+              : danger
+                ? colors.onError
+                : colors.onAccent,
           textAlign: 'center',
         }}
       >

@@ -117,8 +117,11 @@ public final class DovoKeyboardCommandsView: ExpoView {
   private var jumpCommands: [UIKeyCommand] {
     guard enabledCommands.contains("jump") else { return [] }
     return (1...9).flatMap { number in
-      [UIKeyModifierFlags.command, .control].map {
-        UIKeyCommand(input: String(number), modifierFlags: $0, action: #selector(jump(_:)))
+      [UIKeyModifierFlags.command, .control].map { modifier in
+        let jump = UIKeyCommand(input: String(number), modifierFlags: modifier, action: #selector(jump(_:)))
+        // iPadOS lists titled commands when Cmd is held. Title one of the two equal shortcuts.
+        if modifier == .command { jump.discoverabilityTitle = "Open thread \(number)" }
+        return jump
       }
     }
   }

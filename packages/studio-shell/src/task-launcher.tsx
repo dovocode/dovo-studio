@@ -1,5 +1,6 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import type { StudioCommand } from '@dovo/studio-core'
+import { matchesPairing, usePairingKey } from './runtime-pairing'
 import { useLauncherCatalog } from './launcher-catalog'
 import { orderRuntimeProfiles, usePinnedRuntimeOverrides } from './runtime-pins'
 import { createPortal } from 'react-dom'
@@ -51,7 +52,6 @@ import {
   evaluateDraftPrefillConflict,
   launcherDefaultAgent,
   resolveDraftPrefillConflict,
-  resolveRuntimeTarget,
   type DraftPrefillExisting,
   type DraftPrefillIncoming,
   type LauncherAgent,
@@ -276,11 +276,18 @@ export function TaskLauncherForm({
   const [open, setOpen] = useState(true)
   const input = useRef<HTMLTextAreaElement>(null)
   const [runtimeId, setRuntimeId] = useState(activeRuntimeId ?? '')
-  const [snapshot, setSnapshot] = useState<RuntimeSnapshot | null>(null)
+  const selectedProfile = runtimeRegistry.profiles.find((profile) => profile.id === runtimeId)
+  const pairing = usePairingKey(selectedProfile)
+  const [loaded, setLoaded] = useState<{
+    pairing: string
+    snapshot: RuntimeSnapshot
+    live: boolean
+  } | null>(null)
+  const snapshot = loaded?.pairing === pairing ? loaded.snapshot : null
   const [repositoryId, setRepositoryId] = useState('')
   const [projectMode, setProjectMode] = useState<'auto' | 'manual' | undefined>()
-  const [selection, setSelection] = useState<LauncherAgent | null>(null)
-  const [loadedRuntimeId, setLoadedRuntimeId] = useState('')
+  const [manual, setManual] = useState<{ pairing: string; agent: LauncherAgent } | null>(null)
+  const manualSelection = manual?.pairing === pairing ? manual.agent : null
   const [text, setText] = useState('')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
@@ -296,7 +303,6 @@ export function TaskLauncherForm({
   const currentDraft = { text, runtimeId, delegate, repositoryId, projectMode }
   const attempt = useRef<LauncherAttempt | null>(null)
   const submitting = useRef(false)
-  const manualSelection = useRef(false)
   const draftStateRef = useRef({ text, runtimeId, delegate })
   draftStateRef.current = { text, runtimeId, delegate }
   useEffect(() => bridge.subscribe(() => setOpen(true)), [bridge])
@@ -337,44 +343,36 @@ export function TaskLauncherForm({
   }, [open, runtimeId, activeRuntimeId, runtimeRegistry.profiles])
   useEffect(() => {
     if (!active || !open || attempt.current) return
-    const profile = runtimeRegistry.profiles.find((profile) => profile.id === runtimeId)
+    const profile = selectedProfile
     let current = true
     setError('')
     if (!profile) {
-      setSnapshot(null)
+      setLoaded(null)
+      setLoading(false)
       return
     }
-    const cached =
-      workspaceRef.current.runtimes.find((entry) => entry.profile.id === runtimeId)?.snapshot ??
-      null
+    const cached = workspaceRef.current.runtimes.find((entry) =>
+      matchesPairing(profile, entry.profile),
+    )?.snapshot
     setLoading(true)
-    if (cached) {
-      setSnapshot(cached)
+    const display = (snapshot: RuntimeSnapshot, live: boolean) => {
+      setLoaded({ pairing, snapshot, live })
+      const repositories = snapshot.workspace.repositories
       setRepositoryId((id) =>
-        cached.workspace.repositories.some((repository) => repository.id === id)
+        repositories.some((repository) => repository.id === id)
           ? id
-          : (cached.workspace.repositories.find((repository) => repository.kind === 'scratch')
-              ?.id ??
-            cached.workspace.repositories[0]?.id ??
+          : (repositories.find((repository) => repository.kind === 'scratch')?.id ??
+            repositories[0]?.id ??
             ''),
       )
-    } else {
-      setSnapshot(null)
     }
+    if (cached) display(cached, false)
+    else setLoaded(null)
     void readRuntime(profile, runtimeSnapshotPath(null), undefined, snapshotSchema, 'GET')
       .then(
         (next) => {
           if (!current) return
-          setSnapshot(next)
-          setRepositoryId((id) =>
-            next.workspace.repositories.some((repository) => repository.id === id)
-              ? id
-              : (next.workspace.repositories.find((repository) => repository.kind === 'scratch')
-                  ?.id ??
-                next.workspace.repositories[0]?.id ??
-                ''),
-          )
-          setLoadedRuntimeId(runtimeId)
+          display(next, true)
         },
         (cause: unknown) => {
           if (current) setError(cause instanceof Error ? cause.message : String(cause))
@@ -386,7 +384,7 @@ export function TaskLauncherForm({
     return () => {
       current = false
     }
-  }, [active, open, runtimeId, runtimeRegistry.profiles, readRuntime, refresh])
+  }, [active, open, pairing, selectedProfile, readRuntime, refresh])
   const autoProject =
     !delegate &&
     snapshot?.autoProjectSelectionEnabled === true &&
@@ -394,19 +392,11 @@ export function TaskLauncherForm({
     snapshot.workspace.repositories.some(
       (repository) => repository.id === repositoryId && repository.kind === 'scratch',
     )
-  useEffect(() => {
-    if (!open || attempt.current) return
-    if (loadedRuntimeId !== runtimeId) manualSelection.current = false
-    if (!snapshot || loadedRuntimeId !== runtimeId) return
-    const repository = snapshot?.workspace.repositories.find((entry) => entry.id === repositoryId)
-    setSelection((previous) =>
-      repository
-        ? manualSelection.current && previous
-          ? previous
-          : launcherDefaultAgent(snapshot, repository, autoProject)
-        : null,
-    )
-  }, [open, snapshot, repositoryId, loadedRuntimeId, runtimeId, autoProject])
+  const destination = snapshot?.workspace.repositories.find((repo) => repo.id === repositoryId)
+  const selection =
+    snapshot && loaded?.live && destination
+      ? (manualSelection ?? launcherDefaultAgent(snapshot, destination, autoProject))
+      : null
   const selectionIssue = selection?.harness
     ? permissionPolicyUIIssue(selection.harness, snapshot?.permissionPolicySupported === true)
     : undefined
@@ -414,8 +404,8 @@ export function TaskLauncherForm({
     text.trim().length > promptLimit
       ? 'Shorten the draft to 120,000 characters before sending.'
       : undefined
-  const destination = snapshot?.workspace.repositories.find((repo) => repo.id === repositoryId)
   const destinationIssue =
+    selection &&
     delegate &&
     (!destination ||
       destination.kind === 'scratch' ||
@@ -424,16 +414,18 @@ export function TaskLauncherForm({
       ? 'Choose a Git project to delegate in a new worktree.'
       : undefined
   const pairingLost =
-    !!attempt.current && !resolveRuntimeTarget(runtimeRegistry.profiles, attempt.current.profile)
+    !!attempt.current &&
+    !matchesPairing(
+      runtimeRegistry.profiles.find((item) => item.id === attempt.current?.profile.id),
+      attempt.current.profile,
+    )
   const dispatch = async () => {
     if (pairingLost) return
     if (submitting.current || selectionIssue || sizeIssue || destinationIssue) return
-    const profile = runtimeRegistry.profiles.find((profile) => profile.id === runtimeId)
-    const repository = snapshot?.workspace.repositories.find(
-      (repository) => repository.id === repositoryId,
-    )
-    const agent = loadedRuntimeId === runtimeId ? selection : null
-    if (!attempt.current && (!profile || !repository || !agent || !text.trim())) return
+    const profile = selectedProfile
+    const repository = destination
+    const agent = selection
+    if (!attempt.current && (loading || !profile || !repository || !agent || !text.trim())) return
     submitting.current = true
     setBusy(true)
     setError('')
@@ -444,7 +436,7 @@ export function TaskLauncherForm({
             ...createLauncherTask(snapshot, repository, agent, text, randomUUID()),
             ...(delegate ? { execution: 'worktree', worktreeIncludeChanges: false } : {}),
             autoProject: autoProject || undefined,
-            harnessCustomized: manualSelection.current || undefined,
+            harnessCustomized: !!manualSelection || undefined,
           },
           profile,
           messageId: randomUUID(),
@@ -461,7 +453,7 @@ export function TaskLauncherForm({
         title: current.task.title || 'Thread',
       }
       attempt.current = null
-      manualSelection.current = false
+      setManual(null)
       setText('')
       setDelegate(false)
       if (openAfterStart && bridge.studio) {
@@ -476,13 +468,11 @@ export function TaskLauncherForm({
     }
   }
   const locked = busy || !!attempt.current
-  const selectedRepository = snapshot?.workspace.repositories.find(
-    (entry) => entry.id === repositoryId,
-  )
+  const selectedRepository = destination
   const projectGroups = taskProjectGroups(
     runtimeRegistry.profiles.flatMap((profile) => {
       const overview = runtimeSummaries.find((entry) => entry.id === profile.id)
-      const current = profile.id === runtimeId && loadedRuntimeId === runtimeId && snapshot
+      const current = profile.id === runtimeId && snapshot
       const repositories = current ? current.workspace.repositories : (overview?.repositories ?? [])
       const defaults = current ? current.defaults : overview?.defaults
       return repositories.map((repository) => ({
@@ -499,7 +489,6 @@ export function TaskLauncherForm({
       (entry) => entry.runtimeId === runtimeId && entry.repository.id === repositoryId,
     ),
   )
-  const selectedProfile = runtimeRegistry.profiles.find((profile) => profile.id === runtimeId)
   const triggerClass =
     'h-7 min-w-0 max-w-48 border-transparent bg-transparent px-1.5 text-micro shadow-none'
   const [accessContainer, setAccessContainer] = useState<HTMLSpanElement | null>(null)
@@ -570,11 +559,9 @@ export function TaskLauncherForm({
               size="sm"
               onClick={() => {
                 attempt.current = null
-                manualSelection.current = false
-                setLoadedRuntimeId('')
+                setManual(null)
                 setRepositoryId('')
-                setSnapshot(null)
-                setSelection(null)
+                setLoaded(null)
                 setRefresh((value) => value + 1)
               }}
             >
@@ -592,7 +579,7 @@ export function TaskLauncherForm({
               setSavedDrafts((previous) =>
                 previous.flatMap((item, i) => (i !== index ? [item] : text ? [currentDraft] : [])),
               )
-              manualSelection.current = false
+              setManual(null)
               setText(draft.text)
               setDelegate(draft.delegate)
               setRuntimeId(draft.runtimeId)
@@ -699,15 +686,12 @@ export function TaskLauncherForm({
             void dispatch()
           }}
           controls={
-            selection && loadedRuntimeId === runtimeId && selectedProfile && selectedRepository ? (
-              <WorkspaceScope key={runtimeId} profile={selectedProfile}>
+            selection && selectedProfile && selectedRepository ? (
+              <WorkspaceScope key={pairing} profile={selectedProfile}>
                 <TaskLauncherControls
                   repository={selectedRepository}
                   selection={selection}
-                  onChange={(selection) => {
-                    manualSelection.current = true
-                    setSelection(selection)
-                  }}
+                  onChange={(agent) => setManual({ pairing, agent })}
                   disabled={locked || loading}
                   renderControls={renderControls}
                 />
@@ -736,12 +720,7 @@ export function TaskLauncherForm({
                 !!sizeIssue ||
                 !!destinationIssue ||
                 (!attempt.current &&
-                  (!snapshot ||
-                    loading ||
-                    !repositoryId ||
-                    !selection ||
-                    loadedRuntimeId !== runtimeId ||
-                    !text.trim()))
+                  (!snapshot || loading || !repositoryId || !selection || !text.trim()))
               }
             />
           }

@@ -57,12 +57,13 @@ export function ExternalSecretReferenceEditor({
           <KeyRound className="size-3.5 text-primary" />
           External secret provider
         </div>
-        <div className="flex items-center gap-1">
+        <div className="flex flex-wrap items-center gap-1">
           {(['keychain', '1password', 'aws-sm'] as const).map((kind) => (
             <Button
               key={kind}
               type="button"
               size="sm"
+              aria-pressed={provider === kind}
               variant={provider === kind ? 'default' : 'outline'}
               disabled={disabled}
               onClick={() => {
@@ -83,6 +84,7 @@ export function ExternalSecretReferenceEditor({
       {provider === 'keychain' && (
         <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
           <Input
+            aria-label={uiText('Keychain service')}
             value={service}
             onChange={(e) => {
               setService(e.target.value)
@@ -93,6 +95,7 @@ export function ExternalSecretReferenceEditor({
             disabled={disabled}
           />
           <Input
+            aria-label={uiText('Account name')}
             value={account}
             onChange={(e) => {
               setAccount(e.target.value)
@@ -107,6 +110,7 @@ export function ExternalSecretReferenceEditor({
 
       {provider === '1password' && (
         <Input
+          aria-label="1Password secret reference"
           value={opRef}
           onChange={(e) => {
             setOpRef(e.target.value)
@@ -121,6 +125,7 @@ export function ExternalSecretReferenceEditor({
       {provider === 'aws-sm' && (
         <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3">
           <Input
+            aria-label="AWS region"
             value={region}
             onChange={(e) => {
               setRegion(e.target.value)
@@ -133,6 +138,7 @@ export function ExternalSecretReferenceEditor({
             disabled={disabled}
           />
           <Input
+            aria-label="Secret ID"
             value={secretId}
             onChange={(e) => {
               setSecretId(e.target.value)
@@ -143,6 +149,7 @@ export function ExternalSecretReferenceEditor({
             disabled={disabled}
           />
           <Input
+            aria-label="Optional JSON key"
             value={jsonKey}
             onChange={(e) => {
               setJsonKey(e.target.value)
@@ -207,7 +214,7 @@ function ReferenceTest({
         </span>
       )}
       {testResult && (
-        <span className={testResult.ok ? 'text-status-success' : 'text-destructive'}>
+        <span role="status" className={testResult.ok ? 'text-status-success' : 'text-destructive'}>
           {testResult.ok
             ? `Resolved (${testResult.hint}, ${testResult.length} chars)`
             : testResult.error}

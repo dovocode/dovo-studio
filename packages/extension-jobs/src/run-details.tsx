@@ -333,10 +333,8 @@ export function RunDetails({
           className="h-1 overflow-hidden rounded-full bg-muted"
         >
           <div
-            className="h-full bg-primary transition-all"
-            style={{
-              width: `${steps.length ? (completed / steps.length) * 100 : 0}%`,
-            }}
+            className="h-full origin-left bg-primary transition-transform motion-reduce:transition-none"
+            style={{ transform: `scaleX(${steps.length ? completed / steps.length : 0})` }}
           />
         </div>
         {(run.attempt ?? 1) > 1 && (

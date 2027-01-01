@@ -19,6 +19,7 @@ import {
   responses,
   resolveTaskDefaults,
   runtimeComputerName,
+  runtimeReachability,
   terminalRecoveryDescription,
   terminalParentChoices,
   terminalShellsResponseSchema,
@@ -35,6 +36,7 @@ import {
 } from '@dovo/protocol'
 import { useMobilePreferences } from '../runtime/preferences/app-preferences'
 import { RuntimeScope, useRuntime } from '../runtime/connection/provider'
+import { connectionStatusText } from '../runtime/connection/runtime-support'
 import { useNavigation } from '../shell/navigation'
 import { taskHref } from '../shell/task-route'
 import { useBrowserWorkspace } from '../browser/browser-workspace'
@@ -111,14 +113,17 @@ export function WorkspaceStarter({
   const chrome = useChromeInsets()
   const [mode, setMode] = useState<Mode>(initialMode)
   const [text, setText] = useState('')
-  const [runtimeId, setRuntimeId] = useState(
-    () =>
-      runtime.overviews.find((entry) => entry.connected && entry.profile.id === runtime.activeId)
-        ?.profile.id ??
-      runtime.overviews.find((entry) => entry.connected)?.profile.id ??
-      runtime.activeId ??
-      '',
-  )
+  const initialComputer = () =>
+    runtime.overviews.find((entry) => entry.connected && entry.profile.id === runtime.activeId)
+      ?.profile.id ??
+    runtime.overviews.find((entry) => entry.connected)?.profile.id ??
+    runtime.activeId ??
+    ''
+  const [runtimeId, setRuntimeId] = useState(initialComputer)
+  // A cold start opens this screen before the saved computers are restored.
+  useEffect(() => {
+    if (runtime.ready && !runtimeId) setRuntimeId(initialComputer())
+  }, [runtime.ready, runtime.activeId, runtimeId])
   const [repositoryId, setRepositoryId] = useState('')
   const [threadId, setThreadId] = useState('')
   const [model, setModel] = useState<{ key: string; fields: StarterModel } | null>(null)
@@ -130,10 +135,11 @@ export function WorkspaceStarter({
   const [checkoutValue, setCheckoutValue] = useState('')
   const [browserSource, setBrowserSource] = useState('device')
   const [profileId, setProfileId] = useState('default')
-  const [browserProfiles, setBrowserProfiles] = useState<{ key: string; items: BrowserProfile[] }>({
-    key: '',
-    items: [],
-  })
+  const [browserProfiles, setBrowserProfiles] = useState<{
+    key: string
+    items?: BrowserProfile[]
+    error?: string
+  }>({ key: '' })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [editorFocused, setEditorFocused] = useState(false)
@@ -278,8 +284,9 @@ export function WorkspaceStarter({
     ).profiles
   }
   const browserProfilesKey = JSON.stringify([ownerKey, browserSource])
+  const browserSourceReady = browserSource === 'device' || connected
   useEffect(() => {
-    if (mode !== 'browser') return
+    if (mode !== 'browser' || !browserSourceReady) return
     let current = true
     void loadProfiles()
       .then((items) => {
@@ -289,15 +296,16 @@ export function WorkspaceStarter({
         }
       })
       .catch((cause: unknown) => {
-        if (current)
-          setError(uiText('Could not load browser profiles: {value0}', { value0: String(cause) }))
+        if (current) setBrowserProfiles({ key: browserProfilesKey, error: String(cause) })
       })
     return () => {
       current = false
     }
-  }, [mode, browserProfilesKey])
+  }, [mode, browserProfilesKey, browserSourceReady])
   const parents = terminalParentChoices(owner?.snapshot)
   const availableShells = shells.key === ownerKey ? shells.items : undefined
+  const availableProfiles =
+    browserProfiles.key === browserProfilesKey ? browserProfiles.items : undefined
   const availableCheckouts = choices.key === checkoutKey ? choices.items : undefined
   const shellReady = !!availableShells?.some((shell) => shell.id === shellId)
   const checkoutReady =
@@ -528,7 +536,7 @@ export function WorkspaceStarter({
   const computerLabel = (entry: (typeof runtime.overviews)[number]) =>
     entry.connected
       ? runtimeComputerName(entry)
-      : `${runtimeComputerName(entry)} · ${uiText('Offline')}`
+      : `${runtimeComputerName(entry)} · ${connectionStatusText(entry, uiText)}`
   const computerName = owner ? computerLabel(owner) : uiText('Choose a computer')
   const projectName =
     repository?.name ?? (mode === 'terminal' ? uiText('Home folder') : uiText('No project'))
@@ -818,9 +826,20 @@ export function WorkspaceStarter({
             />
           </>
         )}
+        {mode === 'browser' &&
+          browserProfiles.key === browserProfilesKey &&
+          browserProfiles.error && (
+            <Text accessibilityRole="alert" style={styles.error}>
+              {uiText('Could not load browser profiles: {value0}', {
+                value0: browserProfiles.error,
+              })}
+            </Text>
+          )}
         {!connected && mode !== 'browser' && (
           <Text style={styles.muted}>
-            <InterfaceText>{'Choose an online paired computer to continue.'}</InterfaceText>
+            {owner && runtimeReachability(owner) === 'connecting'
+              ? uiText('Connecting…')
+              : uiText('Choose an online paired computer to continue.')}
           </Text>
         )}
         {!runtime.overviews.length && mode !== 'browser' && (
@@ -913,11 +932,10 @@ export function WorkspaceStarter({
                 label={uiText('Browser profile')}
                 quiet
                 value={profileId}
-                disabled={busy || browserProfiles.key !== browserProfilesKey}
-                items={(browserProfiles.key === browserProfilesKey
-                  ? browserProfiles.items
-                  : [{ id: 'default', name: uiText('Default') }]
-                ).map((profile) => ({ id: profile.id, name: profile.name }))}
+                disabled={busy || !availableProfiles}
+                items={(availableProfiles ?? [{ id: 'default', name: uiText('Default') }]).map(
+                  (profile) => ({ id: profile.id, name: profile.name }),
+                )}
                 onChange={(id) => {
                   invalidate()
                   setProfileId(id)

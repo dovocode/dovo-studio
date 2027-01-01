@@ -86,6 +86,8 @@ export function ConversationContent({
     if (!root || !content) return
     // The scroll viewport must remain keyboard-reachable even without links or buttons.
     root.tabIndex = 0
+    root.setAttribute('role', 'region')
+    root.setAttribute('aria-label', 'Conversation messages')
     const observer = new ResizeObserver(followLayout)
     observer.observe(root)
     observer.observe(content)

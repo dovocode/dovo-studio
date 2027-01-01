@@ -53,6 +53,7 @@ import {
 } from '../../runtime/connection/provider'
 import { useTheme, type MobileTheme } from '../theme'
 import { carZoom, useCarMode } from '../../runtime/preferences/app-preferences'
+import { userErrorMessage } from '../../runtime/diagnostics/error-message'
 const MermaidDiagram = lazy(() =>
   import('./mermaid-diagram').then((module) => ({ default: module.MermaidDiagram })),
 )
@@ -601,10 +602,7 @@ export const Markdown = memo(function Markdown({
         return
       }
       void previewFile(url).catch((error: unknown) =>
-        Alert.alert(
-          uiText('Could not preview file'),
-          error instanceof Error ? error.message : String(error),
-        ),
+        Alert.alert(uiText('Could not preview file'), userErrorMessage(error, uiText)),
       )
       return
     }
@@ -618,12 +616,14 @@ export const Markdown = memo(function Markdown({
               return
             }
             void openAppLink(target, false, origin).catch((error: unknown) =>
-              Alert.alert(uiText('Could not open link'), String(error)),
+              Alert.alert(uiText('Could not open link'), userErrorMessage(error, uiText)),
             )
           }),
         ).pipe(
           Effect.catch((error) =>
-            nativeEffect(() => Alert.alert(uiText('Could not open link'), String(error))),
+            nativeEffect(() =>
+              Alert.alert(uiText('Could not open link'), userErrorMessage(error, uiText)),
+            ),
           ),
         ),
       )
@@ -644,7 +644,7 @@ export const Markdown = memo(function Markdown({
     } = linkHandlerState.current
     if (taskId && !baseURL && !fileBaseURL && localMarkdownPath(url) !== undefined) {
       void previewFile(url).catch((error: unknown) =>
-        Alert.alert(uiText('Could not preview file'), String(error)),
+        Alert.alert(uiText('Could not preview file'), userErrorMessage(error, uiText)),
       )
       return
     }
@@ -654,7 +654,7 @@ export const Markdown = memo(function Markdown({
       if (onLinkLongPress) onLinkLongPress(target)
       else
         void openAppLink(target, false, origin).catch((error: unknown) =>
-          Alert.alert(uiText('Could not open link'), String(error)),
+          Alert.alert(uiText('Could not open link'), userErrorMessage(error, uiText)),
         )
     })
   }, [])
@@ -742,10 +742,7 @@ export const Markdown = memo(function Markdown({
                 taskId
                   ? (path) => {
                       void previewFile(path).catch((cause: unknown) => {
-                        Alert.alert(
-                          uiText('Could not open file'),
-                          cause instanceof Error ? cause.message : String(cause),
-                        )
+                        Alert.alert(uiText('Could not open file'), userErrorMessage(cause, uiText))
                       })
                     }
                   : undefined
@@ -804,7 +801,7 @@ export const Markdown = memo(function Markdown({
                           void previewFile(target).catch((error: unknown) =>
                             Alert.alert(
                               uiText('Could not preview file'),
-                              error instanceof Error ? error.message : String(error),
+                              userErrorMessage(error, uiText),
                             ),
                           )
                         }

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { ArrowDownUp, Plus, Save, RotateCcw } from 'lucide-react'
 import {
   applyTableCellEdit,
@@ -12,11 +12,8 @@ import {
 } from '@dovo/protocol'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Button, ChoicePicker, Input } from '@dovo/studio-ui'
-
-export interface CsvDraftState {
-  table: DelimitedTable
-  dirty: boolean
-}
+import { errorText } from '../error-text'
+import { afterCsvSave, type CsvDraft, type UpdateCsvDraft } from './csv-drafts'
 
 export function isMultilineCsvCell(value: string): boolean {
   return value.includes('\n') || value.includes('\r')
@@ -58,41 +55,59 @@ export function EditableCsvViewer({
   initialText,
   filePath,
   forcedDelimiter,
-  draft,
-  onDraftChange,
+  retained,
   onSave,
 }: {
   initialText: string
   filePath?: string
   forcedDelimiter?: ',' | '\t'
-  draft?: CsvDraftState
-  onDraftChange?: (next: CsvDraftState | undefined) => void
-  onSave?: (nextText: string) => Promise<void>
+  /** Keeps unsaved edits when this viewer unmounts. Without it, edits last as long as the viewer. */
+  retained?: readonly [draft: CsvDraft | undefined, update: UpdateCsvDraft]
+  onSave?: (nextText: string, expectedContents: string) => Promise<void>
 }) {
   const uiText = useInterfaceText()
   const resolvedDelimiter = forcedDelimiter ?? delimiterForPath(filePath)
-  const [localTable, setLocalTable] = useState<DelimitedTable>(
-    () => draft?.table ?? parseDelimitedTable(initialText, resolvedDelimiter),
+  const local = useState<CsvDraft>()
+  const [draft, updateDraft] = retained ?? local
+  // A finished save is the current file until the owner reads it again.
+  const [savedText, setSavedText] = useState<string>()
+  useEffect(() => setSavedText(undefined), [initialText])
+  const currentText = savedText ?? initialText
+  const currentTable = useMemo(
+    () => parseDelimitedTable(currentText, resolvedDelimiter),
+    [currentText, resolvedDelimiter],
   )
-  const [localDirty, setLocalDirty] = useState(draft?.dirty ?? false)
   const [filter, setFilter] = useState('')
   const [viewSort, setViewSort] = useState<{ col: number; dir: 'asc' | 'desc' }>()
   const [page, setPage] = useState(0)
   const [pageSize, setPageSize] = useState(250)
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState('')
-  const editVersionRef = useRef(0)
 
-  const table = draft ? draft.table : localTable
-  const dirty = draft ? draft.dirty : localDirty
+  const table = draft?.table ?? currentTable
+  const changedOnDisk = draft !== undefined && draft.sourceText !== currentText
 
-  const commitTable = (updater: (prev: DelimitedTable) => DelimitedTable, nextDirty = true) => {
-    editVersionRef.current += 1
+  const editTable = (edit: (table: DelimitedTable) => DelimitedTable) => {
     setSaveError('')
-    const nextTable = updater(table)
-    setLocalTable(nextTable)
-    setLocalDirty(nextDirty)
-    onDraftChange?.(nextDirty ? { table: nextTable, dirty: true } : undefined)
+    updateDraft((current) => ({
+      table: edit(current?.table ?? currentTable),
+      sourceText: current?.sourceText ?? currentText,
+    }))
+  }
+  const save = async () => {
+    if (!onSave || !draft || saving) return
+    const text = serializeDelimitedTable(draft.table)
+    setSaving(true)
+    setSaveError('')
+    try {
+      await onSave(text, draft.sourceText)
+      setSavedText(text)
+      updateDraft(afterCsvSave(draft, text))
+    } catch (cause) {
+      setSaveError(errorText(cause))
+    } finally {
+      setSaving(false)
+    }
   }
 
   const orderedEntries = useMemo(() => {
@@ -117,7 +132,7 @@ export function EditableCsvViewer({
 
   const applyViewSortToFile = () => {
     if (!viewSort || saving || !table.editable) return
-    commitTable((prev) => sortDelimitedTable(prev, viewSort.col, viewSort.dir), true)
+    editTable((prev) => sortDelimitedTable(prev, viewSort.col, viewSort.dir))
     setViewSort(undefined)
   }
 
@@ -131,6 +146,7 @@ export function EditableCsvViewer({
             setFilter(e.target.value)
             setPage(0)
           }}
+          aria-label={uiText('Filter rows')}
           placeholder={uiText('Filter rows…')}
           className="h-8 max-w-xs text-xs"
         />
@@ -170,27 +186,25 @@ export function EditableCsvViewer({
               variant="outline"
               disabled={saving}
               onClick={() => {
-                commitTable(
-                  (prev) => ({
-                    ...prev,
-                    rows: [...prev.rows, prev.headers.map(() => '')],
-                  }),
-                  true,
-                )
+                editTable((prev) => ({
+                  ...prev,
+                  rows: [...prev.rows, prev.headers.map(() => '')],
+                }))
               }}
             >
               <Plus className="mr-1 size-3.5" />
               {uiText('Add row')}
             </Button>
           )}
-          {dirty && (
+          {draft && (
             <Button
               type="button"
               size="sm"
               variant="ghost"
               disabled={saving}
               onClick={() => {
-                commitTable(() => parseDelimitedTable(initialText, resolvedDelimiter), false)
+                setSaveError('')
+                updateDraft(() => undefined)
               }}
             >
               <RotateCcw className="mr-1 size-3.5" />
@@ -198,28 +212,7 @@ export function EditableCsvViewer({
             </Button>
           )}
           {onSave && table.editable && (
-            <Button
-              type="button"
-              size="sm"
-              disabled={!dirty || saving}
-              onClick={async () => {
-                const versionAtSave = editVersionRef.current
-                const payload = serializeDelimitedTable(table)
-                setSaving(true)
-                setSaveError('')
-                try {
-                  await onSave(payload)
-                  if (editVersionRef.current === versionAtSave) {
-                    setLocalDirty(false)
-                    onDraftChange?.(undefined)
-                  }
-                } catch (cause) {
-                  setSaveError(cause instanceof Error ? cause.message : String(cause))
-                } finally {
-                  setSaving(false)
-                }
-              }}
-            >
+            <Button type="button" size="sm" disabled={!draft || saving} onClick={() => void save()}>
               <Save className="mr-1 size-3.5" />
               {uiText(saving ? 'Saving…' : 'Save')}
             </Button>
@@ -233,6 +226,17 @@ export function EditableCsvViewer({
           className="rounded border border-destructive/40 bg-destructive/10 px-2.5 py-1.5 text-destructive"
         >
           {saveError}
+        </div>
+      )}
+
+      {changedOnDisk && !saveError && (
+        <div
+          role="status"
+          className="rounded border border-status-warning-border bg-status-warning-soft px-2.5 py-1.5 text-status-warning"
+        >
+          {uiText(
+            'This file changed on disk after you started editing. Save will not overwrite the newer file. Copy the cells you need, then use Revert to load it.',
+          )}
         </div>
       )}
 
@@ -270,38 +274,38 @@ export function EditableCsvViewer({
           <tbody>
             {pageSlice.items.map(({ row, idx }) => (
               <tr key={idx} className="border-b border-border odd:bg-card even:bg-muted/20">
-                {table.headers.map((_, colIdx) => {
+                {table.headers.map((header, colIdx) => {
                   const cellValue = row[colIdx] ?? ''
+                  const cellLabel = uiText('{value0}, row {value1}', {
+                    value0: header.trim() || uiText('Column {value0}', { value0: colIdx + 1 }),
+                    value1: idx + 1,
+                  })
                   const multiline = isMultilineCsvCell(cellValue)
                   return (
                     <td key={colIdx} className="border-r border-border p-0.5 align-top">
                       {table.editable ? (
                         multiline ? (
                           <textarea
+                            aria-label={cellLabel}
                             value={cellValue}
                             disabled={saving}
                             rows={Math.min(6, Math.max(2, cellValue.split(/\r?\n/).length))}
                             onChange={(e) => {
                               const nextValue = e.target.value
-                              commitTable(
-                                (prev) => applyTableCellEdit(prev, idx, colIdx, nextValue),
-                                true,
-                              )
+                              editTable((prev) => applyTableCellEdit(prev, idx, colIdx, nextValue))
                             }}
-                            className="w-full resize-y whitespace-pre-wrap bg-transparent px-1.5 py-1 focus:bg-background focus:outline-none disabled:opacity-60"
+                            className="w-full resize-y whitespace-pre-wrap bg-transparent px-1.5 py-1 focus:bg-background focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring disabled:opacity-60"
                           />
                         ) : (
                           <input
+                            aria-label={cellLabel}
                             value={cellValue}
                             disabled={saving}
                             onChange={(e) => {
                               const nextValue = e.target.value
-                              commitTable(
-                                (prev) => applyTableCellEdit(prev, idx, colIdx, nextValue),
-                                true,
-                              )
+                              editTable((prev) => applyTableCellEdit(prev, idx, colIdx, nextValue))
                             }}
-                            className="w-full bg-transparent px-1.5 py-1 focus:bg-background focus:outline-none disabled:opacity-60"
+                            className="w-full bg-transparent px-1.5 py-1 focus:bg-background focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring disabled:opacity-60"
                           />
                         )
                       ) : (

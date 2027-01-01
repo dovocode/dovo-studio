@@ -290,16 +290,15 @@ export function ModelRaceDialog({
         available,
       })
     }
-    const availableOptions = options.filter((option) => option.available)
-    return availableOptions.length >= 2 ? availableOptions : options.slice(0, 6)
+    return options.filter((option) => option.available)
   }, [availability.loaded, availability.available, scopedAgents])
+  const noCompetitors = availability.loaded && !competitorOptions.length
 
   useEffect(() => {
-    if (!open || !competitorOptions.length) return
+    if (!open) return
     setSlots((current) => {
       const validIds = new Set(competitorOptions.map((item) => item.id))
       const kept = current.filter((slot) => validIds.has(slot.optionId))
-      if (kept.length >= 2) return kept
       const seeded = [...kept]
       for (const option of competitorOptions) {
         if (seeded.length >= 2) break
@@ -310,7 +309,8 @@ export function ModelRaceDialog({
       while (seeded.length < 2 && competitorOptions[0]) {
         seeded.push(createRaceSlot(competitorOptions[0].id))
       }
-      return seeded
+      const unchanged = kept.length === current.length && seeded.length === kept.length
+      return unchanged ? current : seeded
     })
   }, [open, competitorOptions])
 
@@ -495,7 +495,7 @@ export function ModelRaceDialog({
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <label className="text-xs font-medium">
-                    {uiText('Competitors (2–4 — pick specific models or race the same harness)')}
+                    {uiText('Competitors (pick 2 to 4 models, or race the same harness)')}
                   </label>
                   {availability.loading && (
                     <span className="text-micro text-muted-foreground">
@@ -503,6 +503,27 @@ export function ModelRaceDialog({
                     </span>
                   )}
                 </div>
+                {noCompetitors && (
+                  <div
+                    role="status"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/70 bg-muted/20 p-2 text-xs text-muted-foreground"
+                  >
+                    <span>
+                      {uiText(
+                        'No coding agent is available on this computer. Install or sign in to one in Settings → Agents, then re-check.',
+                      )}
+                    </span>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-7 px-2 text-xs"
+                      onClick={() => availability.refresh()}
+                    >
+                      {uiText('Re-check')}
+                    </Button>
+                  </div>
+                )}
                 <div className="space-y-1.5">
                   {slots.map((slot, index) => (
                     <RaceSlotRow
@@ -525,7 +546,7 @@ export function ModelRaceDialog({
                     />
                   ))}
                 </div>
-                {slots.length < 4 && (
+                {slots.length < 4 && !noCompetitors && (
                   <Button
                     type="button"
                     size="sm"

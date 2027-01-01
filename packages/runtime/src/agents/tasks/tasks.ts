@@ -67,6 +67,7 @@ import {
   modelDiscoveryInput,
   nextQueuedMessage,
   defaultTaskHarness,
+  hasAcpLaunch,
   resolveTaskAgent,
   taskHarnessSchema,
   resolveDelegatedPermission,
@@ -6882,11 +6883,6 @@ export class Tasks {
     if (!preset && input.provider === 'acp')
       throw new HttpError(400, 'Choose a built-in harness or a named ACP configuration')
     const provider = input.provider ?? preset?.provider ?? parentAgent.provider
-    const hasAcpLaunch = (agent: {
-      acpInstallationId?: string
-      executablePath?: string
-      endpoint: string
-    }) => !!agent.acpInstallationId || !!agent.executablePath?.trim() || !!agent.endpoint.trim()
     const inherited = [parentAgent, this.store.taskDefaults(parent.repositoryId).harness].find(
       (agent) => agent.provider === provider && (provider !== 'acp' || hasAcpLaunch(agent)),
     )
@@ -7077,11 +7073,6 @@ export class Tasks {
     if (!preset && input.provider === 'acp')
       throw new HttpError(400, 'Choose a built-in harness or a named ACP configuration')
     const provider = input.provider ?? preset?.provider ?? parentAgent.provider
-    const hasAcpLaunch = (agent: {
-      acpInstallationId?: string
-      executablePath?: string
-      endpoint: string
-    }) => !!agent.acpInstallationId || !!agent.executablePath?.trim() || !!agent.endpoint.trim()
     const inherited = [parentAgent, this.store.taskDefaults(parent.repositoryId).harness].find(
       (agent) => agent.provider === provider && (provider !== 'acp' || hasAcpLaunch(agent)),
     )
@@ -7633,8 +7624,8 @@ export class Tasks {
           task.messages.length === 0 && !task.worktreeBaseBranch && !!task.worktreeFromOrigin,
       })
     }
-    const warmAgent = resolveTaskAgent(task, this.store.get().agents)
-    if (warmAgent && !task.containerSandbox) {
+    const warmAgent = this.store.taskAgent(task)
+    if (warmAgent && !containerSandboxEnabled(threadContainerSandbox(this.store, task.id))) {
       const repo = this.store.get().repositories.find((item) => item.id === task.repositoryId)
       const withServerEnv = {
         ...warmAgent,

@@ -2,6 +2,7 @@ import { studioReference, type Task } from '@dovo/protocol'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { AccessibilityInfo, Alert } from 'react-native'
 import { copyText } from '../../ui/content/clipboard'
+import { userErrorMessage } from '../../runtime/diagnostics/error-message'
 
 export function useCopyThreadStudioId(
   task: Pick<Task, 'id' | 'replica'>,
@@ -25,11 +26,7 @@ export function useCopyThreadStudioId(
           if (result === 'copied')
             AccessibilityInfo.announceForAccessibility(uiText('Studio ID copied.'))
         },
-        (error: unknown) =>
-          Alert.alert(
-            uiText('Could not copy'),
-            error instanceof Error ? error.message : String(error),
-          ),
+        (error: unknown) => Alert.alert(uiText('Could not copy'), userErrorMessage(error, uiText)),
       ),
   }
 }

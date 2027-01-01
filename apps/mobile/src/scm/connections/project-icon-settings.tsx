@@ -113,7 +113,12 @@ export function ProjectIconSettings({ repository }: { repository: Repository }) 
       )}
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
         {icon ? (
-          <Image source={{ uri: icon }} style={{ width: 32, height: 32, borderRadius: 7 }} />
+          <Image
+            accessible
+            accessibilityLabel={repository.name}
+            source={{ uri: icon }}
+            style={{ width: 32, height: 32, borderRadius: 7 }}
+          />
         ) : (
           <View
             style={{
@@ -191,7 +196,11 @@ export function ProjectIconSettings({ repository }: { repository: Repository }) 
                         justifyContent: 'center',
                       }}
                     >
-                      <Image source={{ uri: choice.data }} style={{ width: 32, height: 32 }} />
+                      <Image
+                        accessible={false}
+                        source={{ uri: choice.data }}
+                        style={{ width: 32, height: 32 }}
+                      />
                     </Pressable>
                   ))}
               </View>

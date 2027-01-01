@@ -62,6 +62,20 @@ it('invalidates a cached view once its address or pairing is replaced', () => {
   ).toBeUndefined()
 })
 
+it('waits for the replacement snapshot when a verified identity changes at the same origin', () => {
+  const previous = { ...profile, connection: { ...profile.connection, runtimeId: 'old' } }
+  const next = { ...profile, connection: { ...profile.connection, runtimeId: 'new' } }
+  expect(
+    visibleRuntimeOverviews(
+      [next],
+      {
+        [profile.id]: { ...overview, profile: previous },
+      },
+      [],
+    ),
+  ).toMatchObject([{ profile: next, snapshot: null, connected: false }])
+})
+
 it('treats live workspace state as active only for the open address and pairing', () => {
   expect(isActiveRuntime(profile, profile.id, profile.connection)).toBe(true)
   expect(

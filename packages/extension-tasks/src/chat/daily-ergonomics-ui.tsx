@@ -270,8 +270,8 @@ export function InlineWaveformVoiceBar({
         {bars.slice(-24).map((lvl, idx) => (
           <span
             key={idx}
-            className="w-1 rounded-full bg-primary transition-all"
-            style={{ height: `${Math.max(20, Math.round(lvl * 100))}%` }}
+            className="h-full w-1 origin-bottom bg-primary transition-transform motion-reduce:transition-none"
+            style={{ transform: `scaleY(${Math.max(0.2, lvl)})` }}
           />
         ))}
       </div>

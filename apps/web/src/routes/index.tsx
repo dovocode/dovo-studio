@@ -1,5 +1,6 @@
 import { createRoute, useRouter, type HistoryState } from '@tanstack/react-router'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { pullHash, pullLocation, type PullLocation } from '../pull-location'
 import { Route as rootRoute } from './__root'
 import { Workbench, type WorkbenchLocation } from '@dovo/studio-shell'
 import { tasksExtension } from '@dovo/extension-tasks'
@@ -21,72 +22,15 @@ type WorkbenchSearch = {
   computer?: string
   profile?: string
 }
-type PullLocation = Extract<WorkbenchLocation, { kind: 'pull' }>
 type WorkbenchHistoryState = HistoryState & { dovoPull?: PullLocation }
 
-const settingsSectionIds = new Set(
-  extensions.flatMap((extension) =>
+const settingsSectionIds = new Set([
+  'appearance',
+  ...extensions.flatMap((extension) =>
     extension.views.filter((view) => view.navigationGroup === 'settings').map((view) => view.id),
   ),
-)
+])
 
-function pullLocation(state: unknown): PullLocation | undefined {
-  if (!state || typeof state !== 'object' || !('dovoPull' in state)) return
-  const location = state.dovoPull
-  if (
-    !location ||
-    typeof location !== 'object' ||
-    !('kind' in location) ||
-    location.kind !== 'pull' ||
-    !('ownerScope' in location) ||
-    typeof location.ownerScope !== 'string' ||
-    !/^[a-f\d]{64}$/.test(location.ownerScope) ||
-    !('pullTarget' in location)
-  )
-    return
-  const target = location.pullTarget
-  if (!target || typeof target !== 'object' || !('runtimeId' in target) || !('number' in target))
-    return
-  const { runtimeId, number, repositoryId, connectionId, url, tab, artifactNumber, fragment } =
-    target as Record<string, unknown>
-  const text = (value: unknown, limit: number): value is string =>
-    typeof value === 'string' && value.length <= limit
-  if (
-    !text(runtimeId, 200) ||
-    !runtimeId ||
-    typeof number !== 'number' ||
-    !Number.isSafeInteger(number) ||
-    number < 1 ||
-    (repositoryId !== undefined && !text(repositoryId, 200)) ||
-    (connectionId !== undefined && !text(connectionId, 200)) ||
-    (url !== undefined && (!text(url, 4000) || !/^https?:\/\//i.test(url))) ||
-    (fragment !== undefined && !text(fragment, 4000)) ||
-    (artifactNumber !== undefined &&
-      (typeof artifactNumber !== 'number' ||
-        !Number.isSafeInteger(artifactNumber) ||
-        artifactNumber < 1)) ||
-    (tab !== undefined &&
-      tab !== 'overview' &&
-      tab !== 'changes' &&
-      tab !== 'checks' &&
-      tab !== 'artifacts')
-  )
-    return
-  return {
-    kind: 'pull',
-    ownerScope: location.ownerScope,
-    pullTarget: {
-      runtimeId,
-      number,
-      repositoryId,
-      connectionId,
-      url,
-      tab,
-      artifactNumber,
-      fragment,
-    },
-  }
-}
 function validateSearch(search: Record<string, unknown>): WorkbenchSearch {
   const id = (value: unknown, limit = 200) =>
     typeof value === 'string' && value.length <= limit && value.trim() === value && value.length
@@ -109,7 +53,10 @@ function validateSearch(search: Record<string, unknown>): WorkbenchSearch {
   }
   return {}
 }
-function location(search: WorkbenchSearch, state: unknown): WorkbenchLocation {
+function location(
+  search: WorkbenchSearch,
+  { state, hash }: { state: unknown; hash: string },
+): WorkbenchLocation {
   if (search.thread && search.computer)
     return { kind: 'thread', threadId: search.thread, runtimeIdentity: search.computer }
   if (search.thread && search.profile)
@@ -123,8 +70,8 @@ function location(search: WorkbenchSearch, state: unknown): WorkbenchLocation {
     }
   }
   if (search.section === 'pulls') {
-    const fromState = pullLocation(state)
-    if (fromState) return fromState
+    const pull = pullLocation(state, hash)
+    if (pull) return pull
   }
   return {
     kind: 'section',
@@ -161,11 +108,11 @@ export const Route = createRoute({
 })
 
 function WebWorkbench() {
-  const search = Route.useSearch()
+  const search = validateSearch(Route.useSearch())
   const router = useRouter()
   const [initial, setInitial] = useState(() =>
     search.thread || search.section || search.settings
-      ? location(search, router.state.location.state)
+      ? location(search, router.state.location)
       : undefined,
   )
   const travel = useRef<(target: WorkbenchLocation) => Promise<boolean>>(undefined)
@@ -178,7 +125,7 @@ function WebWorkbench() {
           const next = router.parseLocation(nextLocation)
           const [, , route] = router.getMatchedRoutes(next.pathname)
           if (route?.id !== '/') return false
-          const target = location(validateSearch(next.search), next.state)
+          const target = location(validateSearch(next.search), next)
           if (travel.current) return !(await travel.current(target))
           setInitial(target)
           return false
@@ -192,13 +139,23 @@ function WebWorkbench() {
       write: (target: WorkbenchLocation, replace: boolean) => {
         const search = searchFor(target)
         const state: WorkbenchHistoryState = target.kind === 'pull' ? { dovoPull: target } : {}
+        const hash = target.kind === 'pull' ? pullHash(target) : ''
         const current = router.latestLocation
         if (
+          current.hash === hash &&
           JSON.stringify(validateSearch(current.search)) === JSON.stringify(search) &&
           JSON.stringify(pullLocation(current.state)) === JSON.stringify(pullLocation(state))
         )
           return
-        void router.navigate({ to: '/', search, state, replace, resetScroll: false })
+        void router.navigate({
+          to: '/',
+          search,
+          state,
+          hash,
+          replace,
+          resetScroll: false,
+          hashScrollIntoView: false,
+        })
       },
       listen: (listener: (target: WorkbenchLocation) => Promise<boolean>) => {
         travel.current = listener

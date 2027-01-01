@@ -1,3 +1,5 @@
+import { structuredPatch } from 'diff'
+
 export interface UnifiedDiffHunk {
   index: number
   header: string
@@ -116,62 +118,28 @@ export function discardUnifiedHunk(after: string, hunk: UnifiedDiffHunk): string
   ]
 
   if (nextLines.length === 0) return ''
-  const trailingNewline = newNoNewline ? !oldNoNewline : oldNoNewline ? false : hadTrailingNewline
+  const trailingNewline = !oldNoNewline && (hadTrailingNewline || newNoNewline || after === '')
   return trailingNewline ? `${nextLines.join('\n')}\n` : nextLines.join('\n')
 }
 
 /** Compute unified diff hunks directly from `before` and `after` file contents (3-line context). */
 export function buildUnifiedHunksFromTexts(before: string, after: string): UnifiedDiffHunk[] {
   if (before === after) return []
-  const oldLines =
-    before === '' ? [] : (before.endsWith('\n') ? before.slice(0, -1) : before).split('\n')
-  const newLines =
-    after === '' ? [] : (after.endsWith('\n') ? after.slice(0, -1) : after).split('\n')
-
-  // Find contiguous changed blocks using prefix/suffix trimming + line-by-line scan.
-  let prefix = 0
-  while (
-    prefix < oldLines.length &&
-    prefix < newLines.length &&
-    oldLines[prefix] === newLines[prefix]
-  ) {
-    prefix++
-  }
-  let suffix = 0
-  while (
-    suffix < oldLines.length - prefix &&
-    suffix < newLines.length - prefix &&
-    oldLines[oldLines.length - 1 - suffix] === newLines[newLines.length - 1 - suffix]
-  ) {
-    suffix++
-  }
-  const oldEnd = oldLines.length - suffix
-  const newEnd = newLines.length - suffix
-  const ctxStart = Math.max(0, prefix - 3)
-  const ctxOldEnd = Math.min(oldLines.length, oldEnd + 3)
-  const ctxNewEnd = Math.min(newLines.length, newEnd + 3)
-
-  const lines: string[] = []
-  for (let i = ctxStart; i < prefix; i++) lines.push(` ${oldLines[i]}`)
-  for (let i = prefix; i < oldEnd; i++) lines.push(`-${oldLines[i]}`)
-  for (let i = prefix; i < newEnd; i++) lines.push(`+${newLines[i]}`)
-  for (let i = oldEnd; i < ctxOldEnd; i++) lines.push(` ${oldLines[i]}`)
-
-  const oldCount = ctxOldEnd - ctxStart
-  const newCount = ctxNewEnd - ctxStart
-  const oldStart = oldCount === 0 ? ctxStart : ctxStart + 1
-  const newStart = newCount === 0 ? ctxStart : ctxStart + 1
-  return [
-    {
-      index: 0,
-      header: `@@ -${oldStart},${oldCount} +${newStart},${newCount} @@`,
-      oldStart,
-      oldLines: oldCount,
-      newStart,
-      newLines: newCount,
+  const { hunks } = structuredPatch('', '', before, after, '', '', { context: 3 })
+  return hunks.map(({ oldStart, oldLines, newStart, newLines, lines }, index) => {
+    // jsdiff uses one-based positions even for empty ranges in structured patches.
+    const oldFrom = oldLines === 0 ? oldStart - 1 : oldStart
+    const newFrom = newLines === 0 ? newStart - 1 : newStart
+    return {
+      index,
+      header: `@@ -${oldFrom},${oldLines} +${newFrom},${newLines} @@`,
+      oldStart: oldFrom,
+      oldLines,
+      newStart: newFrom,
+      newLines,
       lines,
-    },
-  ]
+    }
+  })
 }
 
 /** Format a concise prompt asking the agent to revise a specific hunk. */

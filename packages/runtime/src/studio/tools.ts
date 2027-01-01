@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { sendingReply } from '../agents/tasks/message-source.js'
 import { forkFromMessage } from '../agents/tasks/message-fork.js'
 import { promoteSubthreadsToNormal } from '../agents/tasks/thread-grouping.js'
-import { runtimeAutomationIssues } from '../jobs/validation.js'
+import { automationWorkspace, runtimeAutomationIssues } from '../jobs/validation.js'
 import { restorableAutomation } from '@dovo/protocol'
 import { nextQueuedMessage } from '@dovo/protocol'
 import { workerResultPage } from '../agents/tasks/worker-result-page.js'
@@ -39,6 +39,7 @@ import {
   type MessageSource,
   type StudioToolPart,
   type StudioThreadCaller,
+  resolveTaskDefaults,
   taskHarnessSchema,
   taskFamilyRunToken,
   SCRATCH_PROJECT_ID,
@@ -163,7 +164,7 @@ const safeReference = (s: Services, kind: 'thread' | 'browser', id: string) => {
 }
 
 function threadAccess(s: Services, task: TaskSummary) {
-  const agent = resolveTaskAgent(task, s.store.get().agents)
+  const agent = s.store.taskAgent(task)
   if (!agent) return undefined
   const { provider, permission, approvalPolicy, sandboxMode } = agent
   return { provider, permission, approvalPolicy, sandboxMode }
@@ -416,13 +417,8 @@ export async function approvePairedThreadCommand(
     return { permissions, command: { ...command, allowPermissionIncrease: false } }
   }
 }
-function withinPolicy(
-  s: Services,
-  task: Pick<Task, 'id' | 'agentId' | 'harness' | 'agentOverrides'>,
-  policy?: StudioPolicy,
-) {
+function withinPolicy(agent: ReturnType<typeof resolveTaskAgent>, policy?: StudioPolicy) {
   if (!policy) return
-  const agent = resolveTaskAgent(task, s.store.get().agents)
   if (!agent || !permissionPolicyWithinCeiling(policy.permissions, agent))
     throw new HttpError(403, 'Target thread or automation exceeds this agent’s permissions')
 }
@@ -432,22 +428,19 @@ function validateFlow(s: Services, flow: Automation, policy?: StudioPolicy) {
     if (node.data.botId) {
       // A Bot step runs with the Bot's settings, so the Bot must stay within this agent's access.
       const bot = s.store.get().tasks.find((task) => task.id === node.data.botId)
-      if (bot) withinPolicy(s, bot, policy)
+      if (bot) withinPolicy(s.store.taskAgent(bot), policy)
       continue
     }
     const defaults = s.store.taskDefaults(node.data.repositoryId)
-    withinPolicy(
-      s,
-      {
-        ...defaults,
-        ...node.data,
-        id: node.id,
-        harness: node.data.harness ?? (node.data.agentId ? undefined : defaults.harness),
-      },
-      policy,
-    )
+    const task = {
+      ...defaults,
+      ...node.data,
+      id: node.id,
+      harness: node.data.harness ?? (node.data.agentId ? undefined : defaults.harness),
+    }
+    withinPolicy(resolveTaskAgent(task, s.store.agentsFor(task.repositoryId)), policy)
   }
-  return runtimeAutomationIssues(flow, s.store.get())
+  return runtimeAutomationIssues(flow, automationWorkspace(s.store))
 }
 async function waitFor<T>(
   read: () => T | Promise<T>,
@@ -534,7 +527,13 @@ export async function studioTool(
       }),
       value,
     )
-    if (repositoryId && !workspace.repositories.some((repo) => repo.id === repositoryId))
+    const scratch =
+      (repositoryId === SCRATCH_PROJECT_ID || !include?.length || include.includes('projects')) &&
+      !workspace.repositories.some((repo) => repo.id === SCRATCH_PROJECT_ID)
+        ? await s.scratch.available()
+        : undefined
+    const projects = scratch ? [...workspace.repositories, scratch] : workspace.repositories
+    if (repositoryId && !projects.some((repo) => repo.id === repositoryId))
       throw new HttpError(404, 'Project not found')
     const agents = s.store.agentsFor(repositoryId)
     if (agentId) {
@@ -652,11 +651,17 @@ export async function studioTool(
       ),
       ...(wants('projects')
         ? {
-            projects: workspace.repositories.map(({ id, name }) => ({
+            projects: projects.map(({ id, name }) => ({
               id,
               name,
               ...(includeProjectDefaults
-                ? { defaults: s.store.publicValue(s.store.taskDefaults(id)) }
+                ? {
+                    defaults: s.store.publicValue(
+                      scratch?.id === id
+                        ? resolveTaskDefaults(s.defaults.get(), scratch)
+                        : s.store.taskDefaults(id),
+                    ),
+                  }
                 : {}),
             })),
           }
@@ -880,11 +885,7 @@ export async function studioTool(
         const task = s.tasks.create({
           title: command.title,
           repositoryId: command.repositoryId,
-          harness:
-            command.harness ??
-            (command.agentId && !workspace.agents.some(({ id }) => id === command.agentId)
-              ? decode(taskHarnessSchema, agent)
-              : undefined),
+          harness: command.harness,
           execution: command.execution,
           worktreeIncludeChanges: command.worktreeIncludeChanges,
           agentOverrides: overrides,
@@ -1024,7 +1025,7 @@ export async function studioTool(
       })
       check()
     }
-    withinPolicy(s, s.store.taskSummary(target.id), ceiling)
+    withinPolicy(s.store.taskAgent(s.store.taskSummary(target.id)), ceiling)
     if (command.action === 'send') {
       if (!command.text.trim()) throw new HttpError(400, 'Add a message')
       const caller = forwardedCaller ?? studioThreadCaller(s, taskId)
@@ -1046,8 +1047,8 @@ export async function studioTool(
             if (!bot || current.replica || current.archivedAt)
               throw new HttpError(404, 'This Bot is unavailable on this computer')
             if (bot.state === 'paused') throw new HttpError(409, 'Resume the Bot before calling it')
-            withinPolicy(s, current, ceiling)
-            const agent = resolveTaskAgent(current, s.store.get().agents)
+            const agent = s.store.taskAgent(current)
+            withinPolicy(agent, ceiling)
             if (!agent) throw new HttpError(400, 'Select an agent for this Bot first')
             const task = s.tasks.create({
               title: `${current.title} · ${command.text.trim().split('\n', 1)[0]}`.slice(0, 200),
@@ -1396,20 +1397,12 @@ export async function studioTool(
           Boolean(policy?.readOnly),
         )
       }
-      return s.leapfrog.runMcpTool(
+      if (policy?.readOnly) throw new HttpError(403, 'Switching harness requires write access.')
+      return s.leapfrog.switchThreadHarness(
         s,
-        command.id,
-        {
-          action: 'switch_harness',
-          ...(command.agentId ? { targetAgentId: command.agentId } : {}),
-          ...(!command.agentId && command.harness
-            ? {
-                targetProvider: command.harness.provider,
-                ...(command.harness.model ? { targetModel: command.harness.model } : {}),
-              }
-            : {}),
-        },
-        Boolean(policy?.readOnly),
+        { taskId: command.id, targetAgentId: command.agentId },
+        command.harness,
+        policy?.permissions,
       )
     }
     if (target.bot)
@@ -1509,14 +1502,14 @@ export async function studioTool(
       }
       return dryRunAutomation(
         { flow: command.automation, input: command.input, stopAt: command.stopAt },
-        { workspace, webhookBlocked },
+        { workspace: automationWorkspace(s.store), webhookBlocked },
       )
     }
     if ('automation' in command) {
       const flow = command.automation
       const issues =
         command.action === 'validate'
-          ? runtimeAutomationIssues(flow, workspace)
+          ? runtimeAutomationIssues(flow, automationWorkspace(s.store))
           : validateFlow(s, flow, policy)
       if (command.action === 'validate') return { issues, valid: !issues.length }
       if (issues.length) throw new HttpError(400, issues.join('\n'))
@@ -1601,7 +1594,10 @@ export async function studioTool(
       const eventInput = () =>
         s.mcpApps.eventAutomationInput({ ...policy, taskId }, command.event, check)
       if (command.action === 'previewFromEvent')
-        return dryRunAutomation({ flow }, { workspace, mcpEvent: eventInput() })
+        return dryRunAutomation(
+          { flow },
+          { workspace: automationWorkspace(s.store), mcpEvent: eventInput() },
+        )
       const issues = validateFlow(s, flow, policy)
       if (issues.length) throw new HttpError(400, issues.join('\n'))
       return { id: s.jobs.startFromMcpEvent(flow.id, taskId, command.event, eventInput) }

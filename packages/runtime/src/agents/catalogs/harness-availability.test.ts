@@ -73,7 +73,7 @@ it('caches unavailable probes briefly, retries errors immediately, and bypasses 
   const cache = new HarnessAvailabilityCache()
   try {
     expect(await Promise.all([cache.check(agent, registry), cache.check(agent, registry)])).toEqual(
-      [false, false],
+      [undefined, undefined],
     )
     expect(probe).toHaveBeenCalledTimes(1)
     // Thrown probe errors are not cached so recovery retries immediately.
@@ -88,7 +88,7 @@ it('caches unavailable probes briefly, retries errors immediately, and bypasses 
     expect(await cache.check(agent, registry)).toBe(true)
     expect(probe).toHaveBeenCalledTimes(3)
     probe.mockRejectedValueOnce(new Error('signed out again'))
-    expect(await cache.check(agent, registry, true)).toBe(false)
+    expect(await cache.check(agent, registry, true)).toBeUndefined()
     expect(await cache.check(agent, registry)).toBe(true)
     expect(probe).toHaveBeenCalledTimes(5)
   } finally {
@@ -132,7 +132,7 @@ it('bounds shared active probes and rejects changed configuration without cachin
         { ...defaultTaskHarness('codex'), id: 'overflow', name: '', env: { ACCOUNT: 'overflow' } },
         registry,
       ),
-    ).toBe(false)
+    ).toBeUndefined()
     release.resolve()
     expect(await Promise.all(promises)).toEqual(Array.from({ length: 128 }, () => true))
     expect(maximum).toBe(4)
@@ -143,9 +143,59 @@ it('bounds shared active probes and rejects changed configuration without cachin
     await vi.waitFor(() => expect(probe).toHaveBeenCalledTimes(129))
     agent.env.ACCOUNT = 'changed'
     deferred.resolve({ provider: 'codex', available: true, detail: '' })
-    expect(await current).toBe(false)
+    expect(await current).toBeUndefined()
     expect(await cache.check(agent, registry)).toBe(true)
     expect(probe).toHaveBeenCalledTimes(130)
+  } finally {
+    await registry.dispose()
+  }
+})
+
+it('retries an inconclusive provider status without a negative cooldown', async () => {
+  const registry = new AgentRegistry()
+  const agent = { ...defaultTaskHarness('codex'), id: 'codex', name: 'Codex' }
+  const adapter = await registry.get('codex')
+  const probe = vi
+    .fn<typeof adapter.probe>()
+    .mockResolvedValueOnce({
+      provider: 'codex',
+      available: false,
+      transient: true,
+      detail: 'Timeout',
+    })
+    .mockResolvedValue({ provider: 'codex', available: true, detail: '' })
+  vi.spyOn(registry, 'get').mockResolvedValue({ ...adapter, probe })
+  const cache = new HarnessAvailabilityCache()
+  try {
+    expect(await cache.check(agent, registry)).toBeUndefined()
+    expect(await cache.check(agent, registry)).toBe(true)
+    expect(probe).toHaveBeenCalledTimes(2)
+  } finally {
+    await registry.dispose()
+  }
+})
+
+it('drops a cached negative when a credential is checked again', async () => {
+  const registry = new AgentRegistry()
+  const ref = { provider: 'environment', reference: 'DOVO_TEST_MISSING_SECRET' } as const
+  const agent = {
+    ...defaultTaskHarness('codex'),
+    id: 'codex',
+    name: 'Codex',
+    envSecrets: { TOKEN: ref },
+  }
+  const adapter = await registry.get('codex')
+  const probe = vi
+    .fn<typeof adapter.probe>()
+    .mockResolvedValueOnce({ provider: 'codex', available: false, detail: 'Signed out' })
+    .mockResolvedValue({ provider: 'codex', available: true, detail: '' })
+  vi.spyOn(registry, 'get').mockResolvedValue({ ...adapter, probe })
+  const cache = new HarnessAvailabilityCache()
+  try {
+    expect(await cache.check(agent, registry)).toBe(false)
+    registry.secretReferences.invalidate(ref)
+    expect(await cache.check(agent, registry)).toBe(true)
+    expect(probe).toHaveBeenCalledTimes(2)
   } finally {
     await registry.dispose()
   }

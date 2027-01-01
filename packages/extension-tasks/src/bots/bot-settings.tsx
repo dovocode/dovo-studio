@@ -5,6 +5,7 @@ import { BotAvatarEditor } from './bot-avatar-editor'
 import { BotResourceEditor } from './bot-resource-editor'
 import { botScope } from './bot-scope'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { ArrowDown, ArrowUp, X } from 'lucide-react'
 import {
   botDesktopAppIds,
   botDesktopAppNames,
@@ -377,24 +378,31 @@ export function BotSettings({
               </FormField>
             )}
             {store.snapshot?.orderedBackupChainSupported && (
-              <FormField label="Ordered failover chain">
+              <div
+                role="group"
+                aria-label="Ordered failover chain"
+                className="grid gap-2 text-xs font-medium text-muted-foreground"
+              >
+                <span aria-hidden="true">Ordered failover chain</span>
                 <div className="space-y-1.5">
                   {value.backupAgentIds.map((agentId, index) => {
                     const agent = store.workspace.agents.find((entry) => entry.id === agentId)
+                    const agentLabel = agent ? `${agent.name} · ${agent.model}` : agentId
                     return (
                       <div
                         key={agentId}
                         className="flex items-center justify-between gap-2 rounded-md border border-border/70 bg-muted/30 px-2.5 py-1 text-xs"
                       >
                         <span className="truncate">
-                          {index + 1}. {agent ? `${agent.name} · ${agent.model}` : agentId}
+                          {index + 1}. {agentLabel}
                         </span>
                         <div className="flex shrink-0 items-center gap-1">
                           <Button
                             type="button"
                             size="sm"
                             variant="ghost"
-                            className="h-5 px-1 text-micro"
+                            className="size-6 p-0"
+                            aria-label={`Move ${agentLabel} up`}
                             disabled={disabled || index === 0}
                             onClick={() => {
                               const copy = [...value.backupAgentIds]
@@ -402,13 +410,14 @@ export function BotSettings({
                               change({ backupAgentIds: copy })
                             }}
                           >
-                            ↑
+                            <ArrowUp aria-hidden="true" className="size-3" />
                           </Button>
                           <Button
                             type="button"
                             size="sm"
                             variant="ghost"
-                            className="h-5 px-1 text-micro"
+                            className="size-6 p-0"
+                            aria-label={`Move ${agentLabel} down`}
                             disabled={disabled || index === value.backupAgentIds.length - 1}
                             onClick={() => {
                               const copy = [...value.backupAgentIds]
@@ -416,13 +425,14 @@ export function BotSettings({
                               change({ backupAgentIds: copy })
                             }}
                           >
-                            ↓
+                            <ArrowDown aria-hidden="true" className="size-3" />
                           </Button>
                           <Button
                             type="button"
                             size="sm"
                             variant="ghost"
-                            className="h-5 px-1 text-micro text-muted-foreground hover:text-destructive"
+                            className="size-6 p-0 text-muted-foreground hover:text-destructive"
+                            aria-label={`Remove ${agentLabel}`}
                             disabled={disabled}
                             onClick={() =>
                               change({
@@ -430,7 +440,7 @@ export function BotSettings({
                               })
                             }
                           >
-                            ×
+                            <X aria-hidden="true" className="size-3" />
                           </Button>
                         </div>
                       </div>
@@ -465,7 +475,7 @@ export function BotSettings({
                     </Select>
                   )}
                 </div>
-              </FormField>
+              </div>
             )}
             {store.snapshot?.botMentionAutoRunSupported && (
               <div className="flex items-start justify-between gap-3 rounded-md border border-border/70 px-3 py-2">

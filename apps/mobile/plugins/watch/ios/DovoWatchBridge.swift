@@ -165,22 +165,10 @@ enum DovoWatchStore {
       throw DovoWatchError.missingCatalog
     }
 
-    let resolvedMachine: DovoWatchMachine? = {
-      if let id = machineId, let exact = catalog.machines.first(where: { $0.id == id }) {
-        return exact
-      }
-      if let sel = catalog.selectedMachineId,
-        let match = catalog.machines.first(where: { $0.id == sel && $0.online })
-      {
-        return match
-      }
-      return catalog.machines.first(where: { $0.online }) ?? catalog.machines.first
-    }()
-
-    // Treat cached `online` as a hint only: still attempt direct HTTP if an address is configured.
-    guard let machine = resolvedMachine, !machine.address.isEmpty else {
-      throw DovoWatchError.noOnlineMachine
-    }
+    let machine = try DovoWatchMachine.destination(
+      in: catalog.machines, selectedId: catalog.selectedMachineId,
+      machineId: machineId, projectId: projectId, modelId: modelId)
+    guard !machine.address.isEmpty else { throw DovoWatchError.noOnlineMachine }
 
     let project: DovoWatchProject =
       (projectId.flatMap { pid in machine.projects.first(where: { $0.id == pid }) })
@@ -295,6 +283,9 @@ enum DovoWatchStore {
     else {
       throw DovoWatchError.noOnlineMachine
     }
+    guard machine.decisionDeckSupported == true else {
+      throw WatchRequestError(message: "Decision Deck is unavailable on this computer.")
+    }
     let resolvedAt = WatchPendingDraft.timestamp(Date())
     try await send(
       [
@@ -310,26 +301,12 @@ enum DovoWatchStore {
     )
   }
 
-  static func panicPauseAllMachines(reason: String = "Apple Watch emergency kill-switch")
-    async throws -> (paused: Int, failed: Int)
-  {
+  static func panicPauseAllMachines(reason: String?) async throws -> WatchPanicReport {
     guard let catalog = loadCatalog(), !catalog.machines.isEmpty else {
       throw DovoWatchError.missingCatalog
     }
-    var paused = 0
-    var failed = 0
-    for machine in catalog.machines where !machine.address.isEmpty && machine.route.isDirect {
-      do {
-        try await send([.panicPauseAndRelock(reason: reason)], to: machine)
-        paused += 1
-      } catch {
-        failed += 1
-      }
-    }
-    if paused == 0 && failed == 0 {
-      throw DovoWatchError.noOnlineMachine
-    }
-    return (paused, failed)
+    return await WatchPanicReport.run(
+      on: catalog.machines, reason: reason ?? "Apple Watch emergency kill-switch")
   }
 
   private static func send(_ requests: [WatchRuntimeRequest], to machine: DovoWatchMachine)
@@ -491,6 +468,9 @@ struct StartThreadFromWatchIntent: AppIntent {
   }
 
   func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
+    if let computer, let project, computer.id != project.machineId {
+      throw WatchRequestError(message: "Choose a project on the selected computer.")
+    }
     let targetMachineId = computer?.id ?? project?.machineId
     let targetProjectId = project?.projectId
     let result = try await DovoWatchStore.startThread(
@@ -617,6 +597,20 @@ public final class DovoWatchSessionBridge: NSObject, WCSessionDelegate {
       }
       return
     }
+    if action == "openThread" {
+      guard #available(iOS 16.4, *), let machineId = message["machineId"] as? String,
+        let taskId = message["taskId"] as? String,
+        let url = DovoShortcutURLRouter.threadURL(threadId: taskId, runtimeId: machineId)
+      else {
+        replyHandler(["ok": false])
+        return
+      }
+      Task { @MainActor in
+        let opened = await UIApplication.shared.open(url)
+        replyHandler(["ok": opened])
+      }
+      return
+    }
     if action == "respondApproval" {
       let machineId = message["machineId"] as? String ?? ""
       let requestId = message["requestId"] as? String ?? ""
@@ -680,15 +674,10 @@ public final class DovoWatchSessionBridge: NSObject, WCSessionDelegate {
       return
     }
     if action == "panicPauseAll" {
-      let reason = (message["reason"] as? String) ?? "Apple Watch emergency kill-switch"
+      let reason = message["reason"] as? String
       Task {
         do {
-          let result = try await DovoWatchStore.panicPauseAllMachines(reason: reason)
-          replyHandler([
-            "ok": result.paused > 0,
-            "paused": result.paused,
-            "failed": result.failed,
-          ])
+          replyHandler(try await DovoWatchStore.panicPauseAllMachines(reason: reason).message)
         } catch {
           replyHandler(["ok": false, "error": error.localizedDescription])
         }
@@ -794,15 +783,28 @@ public final class DovoWatchSessionBridge: NSObject, WCSessionDelegate {
       return
     }
     if action == "panicPauseAll" {
-      let reason = (userInfo["reason"] as? String) ?? "Apple Watch emergency kill-switch"
+      let reason = userInfo["reason"] as? String
       Task {
-        _ = try? await DovoWatchStore.panicPauseAllMachines(reason: reason)
+        var status: [String: Any]
+        do {
+          status = try await DovoWatchStore.panicPauseAllMachines(reason: reason).message
+        } catch {
+          status = ["ok": false, "error": error.localizedDescription]
+        }
+        status["action"] = "queuedPanicStatus"
+        session.transferUserInfo(status)
       }
       return
     }
     guard action == "startThread" else { return }
     let prompt = userInfo["prompt"] as? String ?? ""
-    let machineId = userInfo["machineId"] as? String
+    guard let machineId = userInfo["machineId"] as? String, !machineId.isEmpty else {
+      session.transferUserInfo([
+        "action": "queuedStartStatus", "taskId": userInfo["taskId"] as? String ?? "",
+        "ok": false, "error": "Choose a computer and retry.",
+      ])
+      return
+    }
     let projectId = userInfo["projectId"] as? String
     let modelId = userInfo["modelId"] as? String
     let taskId = userInfo["taskId"] as? String

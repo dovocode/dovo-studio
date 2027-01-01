@@ -20,6 +20,7 @@ import {
 } from '@dovo/protocol'
 import { HarnessModelPicker } from '../../agents/harness-model-picker'
 import { permissionPolicyUIIssue } from '../../agents/permission-policy-controls'
+import { harnessAvailabilityText } from '../../agents/harness-availability-text'
 import { useHarnessAvailability } from '../../agents/use-harness-availability'
 import * as runtimeProvider from '../../runtime/connection/provider'
 import { useSelectedRuntime } from '../../runtime/connection/selector'
@@ -116,6 +117,7 @@ export function ContinueElsewhere({
   // Only a changed choice starts a new request.
   const attempt = useRef<{ key: string; payload: typeof continueHarnessSchema.Type } | null>(null)
   const availability = useHarnessAvailability(task.repositoryId, agents)
+  const availabilityText = harnessAvailabilityText(availability, uiText)
   const view = harnessHandoffSelectionTask(task, agent)
   const selection = harnessSelection(agent)
   const choices = taskHarnessChoices(
@@ -239,11 +241,7 @@ export function ContinueElsewhere({
             }
             onChange={(_selection, next) => setAgent(next)}
           />
-          {availability.loading && (
-            <Text style={styles.muted}>
-              <InterfaceText>{'Checking available providers…'}</InterfaceText>
-            </Text>
-          )}
+          {!!availabilityText && <Text style={styles.muted}>{availabilityText}</Text>}
           {running && (
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
               <Text style={[styles.text, { flex: 1 }]}>

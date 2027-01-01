@@ -840,7 +840,7 @@ try {
     window.clearSnapshots()
     window.openRoute('/new')
   })
-  await page.getByText('Connect a computer', { exact: true }).waitFor()
+  await page.getByText('Connecting to your computers.', { exact: true }).waitFor()
   assert.equal(await input.count(), 0)
 
   // Already decoded history opens without another aggregate read, while live metadata wins.

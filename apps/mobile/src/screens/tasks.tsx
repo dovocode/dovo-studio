@@ -107,6 +107,7 @@ import { IconButton } from '../ui/controls/icon-button'
 import { headerSearchWidth } from '../ui/layout/header-title-width'
 import { ScreenHeader } from '../ui/layout/screen-header'
 import { useTheme } from '../ui/theme'
+import { userErrorMessage } from '../runtime/diagnostics/error-message'
 type TaskListItem =
   | { kind: 'history'; count: number }
   | {
@@ -768,10 +769,7 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
       }
       setSelected(new Set())
     } catch (cause) {
-      Alert.alert(
-        uiText('Bulk action stopped'),
-        cause instanceof Error ? cause.message : String(cause),
-      )
+      Alert.alert(uiText('Bulk action stopped'), userErrorMessage(cause, uiText))
     } finally {
       await refreshAll().catch(() => undefined)
       setBulkBusy(false)
@@ -893,7 +891,8 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
                   ? '100%'
                   : Platform.OS === 'ios'
                     ? headerSearchWidth(width, 1)
-                    : Math.min(600, width - (archived ? 88 : 96)),
+                    : '100%',
+                maxWidth: panes.expanded || Platform.OS === 'ios' ? undefined : 600,
                 minWidth: 0,
               }}
             >
@@ -1485,14 +1484,9 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
             </Text>
           )}
           <Text style={styles.muted}>
-            <InterfaceText
-              values={{
-                value0: taskRowStatus(detail.task, detail.needsInput, detail.online, now),
-                value1: detail.task.queue?.length ?? 0,
-              }}
-            >
-              {'{value0} · {value1} queued messages'}
-            </InterfaceText>
+            {taskRowStatus(detail.task, detail.needsInput, detail.online, now)}
+            {' · '}
+            {uiText('{value0} queued', { value0: detail.task.queue?.length ?? 0 })}
           </Text>
           <LifecycleActions
             task={detail.task}
@@ -1501,7 +1495,7 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
             allowReadState
           />
           {detail.runtimeId !== activeId && (
-            <Action label={uiText('Open task')} onPress={() => openTask(detail)} />
+            <Action label={uiText('Open thread')} onPress={() => openTask(detail)} />
           )}
         </Sheet>
       )}

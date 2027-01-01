@@ -1,5 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
   <application>
+    <service android:name="expo.modules.dovoshareinbox.DovoShareCaptureService" android:exported="false" />
     <activity
       android:name="expo.modules.dovoshareinbox.DovoAskProcessTextActivity"
       android:label="Ask Dovo"

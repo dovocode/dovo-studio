@@ -6,25 +6,34 @@ import { minValue, maxValue, decode, decodeResult } from '@dovo/protocol'
 import { useEffect, useRef } from 'react'
 import {
   ingestSharedHandoffs,
+  editSharedDraft,
+  shareDestinationSchema,
+  shareIntentSchema,
+  shareAttemptSchema,
+  sharedHandoffText,
+  shortcutTextSchema,
+  type ShareEdit,
   removeInboxEntry,
   restoreShortcutInbox,
   SHORTCUT_INBOX_STORAGE,
 } from './shared-inbox'
 import {
   pendingSharedHandoffs,
+  watchSharedHandoffs,
   acknowledgeSharedHandoff,
   ownSharedFiles,
   sharedFilesSchema,
   releaseSharedFiles,
   cleanupSharedFiles,
 } from './shared-files'
+import { sharedTextLimit } from './shared-message'
 import { AppState, Linking } from 'react-native'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { randomUUID } from 'expo-crypto'
 import { Schema, Effect, Semaphore } from 'effect'
 const item = mutableStruct({
   id: Schema.String,
-  text: maxValue(Schema.String, 12000),
+  text: shortcutTextSchema,
   title: maxValue(Schema.String, 200),
   repositoryId: Schema.String,
   agentId: Schema.String,
@@ -32,6 +41,10 @@ const item = mutableStruct({
   files: Schema.optional(sharedFilesSchema),
   targetThreadId: Schema.optional(Schema.String),
   targetRuntimeId: Schema.optional(Schema.String),
+  destination: Schema.optional(shareDestinationSchema),
+  shareIntent: Schema.optional(shareIntentSchema),
+  shareAttempt: Schema.optional(shareAttemptSchema),
+  shareOverflow: Schema.optional(Schema.Boolean),
   shareError: Schema.optional(Schema.String),
   shareRetryable: Schema.optional(Schema.Boolean),
 })
@@ -54,6 +67,9 @@ export function useShortcuts() {
   const [queue, setQueue] = useApplicationState<ShortcutInput[]>([])
   const [error, setError] = useApplicationState('')
   const mounted = useRef(false)
+  const [overflowText, setOverflowText] = useApplicationState<Map<string, string> | undefined>(
+    undefined,
+  )
   const retryShare = useRef<(id: string) => void>(() => {})
   useEffect(() => {
     mounted.current = true
@@ -73,6 +89,14 @@ export function useShortcuts() {
               if (stopped) return
               const saved = yield* readInbox
               const handoffs = yield* nativeEffect(() => pendingSharedHandoffs())
+              if (!stopped) {
+                const oversized = new Map<string, string>()
+                for (const handoff of handoffs) {
+                  const text = sharedHandoffText(handoff)
+                  if (text.length > sharedTextLimit) oversized.set(handoff.id, text)
+                }
+                setOverflowText(oversized)
+              }
               const updated = yield* nativeEffect(() =>
                 ingestSharedHandoffs(
                   saved,
@@ -80,6 +104,7 @@ export function useShortcuts() {
                   {
                     ownFiles: ownSharedFiles,
                     save: async (items) => {
+                      for (const entry of items) decode(item, entry)
                       await AsyncStorage.setItem(storage, JSON.stringify(items))
                       if (!stopped) setQueue(items)
                     },
@@ -106,10 +131,7 @@ export function useShortcuts() {
               if (lastUrl === url && Date.now() - lastTime < 1000) return
               const next = decode(item, {
                 id: randomUUID(),
-                text: decode(
-                  maxValue(minValue(Schema.String, 1), 12000),
-                  link.searchParams.get('text') ?? '',
-                ),
+                text: decode(minValue(shortcutTextSchema, 1), link.searchParams.get('text') ?? ''),
                 title: link.searchParams.get('title') ?? 'Shortcut task',
                 repositoryId: link.searchParams.get('repositoryId') ?? '',
                 agentId: link.searchParams.get('agentId') ?? '',
@@ -149,6 +171,7 @@ export function useShortcuts() {
         Effect.catch(report),
       ),
     )
+    const published = watchSharedHandoffs(() => receiveShare())
     receiveShare()
     const foreground = AppState.addEventListener('change', (state) => {
       if (state === 'active') receiveShare()
@@ -163,9 +186,21 @@ export function useShortcuts() {
       retryShare.current = () => {}
       listener.remove()
       foreground.remove()
+      published?.remove()
       void commands.stop()
     }
   }, [])
+  const saveShare = (id: string, edit: ShareEdit) =>
+    runClientEffect(
+      inboxLock.withPermits(1)(
+        mobileWorkflow(function* () {
+          const saved = yield* readInbox
+          const next = editSharedDraft(saved, id, edit).map((entry) => decode(item, entry))
+          yield* nativeEffect(() => AsyncStorage.setItem(storage, JSON.stringify(next)))
+          if (mounted.current) setQueue(next)
+        }).pipe(Effect.uninterruptible),
+      ),
+    )
   const consume = (id: string) =>
     runClientEffect(
       inboxLock
@@ -190,5 +225,9 @@ export function useShortcuts() {
           ),
         ),
     )
-  return { input: queue[0], consume, error, retryShare: (id: string) => retryShare.current(id) }
+  const first = queue[0]
+  const input = first?.shareOverflow
+    ? overflowText && { ...first, text: overflowText.get(first.id) ?? '' }
+    : first
+  return { input, saveShare, consume, error, retryShare: (id: string) => retryShare.current(id) }
 }

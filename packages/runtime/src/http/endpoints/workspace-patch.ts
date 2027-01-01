@@ -11,7 +11,11 @@ import {
 } from '@dovo/protocol'
 import type { Services } from '../../services.js'
 import { HttpError } from '../../errors.js'
-import { automationResultSchemaIssues, validateAutomation } from '../../jobs/validation.js'
+import {
+  automationResultSchemaIssues,
+  automationWorkspace,
+  validateAutomation,
+} from '../../jobs/validation.js'
 import {
   recordRoutineChange,
   routineChangeSource,
@@ -146,7 +150,7 @@ function apply(s: Services, requested: WorkspacePatch): WorkspacePatchResult {
         )
           throw new HttpError(409, 'Update this client before editing the CI gate.')
         if (current && (definition.enabled || current.enabled))
-          validateAutomation(definition, s.store.get())
+          validateAutomation(definition, automationWorkspace(s.store))
       }
     }
     if (

@@ -260,7 +260,7 @@ export function MessageAttachments({
                   </TooltipTrigger>
                   <TooltipContent>{`${file.name} · ${metaLine}`}</TooltipContent>
                 </Tooltip>
-                <span className="pointer-events-none absolute left-0.5 top-0.5 rounded bg-background/85 px-1 text-micro font-medium tabular-nums text-foreground">
+                <span className="pointer-events-none absolute inset-x-0 bottom-0 truncate rounded-b-[inherit] bg-background/85 text-center text-micro font-medium tabular-nums text-foreground transition-opacity group-hover:opacity-0 group-focus-within:opacity-0 [@media(pointer:coarse)]:hidden">
                   {dims ? `${dims.width}×${dims.height}` : estTokens}
                 </span>
                 {remove && (

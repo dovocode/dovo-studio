@@ -1387,6 +1387,7 @@ it('inherits the target project default harness when an ACP parent spawns a targ
   expect(escalated.status).toBe(403)
   const created = await post({
     key: 'acp-inherit-target',
+    sandboxMode: 'read-only',
     name: 'Targeted child',
     prompt: 'Inspect repo',
     repositoryId: 'repo',
@@ -1396,6 +1397,7 @@ it('inherits the target project default harness when an ACP parent spawns a targ
   const childAgent = resolveTaskAgent(s.store.taskSummary(child.threadId), s.store.get().agents)
   expect(childAgent).toMatchObject({
     provider: 'codex',
+    sandboxMode: 'read-only',
     permission: 'ask',
   })
 })
@@ -1966,4 +1968,46 @@ it('returns compact subagent_list defaults, supports include/model pagination, s
   }
   expect(nativeRead.result).toBe('UNIQUE-NATIVE-OUTPUT')
   expect(nativeRead.subagent?.result).toBeUndefined()
+})
+
+it('recovers after malformed paired discovery and sees a newly added target preset immediately', async () => {
+  const source = await setup(),
+    target = await setup()
+  const { peer } = await pair(source, target)
+  const original = globalThis.fetch
+  const replies = [
+    { agents: 'invalid' },
+    { agents: [], capabilities: {} },
+    { agents: [], capabilities: { targetedSubagents: 1 } },
+    { agents: [{ id: 'new-agent', provider: 'claude' }], capabilities: { targetedSubagents: 1 } },
+  ]
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (resource, init) => {
+    const url = new URL(resource instanceof Request ? resource.url : resource)
+    if (
+      replies.length &&
+      url.href === target.origin + '/api/studio/forward' &&
+      typeof init?.body === 'string' &&
+      JSON.parse(init.body).part === 'discover'
+    ) {
+      return Response.json(replies.shift())
+    }
+    return original(resource, init)
+  })
+  const input = { ...request, runtimeId: peer.id, agentId: 'new-agent' }
+  expect((await source.post('spawn', input)).ok).toBe(false)
+  expect((await source.post('spawn', { ...input, key: 'capability' })).status).toBe(409)
+  expect((await source.post('spawn', { ...input, key: 'missing' })).status).toBe(404)
+  expect((await source.post('spawn', { ...input, key: 'mismatch' })).status).toBe(400)
+  expect(replies).toHaveLength(0)
+  target.s.store.update((w) => ({
+    ...w,
+    agents: [
+      ...w.agents,
+      { ...defaultTaskHarness('codex'), id: 'new-agent', name: 'New', permission: 'ask' },
+    ],
+  }))
+  const response = await source.post('spawn', { ...input, key: 'added' })
+  expect(response.status).toBe(200)
+  const child = decode(childSchema, await response.json())
+  expect(target.s.store.taskSummary(child.threadId).agentId).toBe('new-agent')
 })

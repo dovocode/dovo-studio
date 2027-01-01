@@ -115,7 +115,7 @@ it('uses explicit provider arguments and preserves significant whitespace and mu
   await resolver.close()
 })
 
-it('caches failures without provider output and rejects missing or ambiguous Infisical results', async () => {
+it('retries failures without exposing provider output and rejects missing or ambiguous Infisical results', async () => {
   let calls = 0
   const resolver = new SecretReferences(undefined, async () => {
     calls++
@@ -130,7 +130,7 @@ it('caches failures without provider output and rejects missing or ambiguous Inf
     expect(String(error)).toContain('Environment variable TOKEN')
     expect(String(error)).not.toContain('synthetic-private-value')
   }
-  expect(calls).toBe(1)
+  expect(calls).toBe(2)
   const reference: AgentSecretReference = {
     provider: 'infisical',
     reference: 'TOKEN',
@@ -293,4 +293,21 @@ it('redacts unconfirmed command shutdowns while retaining ownership until confir
   confirmation.resolve()
   await confirmation.promise
   await resolver.close()
+})
+
+it('shares a failed read only while pending and invalidates the probe generation on recheck', async () => {
+  const reference = { provider: 'onepassword', reference: 'op://work/service/password' } as const
+  let calls = 0
+  const resolver = new SecretReferences(undefined, async () => {
+    if (++calls === 1) throw new Error('locked')
+    return 'recovered'
+  })
+  const results = await Promise.allSettled([resolver.value(reference), resolver.value(reference)])
+  expect(results.map((result) => result.status)).toEqual(['rejected', 'rejected'])
+  expect(calls).toBe(1)
+  expect(await resolver.value(reference)).toBe('recovered')
+  const generation = resolver.generation
+  await resolver.check(reference)
+  expect(resolver.generation).toBe(generation + 1)
+  expect(calls).toBe(3)
 })

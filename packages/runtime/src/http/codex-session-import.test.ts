@@ -13,7 +13,7 @@ import {
 } from '@dovo/protocol'
 import { startRuntime } from '../index'
 import { fixture } from '../testing/fixture'
-import { runtimeIntegration, waitForRuntime } from '../testing/integration'
+import { deferred, runtimeIntegration, waitForRuntime } from '../testing/integration'
 import { parseCodexTranscript } from '../agents/providers/codex/session-transcript'
 import * as sessionActivity from '../agents/providers/codex/session-activity'
 import type { AgentAdapter } from '../agents/execution/types'
@@ -519,8 +519,8 @@ it.skipIf(!['linux', 'darwin'].includes(process.platform))(
       objective: 'Work',
       execution: 'main',
     })
-    const nativeRun = Promise.withResolvers<void>()
-    const importedRun = Promise.withResolvers<void>()
+    const nativeRun = deferred<void>()
+    const importedRun = deferred<void>()
     const run = vi.fn<AgentAdapter['run']>((input) =>
       input.taskId === main.id ? nativeRun.promise : importedRun.promise,
     )
@@ -582,4 +582,22 @@ it('deduplicates both transcript user encodings while retaining repeated real pr
     'Historical reply',
     'Historical request',
   ])
+})
+
+it('discovers sessions using a scoped Codex preset with its own home', async () => {
+  const f = await setup()
+  const { defaults, store } = f.runtime.services
+  defaults.save(
+    {
+      ...defaults.get(),
+      scopedSettings: {
+        environment: { agents: [{ ...store.get().agents[0]!, id: 'scoped' }] },
+        shared: [],
+      },
+    },
+    false,
+  )
+  await f.transcript('scoped-session')
+  const response = await f.request('codex-sessions/list', { ...f.input, agentId: 'scoped' })
+  expect(decode(codexSessionListSchema, await response.json()).sessions).toHaveLength(1)
 })

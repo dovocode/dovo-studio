@@ -65,16 +65,18 @@ final class ReferenceAttachment: NSTextAttachment {
     let glyph = Data(base64Encoded: icon).flatMap { UIImage(data: $0) }
     let iconWidth: CGFloat = glyph == nil ? 0 : 20
     // Bound chip width to the input. Long names truncate visually; copy always keeps source.
-    let width = min(250, ceil(title.size(withAttributes: attributes).width) + 14 + iconWidth)
     let height = max(24, ceil(font.lineHeight) + 4)
+    let isPill =
+      kind == "bot" || kind == "thread" || kind == "browser" || kind == "runtime" || kind == "studio"
+    // A round end grows with the text size, so the label starts past its curve.
+    let inset: CGFloat = isPill ? ceil(height * 0.36) : 7
+    let width = min(250, ceil(title.size(withAttributes: attributes).width) + inset * 2 + iconWidth)
     let size = CGSize(width: width, height: height)
     image = UIGraphicsImageRenderer(size: size).image { _ in
       background.setFill()
-      let isPill =
-        kind == "bot" || kind == "thread" || kind == "browser" || kind == "runtime" || kind == "studio"
       UIBezierPath(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: isPill ? height / 2 : 5).fill()
       if let glyph {
-        let iconRect = CGRect(x: 7, y: (height - 16) / 2, width: 16, height: 16)
+        let iconRect = CGRect(x: inset, y: (height - 16) / 2, width: 16, height: 16)
         if (kind == "bot" || kind == "thread") && !iconTemplate {
           UIGraphicsGetCurrentContext()?.saveGState()
           UIBezierPath(ovalIn: iconRect).addClip()
@@ -87,7 +89,7 @@ final class ReferenceAttachment: NSTextAttachment {
       }
       let paragraph = NSMutableParagraphStyle(); paragraph.lineBreakMode = .byTruncatingTail
       var drawing = attributes; drawing[.paragraphStyle] = paragraph
-      title.draw(in: CGRect(x: 7 + iconWidth, y: 2, width: width - 14 - iconWidth, height: height - 4), withAttributes: drawing)
+      title.draw(in: CGRect(x: inset + iconWidth, y: 2, width: width - inset * 2 - iconWidth, height: height - 4), withAttributes: drawing)
     }
     bounds = CGRect(x: 0, y: font.descender - 1, width: width, height: height)
   }
@@ -227,7 +229,7 @@ final class DovoComposerInputView: ExpoView, UITextViewDelegate {
   private var height: CGFloat = 0
   var messageFontSize: CGFloat = 17
   var messageLineHeight: CGFloat = 25
-  private let inputFont = UIFont.preferredFont(forTextStyle: .body)
+  private var inputFont = UIFont.preferredFont(forTextStyle: .body)
   private var font: UIFont { displayOnly ? .systemFont(ofSize: messageFontSize) : inputFont }
   private var textAttributes: [NSAttributedString.Key: Any] {
     var attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: foreground]
@@ -269,8 +271,17 @@ final class DovoComposerInputView: ExpoView, UITextViewDelegate {
   override func layoutSubviews() {
     super.layoutSubviews()
     input.frame = bounds
-    placeholder.frame = CGRect(x: 12, y: 11, width: max(0, bounds.width - 24), height: 22)
+    placeholder.frame = CGRect(x: 12, y: 11, width: max(0, bounds.width - 24), height: ceil(placeholder.font.lineHeight))
     measure()
+  }
+  override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+    super.traitCollectionDidChange(previous)
+    guard previous?.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory else { return }
+    inputFont = .preferredFont(forTextStyle: .body, compatibleWith: traitCollection)
+    placeholder.font = inputFont
+    input.font = font
+    refreshStyle()
+    setNeedsLayout()
   }
   override func didMoveToWindow() {
     super.didMoveToWindow()

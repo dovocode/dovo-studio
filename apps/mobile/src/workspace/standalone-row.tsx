@@ -87,7 +87,11 @@ export function StandaloneRow({
         }}
       >
         {icon ? (
-          <Image source={{ uri: icon }} style={{ width: '100%', height: '100%' }} />
+          <Image
+            accessible={false}
+            source={{ uri: icon }}
+            style={{ width: '100%', height: '100%' }}
+          />
         ) : item.kind === 'browser' ? (
           <Text style={{ fontSize: badgeTextSize, fontWeight: '700' }}>
             {site.slice(0, 2).toUpperCase()}

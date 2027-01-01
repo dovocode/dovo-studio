@@ -12,19 +12,34 @@ import {
   hunkStageResponseSchema,
   type UnifiedDiffHunk,
 } from '@dovo/protocol'
-import { responses, useWorkspace, updateTask, type Task, type ChangedFile } from '@dovo/studio-core'
+import {
+  responses,
+  updateTask,
+  useConfirmation,
+  useWorkspace,
+  type ChangedFile,
+  type Task,
+} from '@dovo/studio-core'
 import { Button } from '@dovo/studio-ui'
 import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
+import { errorText } from '../error-text'
 export function DiskActions({ task, file }: { task: Task; file: ChangedFile }) {
   const uiText = useInterfaceText()
 
   const { connected, request, setWorkspace, workspace, snapshot } = useWorkspace(),
     [error, setError] = useApplicationState(''),
     [busy, setBusy] = useApplicationState(false),
-    [confirming, setConfirming] = useApplicationState(false),
     [showHunks, setShowHunks] = useApplicationState(false),
     [copiedBrief, setCopiedBrief] = useApplicationState(false),
     [hunkStatus, setHunkStatus] = useApplicationState('')
+  const confirm = useConfirmation(`${task.id}:${file.path}`)
+  const fileName = file.path.slice(file.path.lastIndexOf('/') + 1)
+  const { recordBlocker, link: ownerLink } = useCheckoutBlocker()
+  const begin = () => {
+    setBusy(true)
+    setError('')
+    recordBlocker()
+  }
   const canStageHunks = snapshot?.hunkStagingSupported === true
   const stageOrUnstageHunk = (hunk: UnifiedDiffHunk, mode: 'stage' | 'unstage') => {
     const patch = buildSingleHunkPatch({
@@ -35,8 +50,7 @@ export function DiskActions({ task, file }: { task: Task; file: ChangedFile }) {
       newLines: hunk.newLines,
       lines: hunk.lines,
     })
-    setBusy(true)
-    setError('')
+    begin()
     setHunkStatus('')
     void request(
       mode === 'stage' ? '/api/tasks/hunk/stage' : '/api/tasks/hunk/unstage',
@@ -50,7 +64,7 @@ export function DiskActions({ task, file }: { task: Task; file: ChangedFile }) {
             : `Unstaged hunk #${hunk.index + 1} (${res.stagedFiles} staged file${res.stagedFiles === 1 ? '' : 's'})`,
         )
       })
-      .catch((cause) => setError(cause instanceof Error ? cause.message : String(cause)))
+      .catch((cause) => setError(errorText(cause)))
       .finally(() => setBusy(false))
   }
   const hunks = useMemo(
@@ -62,7 +76,7 @@ export function DiskActions({ task, file }: { task: Task; file: ChangedFile }) {
     [task.id, workspace.tasks, file.path],
   )
   const blast = useMemo(() => analyzeBlastRadius(task.files.map((f) => f.path)), [task.files])
-  const discardHunk = (hunk: UnifiedDiffHunk) => {
+  const discardHunk = async (hunk: UnifiedDiffHunk) => {
     const nextContents = discardUnifiedHunk(file.after, hunk)
     if (nextContents === null) {
       setError(
@@ -70,8 +84,20 @@ export function DiskActions({ task, file }: { task: Task; file: ChangedFile }) {
       )
       return
     }
-    setBusy(true)
-    setError('')
+    const accepted = await confirm({
+      title: uiText('Discard hunk #{value0} in {value1}?', {
+        value0: hunk.index + 1,
+        value1: fileName,
+      }),
+      description: uiText(
+        'This rewrites the file on disk. Dovo does not save a copy, so you can only get these lines back if you committed or stashed them.',
+      ),
+      details: hunk.lines.join('\n'),
+      confirmLabel: uiText('Discard hunk'),
+      destructive: true,
+    })
+    if (!accepted) return
+    begin()
     void request(
       '/api/scm/apply',
       {
@@ -94,25 +120,29 @@ export function DiskActions({ task, file }: { task: Task; file: ChangedFile }) {
           responses.changesRefresh,
         ),
       )
-      .catch((cause) => setError(String(cause)))
+      .catch((cause) => setError(errorText(cause)))
       .finally(() => setBusy(false))
   }
-  const { recordBlocker, link: ownerLink } = useCheckoutBlocker()
-  const discard = () => {
-    recordBlocker()
-    setBusy(true)
-    setError('')
+  const discard = async () => {
+    const accepted = await confirm({
+      title: uiText('Discard changes to {value0}?', { value0: file.path }),
+      description: uiText(
+        'This returns the file to the last commit. Dovo saves the current files in a Git ref first and names it in this thread.',
+      ),
+      confirmLabel: uiText('Discard file changes'),
+      destructive: true,
+    })
+    if (!accepted) return
+    begin()
     void request('/api/tasks/file/restore', { id: task.id, path: file.path }, responses.ok)
-      .then(() => setConfirming(false))
       .catch((error) => {
         recordBlocker(error)
-        setError(String(error))
+        setError(errorText(error))
       })
       .finally(() => setBusy(false))
   }
   const apply = () => {
-    setBusy(true)
-    setError('')
+    begin()
     void request(
       '/api/scm/apply',
       {
@@ -139,7 +169,7 @@ export function DiskActions({ task, file }: { task: Task; file: ChangedFile }) {
           })),
         ),
       )
-      .catch((error) => setError(String(error)))
+      .catch((error) => setError(errorText(error)))
       .finally(() => setBusy(false))
   }
   return (
@@ -160,8 +190,7 @@ export function DiskActions({ task, file }: { task: Task; file: ChangedFile }) {
           className="h-6 text-micro"
           disabled={!connected || task.example || busy}
           onClick={() => {
-            setBusy(true)
-            setError('')
+            begin()
             void request(
               '/api/scm/changes',
               {
@@ -171,7 +200,7 @@ export function DiskActions({ task, file }: { task: Task; file: ChangedFile }) {
               },
               responses.changesRefresh,
             )
-              .catch((error) => setError(String(error)))
+              .catch((error) => setError(errorText(error)))
               .finally(() => setBusy(false))
           }}
         >
@@ -200,7 +229,7 @@ export function DiskActions({ task, file }: { task: Task; file: ChangedFile }) {
                 setCopiedBrief(true)
                 setTimeout(() => setCopiedBrief(false), 1800)
               })
-              .catch((cause) => setError(String(cause)))
+              .catch((cause) => setError(errorText(cause)))
           }}
         >
           {copiedBrief ? uiText('Brief copied') : uiText('Copy PR brief')}
@@ -221,40 +250,18 @@ export function DiskActions({ task, file }: { task: Task; file: ChangedFile }) {
             {uiText('Also edited in: {value0}', { value0: collisions[0]!.otherTitle })}
           </span>
         )}
-        {confirming ? (
-          <span className="flex items-center gap-1 text-micro">
-            Discard changes to {file.path.slice(file.path.lastIndexOf('/') + 1)}?
-            <Button
-              size="sm"
-              variant="destructive"
-              className="h-6 text-micro"
-              disabled={busy || !connected}
-              onClick={discard}
-            >
-              {uiText('Discard')}
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              className="h-6 text-micro"
-              disabled={busy}
-              onClick={() => setConfirming(false)}
-            >
-              {uiText('Cancel')}
-            </Button>
-          </span>
-        ) : (
-          <Button
-            size="sm"
-            variant="ghost"
-            className="h-6 text-micro"
-            title="Back to the last commit. The current file is saved first, so this can be recovered."
-            disabled={!connected || task.example || busy || task.status === 'running'}
-            onClick={() => setConfirming(true)}
-          >
-            Discard file changes
-          </Button>
-        )}
+        <Button
+          size="sm"
+          variant="ghost"
+          className="h-6 text-micro"
+          title={uiText(
+            'Goes back to the last commit. Getting the changes back takes a Git command.',
+          )}
+          disabled={!connected || task.example || busy || task.status === 'running'}
+          onClick={() => void discard()}
+        >
+          Discard file changes
+        </Button>
       </div>
       {showHunks && hunks.length > 0 && (
         <div className="space-y-1 pt-1">
@@ -272,7 +279,7 @@ export function DiskActions({ task, file }: { task: Task; file: ChangedFile }) {
                     <Button
                       size="sm"
                       variant="outline"
-                      className="h-5 px-1.5 text-micro"
+                      className="h-6 px-1.5 text-micro"
                       disabled={!connected || task.example || busy || task.status === 'running'}
                       onClick={() => stageOrUnstageHunk(hunk, 'stage')}
                     >
@@ -281,7 +288,7 @@ export function DiskActions({ task, file }: { task: Task; file: ChangedFile }) {
                     <Button
                       size="sm"
                       variant="ghost"
-                      className="h-5 px-1.5 text-micro"
+                      className="h-6 px-1.5 text-micro"
                       disabled={!connected || task.example || busy || task.status === 'running'}
                       onClick={() => stageOrUnstageHunk(hunk, 'unstage')}
                     >
@@ -292,9 +299,10 @@ export function DiskActions({ task, file }: { task: Task; file: ChangedFile }) {
                 <Button
                   size="sm"
                   variant="ghost"
-                  className="h-5 px-1.5 text-micro text-destructive"
+                  className="h-6 px-1.5 text-micro text-destructive"
                   disabled={!connected || task.example || busy || task.status === 'running'}
-                  onClick={() => discardHunk(hunk)}
+                  aria-label={uiText('Discard hunk #{value0}', { value0: hunk.index + 1 })}
+                  onClick={() => void discardHunk(hunk)}
                 >
                   {uiText('Discard')}
                 </Button>
@@ -310,7 +318,7 @@ export function DiskActions({ task, file }: { task: Task; file: ChangedFile }) {
       )}
       {error && (
         <p role="alert" className="text-micro text-destructive">
-          {error} {confirming && ownerLink}
+          {error} {ownerLink}
         </p>
       )}
     </div>

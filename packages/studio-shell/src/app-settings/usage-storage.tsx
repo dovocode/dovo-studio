@@ -15,6 +15,7 @@ type StorageHost = {
   profile: RuntimeProfile
   connected: boolean
   name: string
+  hasSnapshot: boolean
   supported: boolean
 }
 
@@ -29,6 +30,7 @@ export function UsageStorage({ computer }: { computer: string }) {
           profile: entry.profile,
           connected: entry.connected,
           name: runtimeComputerName(entry),
+          hasSnapshot: !!entry.snapshot,
           supported: !!entry.snapshot?.usageRetentionSupported,
         })),
     (a, b) =>
@@ -38,6 +40,7 @@ export function UsageStorage({ computer }: { computer: string }) {
           item.profile === b[index]!.profile &&
           item.connected === b[index]!.connected &&
           item.name === b[index]!.name &&
+          item.hasSnapshot === b[index]!.hasSnapshot &&
           item.supported === b[index]!.supported,
       ),
   )
@@ -99,7 +102,9 @@ function StorageRow({ entry }: { entry: StorageHost }) {
   return (
     <div className="space-y-2 border-t pt-3">
       <p className="font-medium">{entry.name}</p>
-      {!supported ? (
+      {!entry.hasSnapshot ? (
+        <p role="status">{uiText('Connect to load stored history.')}</p>
+      ) : !supported ? (
         <p>{uiText('Update this computer to manage stored usage history.')}</p>
       ) : (
         <>

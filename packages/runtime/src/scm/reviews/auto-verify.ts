@@ -20,7 +20,7 @@ export async function maybeAutoVerifyTask(s: Services, id: string, turnId: strin
     return
   const agentId = s.store.projectSettings(task.repositoryId).taskBehavior?.autoVerifyAgentId
   if (!agentId) return
-  const reviewer = s.store.get().agents.find((agent) => agent.id === agentId)
+  const reviewer = s.store.agentsFor(task.repositoryId).find((agent) => agent.id === agentId)
   if (!reviewer) return
   const requestId = `auto-verify:${turnId}`
   try {

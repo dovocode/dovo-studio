@@ -80,13 +80,15 @@ const SceneContext = createContext<{
   scenes: Record<string, ReactNode>
   navigations: Record<Tab, StudioNavigation>
   shortcutSaved: boolean
+  /** New thread is off: no computer is online and none has saved its projects on this phone. */
+  neverLoadedOffline: boolean
   error: string
   tabBar: {
     hidden: boolean
     active: Tab
     car: boolean
     hasProfiles: boolean
-    hasOnlineComputer: boolean
+    canStartThread: boolean
     newThread: () => void
   }
 } | null>(null)
@@ -99,7 +101,7 @@ export function WorkbenchTabs() {
   const floating = useFloatingChrome()
   const { browserWorkspaceEnabled, terminalWorkspaceEnabled } = useMobilePreferences()
   if (!context) return null
-  const { hidden, active, car, hasProfiles, hasOnlineComputer, newThread } = context.tabBar
+  const { hidden, active, car, hasProfiles, canStartThread, newThread } = context.tabBar
   return (
     <NativeTabs
       hidden={hidden}
@@ -166,7 +168,7 @@ export function WorkbenchTabs() {
         hidden={Platform.OS !== 'ios'}
         accessibilityLabel={uiText('New thread')}
         testID="New thread"
-        disabled={!hasOnlineComputer}
+        disabled={!canStartThread}
         // This is an action: preserve the current tab and its navigation history.
         unstable_nativeProps={{
           preventNativeSelection: true,
@@ -197,6 +199,15 @@ function WorkbenchNotices({ topInset }: { topInset: number }) {
           </InterfaceText>
         </Text>
       )}
+      {context?.neverLoadedOffline && (
+        <Text style={[styles.muted, { paddingHorizontal: 16, paddingVertical: 8 }]}>
+          <InterfaceText>
+            {
+              'Connect once to load a computer’s projects and settings. You can then draft and save messages offline.'
+            }
+          </InterfaceText>
+        </Text>
+      )}
       {!!context?.error && (
         <Text
           accessibilityRole="alert"
@@ -222,7 +233,8 @@ function WorkbenchBody({
   const storage = useMobilePreferenceStorage()
   const insets = useSafeAreaInsets()
   const floating = useFloatingChrome()
-  const notices = !!storage.error || !!context?.shortcutSaved || !!context?.error
+  const notices =
+    !!storage.error || !!context?.shortcutSaved || !!context?.neverLoadedOffline || !!context?.error
   const covered = Platform.OS === 'ios' && (top === 'screen' || (top === 'header' && floating))
   const coveredTop = covered ? insets.top : 0
   const chrome = useMemo(
@@ -376,6 +388,11 @@ const selectWorkbenchRuntime = (runtime: Runtime) => {
     profiles: runtime.profiles,
     readRuntime: runtime.readRuntime,
     hasOnlineComputer: runtime.overviews.some((entry) => entry.connected),
+    // A saved workspace is enough to write a draft. It is sent when the computer reconnects.
+    canStartThread: runtime.overviews.some((entry) => entry.connected || !!entry.snapshot),
+    neverLoadedOffline:
+      runtime.overviews.length > 0 &&
+      runtime.overviews.every((entry) => !entry.connected && !entry.snapshot && !!entry.error),
     artifactsEnabled: runtime.overviews.some((entry) => entry.snapshot?.artifactsEnabled),
     dashboardsEnabled: runtime.overviews.some((entry) => entry.snapshot?.dashboardsSupported),
     workbenchError: filteredError,
@@ -442,7 +459,7 @@ export function Workbench() {
     terminalWorkspaceEnabled,
     ready: workspacePreferencesReady,
   } = useMobilePreferences()
-  const { artifactsEnabled, dashboardsEnabled, hasOnlineComputer } = runtime
+  const { artifactsEnabled, dashboardsEnabled, hasOnlineComputer, canStartThread } = runtime
   useEffect(() => {
     if (runtime.ready && active === 'dashboards' && (!dashboardsEnabled || car)) router.replace('/')
   }, [runtime.ready, active, dashboardsEnabled, car])
@@ -502,17 +519,17 @@ export function Workbench() {
     if (parsed) setLastOpenThread(parsed)
   }, [pathname])
   const newThread = useCallback(() => {
-    if (hasOnlineComputer) router.push('/new', { withAnchor: true })
-  }, [hasOnlineComputer])
+    if (canStartThread) router.push('/new', { withAnchor: true })
+  }, [canStartThread])
   const searchAvailable = useKeyboardSearchAvailable()
   const keyboardCommands = useMemo<KeyboardCommand[]>(() => {
     const commands: KeyboardCommand[] = []
     if (!car && ((pathname === '/' && searchAvailable) || pathname !== '/')) commands.push('search')
-    if (hasOnlineComputer && pathname !== '/new') commands.push('newThread')
+    if (canStartThread && pathname !== '/new') commands.push('newThread')
     if (router.canGoBack()) commands.push('back')
     if (!car) commands.push('jump')
     return commands
-  }, [pathname, car, searchAvailable, hasOnlineComputer])
+  }, [pathname, car, searchAvailable, canStartThread])
   const onKeyboardCommand = useCallback(
     (command: KeyboardCommand) => {
       if (command === 'search' && !car) {
@@ -525,7 +542,11 @@ export function Workbench() {
     [pathname, car, searchAvailable, newThread],
   )
   useEffect(() => {
-    if (!hasOnlineComputer || !shortcuts.input || routedShortcut.current === shortcuts.input.id)
+    if (
+      !shortcuts.input ||
+      (!hasOnlineComputer && shortcuts.input.source !== 'share') ||
+      routedShortcut.current === shortcuts.input.id
+    )
       return
     routedShortcut.current = shortcuts.input.id
     // A shortcut can arrive while a native thread or Projects screen covers the list.
@@ -747,7 +768,7 @@ export function Workbench() {
                     icon="add"
                     variant="filled"
                     size={48}
-                    disabled={!hasOnlineComputer}
+                    disabled={!canStartThread}
                     onPress={newThread}
                   />
                 </NativeView>
@@ -763,12 +784,12 @@ export function Workbench() {
     runtime.activeId,
     keyboard,
     floating,
-    hasOnlineComputer,
+    canStartThread,
     newThread,
     uiText,
   ])
   const content =
-    hasOnlineComputer && shortcuts.input
+    shortcuts.input && (hasOnlineComputer || shortcuts.input.source === 'share')
       ? {
           ...scenes,
           tasks:
@@ -778,6 +799,7 @@ export function Workbench() {
                 <ShareInboxSheet
                   key={shortcuts.input.id}
                   initial={shortcuts.input}
+                  saveShare={shortcuts.saveShare}
                   preferredThread={lastOpenThread}
                   onRetryShare={() => {
                     if (shortcuts.input) shortcuts.retryShare(shortcuts.input.id)
@@ -817,20 +839,22 @@ export function Workbench() {
             ),
         }
       : scenes
-  const shortcutSaved = !!shortcuts.input && !hasOnlineComputer
+  const shortcutSaved =
+    !!shortcuts.input && shortcuts.input.source !== 'share' && !hasOnlineComputer
   const error = loadError || shortcuts.error || runtime.workbenchError
   const sceneContext = useMemo(
     () => ({
       scenes: content,
       navigations,
       shortcutSaved,
+      neverLoadedOffline: runtime.neverLoadedOffline,
       error,
       tabBar: {
         hidden: keyboard || detail || active === 'browser',
         active,
         car,
         hasProfiles: !!runtime.profiles.length,
-        hasOnlineComputer,
+        canStartThread,
         newThread,
       },
     }),
@@ -838,13 +862,14 @@ export function Workbench() {
       content,
       navigations,
       shortcutSaved,
+      runtime.neverLoadedOffline,
       error,
       keyboard,
       detail,
       active,
       car,
       runtime.profiles.length,
-      hasOnlineComputer,
+      canStartThread,
       newThread,
     ],
   )

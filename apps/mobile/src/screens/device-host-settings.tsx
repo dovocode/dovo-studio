@@ -15,6 +15,7 @@ import {
   type IosDeployConfigResult,
 } from '@dovo/protocol'
 import { useRuntime } from '../runtime/connection/provider'
+import { connectionStatusText } from '../runtime/connection/runtime-support'
 import { useApplicationState } from '../runtime/state/application-state'
 import { Text } from '../ui/content/text'
 import { ScreenHeader } from '../ui/layout/screen-header'
@@ -45,7 +46,8 @@ export function DeviceHostSettings({
   const uiText = useInterfaceText()
 
   const { styles } = useSettingsTheme()
-  const { profile, profiles, snapshot, overviews, connected, read, call } = useRuntime()
+  const runtime = useRuntime()
+  const { profile, profiles, snapshot, overviews, connected, read, call } = runtime
   const directSupported = snapshot?.directDeviceHostsSupported === true
   const iosDeployConfigSupported = snapshot?.iosDeployConfigSupported === true
   const [settings, setSettings] = useApplicationState<Settings | null>(null)
@@ -192,11 +194,13 @@ export function DeviceHostSettings({
       </Text>
       {!connected && (
         <Text accessibilityRole="alert" style={styles.muted}>
-          <InterfaceText>
-            {
-              'This computer is offline. Reconnect to load or save device hosts. Your draft is kept here.'
-            }
-          </InterfaceText>
+          {connectionStatusText(
+            runtime,
+            uiText,
+            uiText(
+              'This computer is offline. Reconnect to load or save device hosts. Your draft is kept here.',
+            ),
+          )}
         </Text>
       )}
       {loading && (

@@ -47,6 +47,7 @@ import { ArtifactFormatIcon } from './artifact-presentation'
 import { ArtifactViewerHeader } from './artifact-viewer-header'
 import { ArtifactSharing } from './artifact-sharing'
 import { ArtifactExtras } from './artifact-extras'
+import { userErrorMessage } from '../../runtime/diagnostics/error-message'
 
 const selectArtifactCardRuntime = (runtime: Runtime) => ({
   activeId: runtime.activeId,
@@ -268,7 +269,7 @@ export function ArtifactBrowser({
       )
       setEditingExport({ key: exportKey, content })
     } catch (cause) {
-      Alert.alert(uiText('Could not prepare export editor'), String(cause))
+      Alert.alert(uiText('Could not prepare export editor'), userErrorMessage(cause, uiText))
     } finally {
       editorRequest.current = false
       setPreparingEditor(false)
@@ -364,7 +365,7 @@ export function ArtifactBrowser({
               : {}),
       })
     } catch (cause) {
-      Alert.alert(uiText('Could not share artifact'), String(cause))
+      Alert.alert(uiText('Could not share artifact'), userErrorMessage(cause, uiText))
     } finally {
       if (file?.exists) file.delete()
       sharingRequest.current = false
@@ -737,7 +738,7 @@ export function ArtifactBrowser({
               label={uiText('Open {value0}', { value0: artifactLinkLabel(link.provider) })}
               onPress={() => {
                 void openLink(link.url).catch((cause: unknown) =>
-                  Alert.alert(uiText('Could not open link'), String(cause)),
+                  Alert.alert(uiText('Could not open link'), userErrorMessage(cause, uiText)),
                 )
               }}
             />

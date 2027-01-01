@@ -1,6 +1,7 @@
 import {
   runtimeIconChoices,
   runtimePreferencesSchema,
+  runtimeReachability,
   type RuntimeOverview,
   type RuntimeIcon as IconName,
 } from '@dovo/protocol'
@@ -58,7 +59,13 @@ export function RuntimeIconSettings({ source }: { source: RuntimeOverview }) {
         ))}
       </div>
       {!supported && (
-        <p className="text-xs text-muted-foreground">Update this runtime to customize its icon.</p>
+        <p role="status" className="text-xs text-muted-foreground">
+          {source.connected && source.snapshot
+            ? 'Update this runtime to customize its icon.'
+            : runtimeReachability(source) === 'offline'
+              ? 'Reconnect this computer to customize its icon.'
+              : 'Connecting…'}
+        </p>
       )}
       {error && (
         <p role="alert" className="text-xs text-destructive">

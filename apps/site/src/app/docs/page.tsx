@@ -21,7 +21,7 @@ export const metadata: Metadata = {
 export default function Docs() {
   return (
     <div className="wrap page-content docs-page">
-      <p className="eyebrow">A LITTLE DIRECTION</p>
+      <p className="eyebrow">GETTING STARTED</p>
       <h1>
         From download
         <br />
@@ -37,12 +37,12 @@ export default function Docs() {
           <span>GETTING STARTED</span>
           <a href="#server">Quick server setup</a>
           <a href="#install">01 · Install</a>
-          <a href="#homebrew">Homebrew</a>
+          <a href="#homebrew">Install with Homebrew</a>
           <a href="#agents">02 · Connect agents</a>
           <a href="#project">03 · Add a project</a>
           <a href="#devices">04 · Pair a device</a>
           <a href="#custom-services">Custom Connect & artifact store</a>
-          <a href="#more">Feature guides ↗</a>
+          <a href="#more">Feature guides</a>
         </nav>
         <div className="docs-steps">
           <section id="install">

@@ -2,7 +2,7 @@ import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { botCreateHosts, botPairing } from './bot-create-host'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Bot, LayoutGrid, Plus } from 'lucide-react'
-import { buildThreadTree, compareBotActivity } from '@dovo/protocol'
+import { buildThreadTree, compareBotActivity, runtimeReachability } from '@dovo/protocol'
 import { useStudioHost, useWorkspace, type StudioViewProps } from '@dovo/studio-core'
 import {
   BotAvatar,
@@ -327,13 +327,16 @@ export default function BotsView({ entityId, messageId, navigationKey }: StudioV
               <Button disabled={busy} onClick={beginCreate}>
                 {bots.length ? 'Create a Bot' : 'Create your first Bot'}
               </Button>
+            ) : !store.connected || !store.snapshot ? (
+              <p role="status" className="text-sm text-muted-foreground">
+                {runtimeReachability({ connected: store.connected, error: store.syncError }) ===
+                'offline'
+                  ? 'This computer is offline. Connect to create a Bot.'
+                  : uiText('Connecting…')}
+              </p>
             ) : !supported ? (
               <p role="status" className="text-sm text-muted-foreground">
                 Update this runtime to use Bots. Bots on other saved computers remain in the list.
-              </p>
-            ) : !store.connected ? (
-              <p role="status" className="text-sm text-muted-foreground">
-                This computer is offline. Connect to create a Bot.
               </p>
             ) : null}
           </div>

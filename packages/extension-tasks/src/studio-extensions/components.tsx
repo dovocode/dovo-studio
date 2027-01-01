@@ -42,6 +42,8 @@ import {
 } from '@dovo/studio-ui'
 import { DataGrid, DataView } from '../dashboards/data-view'
 
+type ViewHeading = 'h2' | 'h3'
+
 export function ExtensionSettingsConflicts({
   conflicts,
   resolveConflicts,
@@ -84,10 +86,13 @@ export function ExtensionComponents({
   entry,
   contribution,
   save,
+  heading = 'h3',
 }: {
   entry: StudioExtensionEntry
   contribution: Extract<ExtensionContribution, { kind: 'view' }>
   save: SaveExtensionSettings
+  /** The level below the heading this view sits under. */
+  heading?: ViewHeading
 }) {
   const { request, connected, connection } = useWorkspace()
   const state = useExtensionView(contribution.view, entry, request, connected, save, connection)
@@ -101,7 +106,7 @@ export function ExtensionComponents({
         {state.implicitSources.map((source) => (
           <ViewSource key={source.id} id={source.id} state={state} />
         ))}
-        <Node id={contribution.view.root} state={state} />
+        <Node id={contribution.view.root} state={state} heading={heading} />
         <ExtensionSettingsConflicts {...state} />
         {state.dirty && (
           <div className="flex flex-wrap gap-2">
@@ -190,11 +195,19 @@ function ViewSource({ id, state }: { id: string; state: ExtensionViewState }) {
   )
 }
 
-function Node({ id, state }: { id: string; state: ExtensionViewState }) {
+function Node({
+  id,
+  state,
+  heading: Heading,
+}: {
+  id: string
+  state: ExtensionViewState
+  heading: ViewHeading
+}) {
   const [standard, setStandard] = useState(false)
   const node = state.nodes.get(id)
   if (!node) return null
-  const child = (id: string) => <Node key={id} id={id} state={state} />
+  const child = (id: string) => <Node key={id} id={id} state={state} heading={Heading} />
   switch (node.kind) {
     case 'app': {
       const app = state.apps.find(({ id }) => id === node.source)
@@ -209,7 +222,7 @@ function Node({ id, state }: { id: string; state: ExtensionViewState }) {
     case 'card':
       return (
         <Card className="min-w-0 space-y-3 p-3">
-          {node.label && <h3>{node.label}</h3>}
+          {node.label && <Heading>{node.label}</Heading>}
           {node.children.map(child)}
         </Card>
       )
@@ -366,7 +379,7 @@ function Node({ id, state }: { id: string; state: ExtensionViewState }) {
     case 'chart':
       return (
         <section aria-label={node.label}>
-          <h3 className="mb-2 text-sm font-medium">{node.label}</h3>
+          <Heading className="mb-2 text-sm font-medium">{node.label}</Heading>
           <DataView
             value={state.get(node.value)}
             chart={node.kind === 'chart' ? 'line' : 'table'}
@@ -376,7 +389,7 @@ function Node({ id, state }: { id: string; state: ExtensionViewState }) {
     case 'metric':
       return (
         <div>
-          <h3 className="text-sm text-muted-foreground">{node.label}</h3>
+          <Heading className="text-sm text-muted-foreground">{node.label}</Heading>
           <output className="text-2xl tabular-nums">
             {extensionViewText(state.get(node.value))}
           </output>

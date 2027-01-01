@@ -6,6 +6,7 @@ import { useLocalSearchParams } from 'expo-router'
 import { View } from 'react-native'
 import { AppScrollView as ScrollView } from '../ui/layout/scroll'
 import * as runtimeProvider from '../runtime/connection/provider'
+import { connectionStatusText } from '../runtime/connection/runtime-support'
 import { useSelectedRuntime } from '../runtime/connection/selector'
 import { RuntimeRoute } from '../shell/runtime-route'
 import { backToCollection } from '../shell/source-route'
@@ -84,15 +85,27 @@ function AutomationDetail({ automationId, runId }: { automationId: string; runId
 
   const { styles } = useTheme()
 
-  const { flow, computerName } = useSelectedRuntime(runtimeProvider, (runtime) => ({
-    flow: runtime.snapshot?.workspace.automations.find((item) => item.id === automationId),
-    computerName: runtimeComputerName({ profile: runtime.profile, snapshot: runtime.snapshot }),
-  }))
+  const { flow, computerName, connected, error } = useSelectedRuntime(
+    runtimeProvider,
+    (runtime) => ({
+      connected: runtime.connected,
+      error: runtime.error,
+      flow: runtime.snapshot?.workspace.automations.find((item) => item.id === automationId),
+      computerName: runtimeComputerName({ profile: runtime.profile, snapshot: runtime.snapshot }),
+    }),
+  )
   const [editing, setEditing] = useApplicationState(false)
   return (
     <SettingsPage>
       <ScreenHeader
-        title={flow?.name ?? (runId ? uiText('Automation run') : uiText('Automation unavailable'))}
+        title={
+          flow?.name ??
+          (runId
+            ? uiText('Automation run')
+            : connected
+              ? uiText('Automation unavailable')
+              : uiText('Automation'))
+        }
         subtitle={computerName}
         scrollUnder={!!flow}
         leading={
@@ -125,9 +138,11 @@ function AutomationDetail({ automationId, runId }: { automationId: string; runId
         <View style={[styles.content, { gap: 16 }]}>
           {runId && <RequestedRun automationId={automationId} runId={runId} />}
           <Text style={styles.muted}>
-            <InterfaceText>
-              {'This automation may have been removed. Return to Automations to choose another.'}
-            </InterfaceText>
+            {connected
+              ? uiText(
+                  'This automation may have been removed. Return to Automations to choose another.',
+                )
+              : connectionStatusText({ connected, error }, uiText, uiText('Computer offline'))}
           </Text>
         </View>
       )}

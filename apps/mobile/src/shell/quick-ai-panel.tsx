@@ -147,6 +147,12 @@ export function QuickAiPanel({
       setLoadingModels(false)
       return
     }
+    if (availability.status === 'connecting' && refreshTick === 0) {
+      setModels([])
+      setProblem('')
+      setLoadingModels(true)
+      return
+    }
     if (availability.status === 'offline' && refreshTick === 0) {
       setModels([])
       setProblem(copy.computerOfflineFallback)
@@ -328,11 +334,13 @@ export function QuickAiPanel({
   const computerItems = overviews.map((entry) => {
     const status = quickAiRuntimeAvailability(entry)
     const suffix =
-      status.status === 'offline'
-        ? ` · ${uiText('Offline')}`
-        : status.status === 'unsupported'
-          ? ` · ${uiText('Unavailable')}`
-          : ''
+      status.status === 'connecting'
+        ? ` · ${uiText('Connecting…')}`
+        : status.status === 'offline'
+          ? ` · ${uiText('Offline')}`
+          : status.status === 'unsupported'
+            ? ` · ${uiText('Unavailable')}`
+            : ''
     return {
       id: entry.profile.id,
       name: `${entry.profile.name}${suffix}`,

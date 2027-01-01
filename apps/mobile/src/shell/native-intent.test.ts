@@ -1,6 +1,98 @@
-import { expect, it } from 'vite-plus/test'
+import { expect, it, vi } from 'vite-plus/test'
 import { redirectSystemPath } from '../app/+native-intent'
 import { threadReferenceLink } from '@dovo/protocol'
+import OpenThreadRoute from '../app/(tabs)/(tasks)/open-thread'
+import { elements, hooks } from '../tasks/test-hooks'
+import { drafts, saveRuntimeDraft } from '../tasks/draft/runtime-drafts'
+
+const params = { current: {} }
+let rejectSave = false
+vi.mock('expo-router', () => ({
+  Redirect: 'Redirect',
+  router: {},
+  useLocalSearchParams: () => params.current,
+}))
+vi.mock('react', async (original) => ({
+  ...(await original<typeof import('react')>()),
+  ...(await import('../tasks/test-hooks')).hooks,
+}))
+vi.mock('expo-crypto', () => ({
+  CryptoDigestAlgorithm: { SHA256: 'sha256' },
+  digestStringAsync: async () => 'digest',
+}))
+vi.mock('react-native', () => ({ View: 'View', ActivityIndicator: 'Spinner' }))
+vi.mock('@dovo/studio-core/interface-language', () => ({
+  useInterfaceText: () => (text: string) => text,
+}))
+vi.mock('../ui/theme', () => ({ useTheme: () => ({ styles: {} }) }))
+vi.mock('../ui/content/empty-state', () => ({ EmptyState: 'EmptyState' }))
+vi.mock('../ui/controls/action', () => ({ Action: 'Action' }))
+vi.mock('../runtime/connection/provider', () => ({
+  useRuntime: () => ({
+    ready: true,
+    overviews: [
+      {
+        profile: { id: 'profile', connection: { runtimeId: 'computer' } },
+        snapshot: { workspace: { tasks: [{ id: 'task', draft: 'Older' }] } },
+      },
+    ],
+  }),
+}))
+vi.mock('@react-native-async-storage/async-storage', () => {
+  const values = new Map<string, string>()
+  return {
+    default: {
+      getItem: async (key: string) => values.get(key) ?? null,
+      setItem: async (key: string, value: string) => {
+        if (rejectSave) throw new Error('Disk full')
+        values.set(key, value)
+      },
+      removeItem: async (key: string) => {
+        values.delete(key)
+      },
+    },
+  }
+})
+
+it('waits for the saved profile draft and appends the same Open Recent Thread handoff only once', async () => {
+  await saveRuntimeDraft('profile', 'task', 'Unsent')
+  const render = () => hooks.render(OpenThreadRoute)
+  const open = (initial: boolean) => {
+    hooks.reset()
+    const path = redirectSystemPath({
+      path: 'dovo://thread?id=task&runtimeId=computer&draft=Review&receipt=abc',
+      initial,
+    })
+    params.current = Object.fromEntries(new URL(path, 'dovo://app').searchParams)
+    expect(params.current).toMatchObject({ receipt: 'abc' })
+    expect(elements(render()).some((item) => item.component === 'Spinner')).toBe(true)
+  }
+  rejectSave = true
+  open(true)
+  await vi.waitFor(() =>
+    expect(elements(render()).some((item) => item.component === 'EmptyState')).toBe(true),
+  )
+  const failure = elements(render()).find((item) => item.component === 'EmptyState')!
+  rejectSave = false
+  ;(failure.action as { props: { onPress: () => void } }).props.onPress()
+  await vi.waitFor(() => expect(render().type).toBe('Redirect'))
+  expect(render().props.href.params.runtimeId).toBe('profile')
+  open(false)
+  await vi.waitFor(() => expect(render().type).toBe('Redirect'))
+  expect(await drafts.read('dovo.draft.profile.task')).toBe('Unsent\n\nReview')
+})
+
+it('deduplicates replayed drafts from older shortcuts without a receipt', async () => {
+  await saveRuntimeDraft('profile', 'task', 'Unsent')
+  for (const initial of [true, false]) {
+    hooks.reset()
+    const path = redirectSystemPath({ path: 'dovo://thread?id=task&draft=Legacy', initial })
+    params.current = Object.fromEntries(new URL(path, 'dovo://app').searchParams)
+    await vi.waitFor(() => expect(hooks.render(OpenThreadRoute).type).toBe('Redirect'))
+  }
+  expect(await drafts.read('dovo.draft.profile.task')).toBe('Unsent\n\nLegacy')
+})
+
 it('opens pairing in Computers without making an automatic trust decision', () => {
   const params = new URLSearchParams({
     address: 'http://100.90.80.70:8787',

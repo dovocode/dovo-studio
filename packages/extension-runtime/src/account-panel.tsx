@@ -6,6 +6,7 @@ import { SharingPeoplePanel } from '@dovo/studio-ui/sharing-people'
 import { accountServerAddresses, responses, ACCOUNT_DIRECTORY_URL } from '@dovo/protocol'
 import {
   useAccount,
+  useConfirmation,
   useStudioHost,
   useRuntimeSources,
   type WorkspaceContextValue,
@@ -55,9 +56,20 @@ function AccountPanelContent({
   const sources = useRuntimeSources()
   const { owner, internet, request, connected, activeRuntimeId, runtimeRegistry, refreshRuntime } =
     useSelectedWorkspace(selectAccountPanelWorkspace)
+  const confirm = useConfirmation(client.sessionId() ?? undefined)
   const [internetBusy, setInternetBusy] = useState(false)
   const [internetError, setInternetError] = useState('')
   const setInternet = async (enabled: boolean) => {
+    if (!enabled) {
+      const confirmed = await confirm({
+        title: 'Disable Dovo Connect on this computer?',
+        description:
+          'Devices signed in to your account can no longer reach this computer over the internet. To enable Dovo Connect again, you need direct access to this computer or a LAN or VPN pairing with it.',
+        confirmLabel: 'Disable Dovo Connect',
+        destructive: true,
+      })
+      if (!confirmed) return
+    }
     setInternetBusy(true)
     setInternetError('')
     try {
@@ -82,6 +94,16 @@ function AccountPanelContent({
     } finally {
       setInternetBusy(false)
     }
+  }
+  const disableConnect = async (server: { id: string; name: string }) => {
+    const confirmed = await confirm({
+      title: `Disable Dovo Connect for ${server.name}?`,
+      description:
+        'Devices signed in to your account can no longer reach this computer over the internet. To enable Dovo Connect again, you need direct access to that computer or a LAN or VPN pairing with it.',
+      confirmLabel: 'Disable Dovo Connect',
+      destructive: true,
+    })
+    if (confirmed) await client.unlink(server.id)
   }
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [selected, setSelected] = useState<Record<string, string>>({})
@@ -234,7 +256,9 @@ function AccountPanelContent({
                 <Button
                   variant="ghost"
                   disabled={busy}
-                  onClick={() => void client.unlink(server.id)}
+                  onClick={() =>
+                    void (server.internet ? disableConnect(server) : client.unlink(server.id))
+                  }
                 >
                   {server.internet ? 'Disable Dovo Connect' : 'Unlink'}
                 </Button>

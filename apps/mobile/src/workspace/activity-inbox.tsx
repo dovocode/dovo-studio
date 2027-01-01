@@ -15,6 +15,7 @@ import {
   planAttentionBulkAction,
   projectAttentionInbox,
   responses,
+  runtimeReachability,
   type AttentionBulkAction,
   type AttentionEntry,
   type AttentionKind,
@@ -24,6 +25,7 @@ import {
   type DecisionDeckResolution,
 } from '@dovo/protocol'
 import { useRuntime } from '../runtime/connection/provider'
+import { unsupportedFeatureText } from '../runtime/connection/runtime-support'
 import {
   MobileCapabilityLeaseBadges,
   MobileDecisionDeck,
@@ -91,7 +93,7 @@ export function MobileActivityInbox({
 }) {
   const uiText = useInterfaceText()
   const { colors, styles, highContrast } = useTheme()
-  const { connected, snapshot, call, profile } = useRuntime()
+  const { connected, snapshot, call, profile, overviews, readRuntime } = useRuntime()
   const [filter, setFilter] = useState<InboxFilter>('all')
   const [viewMode, setViewMode] = useState<'list' | 'deck'>('list')
   const [deckBusy, setDeckBusy] = useState(false)
@@ -221,12 +223,32 @@ export function MobileActivityInbox({
     item: DecisionDeckItem,
     resolution: DecisionDeckResolution,
   ) => {
+    // The deck mixes cards from every paired computer, so the card names its own target.
+    const owner = overviews.find((entry) => entry.profile.id === item.runtimeId)
+    if (!owner) {
+      setNotice(uiText('This computer is no longer paired.'))
+      return
+    }
+    if (!owner.connected || owner.snapshot?.decisionDeckSupported !== true) {
+      setNotice(
+        unsupportedFeatureText(
+          owner,
+          uiText('Decision Deck requires a newer computer runtime'),
+          uiText,
+        ),
+      )
+      return
+    }
     setDeckBusy(true)
     setNotice('')
     try {
-      if (connected && snapshot?.decisionDeckSupported === true) {
-        await call('/api/decision-deck/resolve', resolution, responses.ok)
-      }
+      await readRuntime(
+        owner.profile,
+        '/api/decision-deck/resolve',
+        resolution,
+        responses.ok,
+        'POST',
+      )
       setDismissedKeys((prev) => (prev.includes(item.id) ? prev : [...prev, item.id]))
     } catch (cause: unknown) {
       setNotice(cause instanceof Error ? cause.message : String(cause))
@@ -270,6 +292,23 @@ export function MobileActivityInbox({
     }
   }
 
+  const online = sources.some((source) => !source.offline)
+  const deckNeedsUpdate =
+    overviews.some((entry) => entry.connected && entry.snapshot) &&
+    !overviews.some((entry) => entry.snapshot?.decisionDeckSupported === true)
+  const noComputer = (
+    <EmptyState
+      icon="device"
+      title={
+        overviews.some((entry) => runtimeReachability(entry) === 'connecting')
+          ? uiText('Connecting to your computers.')
+          : uiText('No computer is connected')
+      }
+      description={uiText(
+        'New approvals, questions and results appear when a computer reconnects.',
+      )}
+    />
+  )
   const filters: { id: InboxFilter; label: string }[] = [
     { id: 'all', label: uiText('All') },
     { id: 'needs-you', label: uiText('Needs you') },
@@ -402,9 +441,11 @@ export function MobileActivityInbox({
         onRevoke={handleRevokeLease}
       />
 
-      {viewMode === 'deck' ? (
+      {viewMode === 'deck' && !online && !decisionDeckItems.length ? (
+        noComputer
+      ) : viewMode === 'deck' ? (
         <MobileDecisionDeck
-          supported={snapshot?.decisionDeckSupported === true}
+          supported={!deckNeedsUpdate}
           items={decisionDeckItems}
           busy={deckBusy}
           onResolve={handleResolveDecisionCard}
@@ -438,20 +479,14 @@ export function MobileActivityInbox({
             ) : undefined
           }
           ListEmptyComponent={
-            sources.some((source) => !source.offline) ? (
+            online ? (
               <EmptyState
                 icon="checkCircle"
                 title={uiText('All caught up')}
                 description={uiText('Approvals, Bot decisions, and finished threads appear here.')}
               />
             ) : (
-              <EmptyState
-                icon="device"
-                title={uiText('No computer is connected')}
-                description={uiText(
-                  'New approvals, questions and results appear when a computer reconnects.',
-                )}
-              />
+              noComputer
             )
           }
           renderItem={({ item }) => {

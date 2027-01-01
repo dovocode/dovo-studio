@@ -158,10 +158,5 @@ export {
   BotAsksLedgerPanel,
   AutomationRunSummaryCard,
 } from './chat/competitive-workspace-ui'
-export {
-  OrchestratorDualModelPanel,
-  SupervisedSidecarsPanel,
-  HostProfileAndObservabilityPanel,
-} from './dialogs/competitive-settings-panels'
 export { BriefPane } from './briefs/brief-pane'
 export { PromoteToBriefDialog, type PromoteToBriefMode } from './briefs/promote-to-brief-dialog'

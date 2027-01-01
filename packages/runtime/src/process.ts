@@ -127,7 +127,7 @@ const executableAvailableEffect = (command: string, env?: Record<string, string>
     maxBuffer: 1024 * 1024,
   }).pipe(
     Effect.as(true),
-    Effect.catch(() => Effect.succeed(false)),
+    Effect.catch((error) => Effect.succeed(error.code === 'ENOENT' ? false : undefined)),
   )
 export const executableAvailable = (command: string, env?: Record<string, string>) =>
   runClientEffect(executableAvailableEffect(command, env))

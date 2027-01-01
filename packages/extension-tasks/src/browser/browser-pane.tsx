@@ -37,6 +37,7 @@ import {
   BrowserLoadErrorPage,
 } from './browser-native-overlays'
 import { BrowserPdfAnnotator } from './browser-pdf-annotator'
+import { openThreadPdf, type OpenPdf } from './pdf-source'
 import { BrowserElementFeedback } from './browser-element-feedback'
 import { browserTabOwner } from './browser-tab-owner'
 import { BugCapsuleAction } from './bug-capsule-action'
@@ -931,7 +932,7 @@ function BrowserContent({
   const [translateBusy, setTranslateBusy] = useState(false)
   const [translateError, setTranslateError] = useState('')
   const [pdfAnnotator, setPdfAnnotator] = useState<
-    { filename: string; dataBase64: string } | undefined
+    { filename: string; dataBase64: string; openPdf: OpenPdf } | undefined
   >(undefined)
   const [tracking, setTracking] = useState<{ key: string; count: number }>()
   const trackedErrors = tracking?.key === browserKey ? tracking.count : undefined
@@ -1809,6 +1810,18 @@ function BrowserContent({
       pending.current = false
       if (mount.current) setBusy(false)
     }
+  }
+  const annotatePdf = (pdf: { url: string; filename: string; dataBase64: string }) => {
+    const owner = browserTabOwner(selectedTab, shared, store)
+    const source = {
+      documentUrl: pdf.url,
+      taskId: threadPreview ? taskId : selectedTab.thread?.id,
+      request: owner.request,
+      connection: owner.active
+        ? connection
+        : runtimes.find((entry) => entry.profile.id === owner.runtimeId)?.profile.connection,
+    }
+    setPdfAnnotator({ ...pdf, openPdf: (data) => openThreadPdf(source, data) })
   }
   const reloadNativePage = (key: string, { hard = false } = {}) =>
     act(async () => {
@@ -4041,11 +4054,7 @@ function BrowserContent({
                           onClick={() =>
                             void act(async () => {
                               const res = await browser({ action: 'pdf-read', key: browserKey })
-                              if (res?.pdfDocument)
-                                setPdfAnnotator({
-                                  filename: res.pdfDocument.filename,
-                                  dataBase64: res.pdfDocument.dataBase64,
-                                })
+                              if (res?.pdfDocument) annotatePdf(res.pdfDocument)
                             })
                           }
                         >
@@ -6700,6 +6709,7 @@ function BrowserContent({
             <BrowserPdfAnnotator
               filename={pdfAnnotator.filename}
               dataBase64={pdfAnnotator.dataBase64}
+              openPdf={pdfAnnotator.openPdf}
               onSave={async (annotatedBase64, suggestedName) => {
                 await browser({
                   action: 'pdf-save',

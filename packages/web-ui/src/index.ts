@@ -1,4 +1,5 @@
 export * from './module.js'
+export * from './hosted-brand.js'
 export * from './button.js'
 export * from './input.js'
 export * from './textarea.js'

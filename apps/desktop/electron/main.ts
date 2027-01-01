@@ -1,5 +1,10 @@
 import { studioTray, type TrayWaitingThread } from './tray.js'
-import { clampWindowBounds, readWindowBounds, writeWindowBounds } from './window-bounds.js'
+import {
+  MAIN_WINDOW_MINIMUM,
+  clampWindowBounds,
+  readWindowBounds,
+  writeWindowBounds,
+} from './window-bounds.js'
 import { registerFileDrag } from './file-drag.js'
 import {
   createBrowserAuthCoordinator,
@@ -713,17 +718,14 @@ function createWindow(): void {
     typeof screen?.getAllDisplays === 'function'
       ? screen.getAllDisplays().map((display) => display.workArea)
       : []
-  const savedBounds = clampWindowBounds(readWindowBounds(userDataDir), displays, {
-    width: 1180,
-    height: 760,
-  })
+  const savedBounds = clampWindowBounds(readWindowBounds(userDataDir), displays)
   const window = createStudioWindow({
     x: savedBounds.x,
     y: savedBounds.y,
     width: savedBounds.width,
     height: savedBounds.height,
-    minWidth: 840,
-    minHeight: 560,
+    minWidth: Math.min(MAIN_WINDOW_MINIMUM.width, savedBounds.width),
+    minHeight: Math.min(MAIN_WINDOW_MINIMUM.height, savedBounds.height),
     title: appName,
     acceptFirstMouse: true,
     backgroundColor: colors.background,
@@ -774,64 +776,6 @@ function createWindow(): void {
   window.on('move', scheduleBoundsPersist)
   window.on('maximize', scheduleBoundsPersist)
   window.on('unmaximize', scheduleBoundsPersist)
-  const uiContents = studioContents(window)
-  uiContents.on('before-input-event', (event, input) => {
-    if (input.type !== 'keyDown' || input.alt) return
-    const modifier =
-      process.platform === 'darwin' ? input.meta && !input.control : input.control && !input.meta
-    if (!modifier) return
-    if (
-      typeof uiContents.getZoomLevel !== 'function' ||
-      typeof uiContents.setZoomLevel !== 'function'
-    )
-      return
-    if (input.key === '=' || input.key === '+') {
-      event.preventDefault()
-      uiContents.setZoomLevel(Math.min(4, uiContents.getZoomLevel() + 0.5))
-    } else if (input.key === '-' || input.key === '_') {
-      event.preventDefault()
-      uiContents.setZoomLevel(Math.max(-3, uiContents.getZoomLevel() - 0.5))
-    } else if (input.key === '0') {
-      event.preventDefault()
-      uiContents.setZoomLevel(0)
-    }
-  })
-  uiContents.on('context-menu', (_event, params) => {
-    if (!params.isEditable && !params.misspelledWord) return
-    const template: Electron.MenuItemConstructorOptions[] = []
-    if (params.misspelledWord) {
-      if (params.dictionarySuggestions.length > 0) {
-        for (const suggestion of params.dictionarySuggestions.slice(0, 6)) {
-          template.push({
-            label: suggestion,
-            click: () => uiContents.replaceMisspelling(suggestion),
-          })
-        }
-      } else {
-        template.push({ label: 'No spelling suggestions', enabled: false })
-      }
-      template.push(
-        { type: 'separator' },
-        {
-          label: 'Add to dictionary',
-          click: () => uiContents.session.addWordToSpellCheckerDictionary(params.misspelledWord),
-        },
-        { type: 'separator' },
-      )
-    }
-    if (params.isEditable) {
-      template.push(
-        { role: 'cut', enabled: params.editFlags.canCut },
-        { role: 'copy', enabled: params.editFlags.canCopy },
-        { role: 'paste', enabled: params.editFlags.canPaste },
-        { type: 'separator' },
-        { role: 'selectAll', enabled: params.editFlags.canSelectAll },
-      )
-    }
-    if (template.length > 0) {
-      Menu.buildFromTemplate(template).popup({ window })
-    }
-  })
   if (startupProfile && startupWindowPending) {
     startupWindowPending = false
     studioContents(window).once('did-finish-load', () => startupProfile('window loaded'))

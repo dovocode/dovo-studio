@@ -52,16 +52,15 @@ import { pullReviewDraftScope } from '@dovo/studio-core/pull-code-review'
 import { DeferredPullFile } from './deferred-file'
 import { PullComments } from './comments'
 import { createPullStateCache, useRetainedPullState, usePullStateKey } from '../retained-state'
+import { integrationMutationError } from '../../connections/mutation-error'
+import {
+  approvalIsOutdated,
+  usePendingReview,
+  withDecision,
+  withoutSubmitted,
+  type PendingReview,
+} from './pending-review'
 const selectedFileCache = createPullStateCache<string>(30)
-
-interface PendingReviewComment {
-  id: string
-  path: string
-  side: 'additions' | 'deletions'
-  start: number
-  end: number
-  body: string
-}
 
 function isTestFilePath(path: string): boolean {
   const lower = path.toLowerCase()
@@ -239,14 +238,24 @@ export function PullChanges({
     batchedPullReviewSupported &&
     detail.pull.provider === 'github' &&
     (detail.capabilities?.actions.includes('inline-comment') ?? true)
-  const [pendingReview, setPendingReview] = useState<{
-    revision: string
-    comments: PendingReviewComment[]
-  }>({ revision, comments: [] })
-  const pendingComments = pendingReview.revision === revision ? pendingReview.comments : []
+  const draftKey = usePullStateKey(
+    repositoryId,
+    detail.pull.number,
+    detail.pull.connectionId,
+    detail.pull.url,
+  )
+  const [pendingReview, updatePendingReview] = usePendingReview(draftKey)
+  const { body: batchBody } = pendingReview
+  const approvalOutdated = approvalIsOutdated(pendingReview, headSha)
+  const batchEvent = approvalOutdated ? 'COMMENT' : pendingReview.event
+  const pendingComments = pendingReview.comments.filter((item) => item.revision === revision)
+  const outdatedComments = pendingReview.comments.filter((item) => item.revision !== revision)
+  const removePendingComments = (ids: readonly string[]) =>
+    updatePendingReview((current) => ({
+      ...current,
+      comments: current.comments.filter((item) => !ids.includes(item.id)),
+    }))
   const [batchDrawerOpen, setBatchDrawerOpen] = useState(false)
-  const [batchEvent, setBatchEvent] = useState<'COMMENT' | 'APPROVE' | 'REQUEST_CHANGES'>('COMMENT')
-  const [batchBody, setBatchBody] = useState('')
   const [batchBusy, setBatchBusy] = useState(false)
   const [batchStatus, setBatchStatus] = useState('')
   const [batchError, setBatchError] = useState('')
@@ -258,12 +267,13 @@ export function PullChanges({
     ) => {
       setBatchStatus('')
       setBatchError('')
-      setPendingReview((current) => ({
-        revision,
+      updatePendingReview((current) => ({
+        ...current,
         comments: [
-          ...(current.revision === revision ? current.comments : []),
+          ...current.comments,
           {
             id: randomUUID(),
+            revision,
             path: baseline.path,
             side: range.side,
             start: range.start,
@@ -274,7 +284,7 @@ export function PullChanges({
       }))
       setBatchDrawerOpen(true)
     },
-    [revision],
+    [revision, updatePendingReview],
   )
   const submitPendingReview = async () => {
     if (batchBusy || !connected || !!detail.stale || !active) return
@@ -282,6 +292,7 @@ export function PullChanges({
       setBatchError('Add at least one pending comment or a summary note before submitting.')
       return
     }
+    const submitted: PendingReview = { ...pendingReview, comments: pendingComments }
     setBatchBusy(true)
     setBatchError('')
     setBatchStatus('')
@@ -306,8 +317,7 @@ export function PullChanges({
         },
         pullBatchReviewResponseSchema,
       )
-      setPendingReview({ revision, comments: [] })
-      setBatchBody('')
+      updatePendingReview((current) => withoutSubmitted(current, submitted))
       setBatchDrawerOpen(false)
       setBatchStatus(
         result.batched
@@ -316,7 +326,7 @@ export function PullChanges({
       )
       onPosted()
     } catch (cause) {
-      setBatchError(cause instanceof Error ? cause.message : String(cause))
+      setBatchError(integrationMutationError(cause))
     } finally {
       setBatchBusy(false)
     }
@@ -337,12 +347,6 @@ export function PullChanges({
     [summaryExpanded, setSummaryExpanded] = useState(false)
   const cards = useRef(new Map<string, HTMLElement>())
   const [heights] = useState(() => new Map<string, number>())
-  const draftKey = usePullStateKey(
-    repositoryId,
-    detail.pull.number,
-    detail.pull.connectionId,
-    detail.pull.url,
-  )
   const [selected, setSelected] = useRetainedPullState(selectedFileCache, draftKey, '')
   const { drafts, update: updateDraft, error: draftError } = usePullLineDrafts(draftKey, draftScope)
   const selectFile = (path: string) => {
@@ -690,7 +694,9 @@ export function PullChanges({
               <span>
                 {pendingComments.length > 0
                   ? `Finish review (${pendingComments.length})`
-                  : 'Review batch'}
+                  : batchBody.trim() || outdatedComments.length > 0
+                    ? 'Continue review'
+                    : 'Review batch'}
               </span>
             </Button>
           )}
@@ -727,8 +733,12 @@ export function PullChanges({
                 value={batchEvent}
                 disabled={batchBusy}
                 onValueChange={(value) =>
-                  setBatchEvent(
-                    value === 'APPROVE' || value === 'REQUEST_CHANGES' ? value : 'COMMENT',
+                  updatePendingReview((current) =>
+                    withDecision(
+                      current,
+                      value === 'APPROVE' || value === 'REQUEST_CHANGES' ? value : 'COMMENT',
+                      headSha,
+                    ),
                   )
                 }
               >
@@ -748,6 +758,12 @@ export function PullChanges({
               </Button>
             </div>
           </div>
+          {approvalOutdated && (
+            <p role="status" className="text-status-warning">
+              You chose Approve on an earlier revision. New commits arrived, so the decision is
+              Comment again. Your summary is unchanged. Review the new commits before you approve.
+            </p>
+          )}
           {pendingComments.length > 0 && (
             <ul className="max-h-40 space-y-1.5 overflow-y-auto pr-1">
               {pendingComments.map((item) => (
@@ -774,12 +790,7 @@ export function PullChanges({
                     className="size-6 shrink-0 text-muted-foreground hover:text-destructive"
                     aria-label={`Remove pending comment on ${item.path}:${item.start}`}
                     disabled={batchBusy}
-                    onClick={() =>
-                      setPendingReview((current) => ({
-                        revision,
-                        comments: current.comments.filter((entry) => entry.id !== item.id),
-                      }))
-                    }
+                    onClick={() => removePendingComments([item.id])}
                   >
                     <Trash2 aria-hidden="true" className="size-3" />
                   </Button>
@@ -787,13 +798,56 @@ export function PullChanges({
               ))}
             </ul>
           )}
+          {outdatedComments.length > 0 && (
+            <div className="space-y-1.5">
+              <p className="text-ink-secondary">
+                The PR changed after you wrote these. They are kept here but not submitted. Add them
+                again on the current lines.
+              </p>
+              <ul
+                aria-label="Comments on an earlier commit"
+                className="max-h-40 space-y-1.5 overflow-y-auto pr-1"
+              >
+                {outdatedComments.map((item) => (
+                  <li
+                    key={item.id}
+                    className="flex items-start justify-between gap-2 rounded-md border border-border-hairline bg-background/70 px-2.5 py-1.5"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <span className="block font-mono text-micro text-ink-secondary">
+                        {item.path}:{item.start}
+                        {item.end !== item.start ? `-${item.end}` : ''}
+                      </span>
+                      <span className="whitespace-pre-wrap break-words text-xs text-ink-primary">
+                        {item.body}
+                      </span>
+                    </div>
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      className="size-6 shrink-0 text-muted-foreground hover:text-destructive"
+                      aria-label={`Remove earlier comment on ${item.path}:${item.start}`}
+                      disabled={batchBusy}
+                      onClick={() => removePendingComments([item.id])}
+                    >
+                      <Trash2 aria-hidden="true" className="size-3" />
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           <Textarea
             aria-label="Review summary comment"
             placeholder="Optional summary comment for this review…"
             rows={2}
             value={batchBody}
             disabled={batchBusy}
-            onChange={(event) => setBatchBody(event.target.value)}
+            onChange={(event) => {
+              const body = event.target.value
+              updatePendingReview((current) => ({ ...current, body }))
+            }}
             className="text-xs"
           />
           {batchError && (
@@ -809,7 +863,7 @@ export function PullChanges({
                 variant="ghost"
                 className="h-7 px-2 text-xs"
                 disabled={batchBusy}
-                onClick={() => setPendingReview({ revision, comments: [] })}
+                onClick={() => removePendingComments(pendingComments.map((item) => item.id))}
               >
                 Clear pending
               </Button>

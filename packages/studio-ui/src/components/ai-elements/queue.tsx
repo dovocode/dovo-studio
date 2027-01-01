@@ -30,7 +30,7 @@ export function QueueSectionTrigger({ className, children, ...props }: Component
       )}
       {...props}
     >
-      <ChevronDown className="size-3.5 -rotate-90 transition-transform group-open/queue:rotate-0" />
+      <ChevronDown className="size-3.5 -rotate-90 transition-transform rtl:rotate-90 group-open/queue:rotate-0 rtl:group-open/queue:rotate-0" />
       {children}
     </summary>
   )

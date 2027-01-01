@@ -76,7 +76,7 @@ export function ExtensionMarketplace({
       <div className="grid gap-2 sm:grid-cols-2">
         {state.packages?.map((entry) => (
           <Card key={entry.digest} className="space-y-2 p-3">
-            <h3 className="font-medium">{entry.name}</h3>
+            <h2 className="font-medium">{entry.name}</h2>
             <p className="text-sm text-muted-foreground">
               {entry.publisher} · {entry.version}
               {entry.installed?.digest === entry.digest &&
@@ -100,9 +100,9 @@ export function ExtensionMarketplace({
       {selected && (
         <Card className="space-y-3 p-4" aria-label={`${selected.name} preview`}>
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="font-medium">
+            <h2 className="font-medium">
               {selected.name} {selected.version}
-            </h3>
+            </h2>
             <Button variant="ghost" size="sm" onClick={() => state.open(undefined)}>
               Close preview
             </Button>

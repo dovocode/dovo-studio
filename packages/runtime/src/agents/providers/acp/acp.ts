@@ -148,6 +148,7 @@ import {
   type AgentAdapter,
   type AgentRun,
 } from '../../execution/types.js'
+import { probeResult } from '../shared/probe.js'
 import { executableAvailable } from '../../../process.js'
 import {
   acpControl,
@@ -353,9 +354,10 @@ export function createAcpAdapter(options?: {
     },
     probe: async (agent, launch) => ({
       provider: 'acp',
-      available:
+      ...probeResult(
         !!(launch?.command || agent.endpoint) &&
-        (await executableAvailable(launch?.command || agent.endpoint, launch?.env ?? agent.env)),
+          (await executableAvailable(launch?.command || agent.endpoint, launch?.env ?? agent.env)),
+      ),
       detail:
         launch?.command || agent.endpoint
           ? 'ACP executable configured.'

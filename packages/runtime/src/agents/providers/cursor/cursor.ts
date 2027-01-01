@@ -1,3 +1,4 @@
+import { failedProbe } from '../shared/probe.js'
 import { ProviderConnectionLost } from '../../execution/turn-end.js'
 import { checkedPolicyRun } from '../shared/permission-policy.js'
 import { spawn } from 'node:child_process'
@@ -153,7 +154,7 @@ export function createCursorAdapter(openWorker = openCursorWorker): AgentAdapter
       } catch (error) {
         return {
           provider: 'cursor',
-          available: false,
+          ...failedProbe(error),
           detail: error instanceof Error ? error.message : String(error),
         }
       } finally {

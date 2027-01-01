@@ -1,3 +1,4 @@
+import { chromium } from 'playwright'
 import { afterEach, expect, test } from 'vite-plus/test'
 import { once } from 'node:events'
 import { execFileSync } from 'node:child_process'
@@ -245,3 +246,58 @@ test('rejects malformed and oversized bodies; bounds login requests', async () =
     ).status,
   ).toBe(429)
 })
+
+test('renders a retryable HTML alert for form failures and keeps API errors JSON', async () => {
+  const f = await fixture()
+  for (const [path, message] of [
+    ['/login', 'Invalid review password'],
+    ['/code', 'Open the review page and sign in again'],
+    ['/logout', 'Open the review page and sign in again'],
+  ]) {
+    const response = await f.request(path, {
+      method: 'POST',
+      headers: { Origin: 'http://review.test' },
+      body: new URLSearchParams({ password: 'wrong' }),
+    })
+    expect(response.status).toBe(401)
+    expect(response.headers.get('content-type')).toContain('text/html')
+    const html = await response.text()
+    expect(html).toContain(`<p role="alert">${message}</p>`)
+    expect(html).toContain('action="/login"')
+    expect(html).not.toContain('<code>')
+  }
+  const api = await f.post('/api/pair/request', {})
+  expect(api.status).toBe(426)
+  expect(await api.json()).toEqual({ error: 'Update the app before pairing' })
+})
+
+test('form borders have at least 3:1 contrast on the review page', async () => {
+  const f = await fixture()
+  const browser = await chromium.launch()
+  try {
+    const page = await browser.newPage({ viewport: { width: 375, height: 720 } })
+    await page.setContent(await (await f.request('/')).text())
+    const ratios = await page.locator('input, button').evaluateAll((elements) => {
+      const context = document.createElement('canvas').getContext('2d')!
+      const luminance = (color: string) => {
+        context.fillStyle = color
+        context.fillRect(0, 0, 1, 1)
+        const [r, g, b] = Array.from(context.getImageData(0, 0, 1, 1).data, (value) => {
+          const s = value / 255
+          return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
+        })
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+      }
+      const surface = luminance(getComputedStyle(document.documentElement).backgroundColor)
+      return elements.map((el) => {
+        const style = getComputedStyle(el)
+        if (style.borderTopStyle === 'none') return 0
+        return (luminance(style.borderTopColor) + 0.05) / (surface + 0.05)
+      })
+    })
+    expect(ratios).toHaveLength(2)
+    for (const ratio of ratios) expect(ratio).toBeGreaterThanOrEqual(3)
+  } finally {
+    await browser.close()
+  }
+}, 15000)

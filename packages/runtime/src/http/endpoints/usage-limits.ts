@@ -50,8 +50,10 @@ async function read(s: Services, force: boolean): Promise<Result> {
     if (!agents.has(agent.id)) agents.set(agent.id, agent)
   }
   const generation = s.agents.secretGeneration
+  const accountRevision = s.providerAccounts.revision
   const key = JSON.stringify([
     generation,
+    accountRevision,
     [...configurations].map(([key, agents]) => [key, [...agents.keys()]]),
   ])
   const previous = cache.get(s)
@@ -84,6 +86,8 @@ async function read(s: Services, force: boolean): Promise<Result> {
         )
         const resolved = await s.agents.secretReferences.resolve(s.agents.configure(agent))
         const result = await readUsageLimits(resolved)
+        if (s.providerAccounts.revision !== accountRevision)
+          throw new Error('Provider accounts changed. Refresh account limits again.')
         if (s.agents.secretGeneration !== generation)
           throw new Error('Secret references changed. Refresh account limits again.')
         const accountId = result.account?.id
@@ -178,8 +182,10 @@ async function read(s: Services, force: boolean): Promise<Result> {
   })()
   entry.pending = pending
   try {
-    entry.result = await pending
-    return entry.result
+    const result = await pending
+    if (s.providerAccounts.revision === accountRevision && s.agents.secretGeneration === generation)
+      entry.result = result
+    return result
   } finally {
     entry.checkedAt = Date.now()
     entry.pending = undefined

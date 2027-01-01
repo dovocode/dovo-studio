@@ -321,6 +321,7 @@ export function harnessSandboxSupport(
     acpLaunch?: AcpLaunch
     /** Registry installation directory: launches from it map to the Linux distribution. */
     acpRegistryInstalled?: boolean
+    deferMountCheck?: boolean
     mounted?: (path: string) => boolean
     platform?: NodeJS.Platform
     home?: string
@@ -360,6 +361,11 @@ export function harnessSandboxSupport(
       return {
         supported: true,
         note: `${command} must be installed in the sandbox, for example through the project mise.toml or npx.`,
+      }
+    if (options.deferMountCheck)
+      return {
+        supported: true,
+        note: 'The ACP executable will be checked when the checkout is available.',
       }
     const mounted = options.mounted?.(command) ?? false
     let file = false

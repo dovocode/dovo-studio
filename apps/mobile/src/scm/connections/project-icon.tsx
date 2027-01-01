@@ -17,7 +17,11 @@ export function ProjectIcon({
   const color = projectIconColor(repository)
   const radius = round ? size / 2 : Math.max(5, Math.round(size * 0.28))
   return icon ? (
-    <Image source={{ uri: icon }} style={{ width: size, height: size, borderRadius: radius }} />
+    <Image
+      accessible={false}
+      source={{ uri: icon }}
+      style={{ width: size, height: size, borderRadius: radius }}
+    />
   ) : (
     <View
       style={{

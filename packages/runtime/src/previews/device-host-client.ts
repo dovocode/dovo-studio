@@ -217,10 +217,11 @@ export class DeviceHostClient {
               } catch {
                 // Keep default status message.
               }
+              const missingEndpoint = status === 404 && message !== 'Artifact staging expired'
               done(
                 new HttpError(
-                  status === 404 ? 409 : status,
-                  status === 404
+                  missingEndpoint ? 409 : status,
+                  missingEndpoint
                     ? 'Update the destination Dovo runtime to support direct artifact uploads, or switch this device host to SSH.'
                     : message,
                 ),

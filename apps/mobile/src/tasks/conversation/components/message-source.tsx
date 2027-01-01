@@ -15,6 +15,7 @@ import {
   compactMessageSenderLine,
   resolveForwardedSourceNavigation,
 } from './message-source-provenance'
+import { userErrorMessage } from '../../../runtime/diagnostics/error-message'
 
 export const MessageSource = memo(function MessageSource({
   source,
@@ -46,7 +47,7 @@ export const MessageSource = memo(function MessageSource({
     if (source.kind === 'pipeline' || source.kind === 'pull-request') {
       navigateAfterSheet(() => {
         void openAppLink(source.url, false, origin).catch((error: unknown) =>
-          Alert.alert(uiText('Could not open source'), String(error)),
+          Alert.alert(uiText('Could not open source'), userErrorMessage(error, uiText)),
         )
       })
     } else if (source.kind === 'thread') {

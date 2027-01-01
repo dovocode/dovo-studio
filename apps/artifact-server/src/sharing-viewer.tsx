@@ -21,6 +21,7 @@ import {
 } from '@dovo/protocol'
 import {
   Button,
+  HostedBrand,
   Input,
   Textarea,
   Badge,
@@ -212,7 +213,8 @@ function App() {
   const [content, setContent] = useState<SharedContent | null>(null),
     [view, setView] = useState<typeof shareReaderSchema.Type | null>(null)
   const [keys, setKeys] = useState<typeof sharingReaderKeysSchema.Type | null>(null)
-  const [error, setError] = useState(''),
+  const [refreshError, setRefreshError] = useState(''),
+    [actionError, setActionError] = useState(''),
     [notice, setNotice] = useState(''),
     [busy, setBusy] = useState(false)
   const [name, setName] = useState(''),
@@ -235,7 +237,7 @@ function App() {
         )
         if (stopped) return
         if (packet === unchanged) {
-          setError('')
+          setRefreshError('')
           return
         }
         const next = decode(shareReaderSchema, packet)
@@ -250,7 +252,7 @@ function App() {
           setView(next)
           latest.current = next.version
         }
-        setError('')
+        setRefreshError('')
       } catch (cause) {
         if (stopped) return
         if (cause instanceof AccessError) {
@@ -259,7 +261,9 @@ function App() {
           setKeys(null)
           latest.current = 0
         }
-        setError(cause instanceof Error ? cause.message : 'Could not read this encrypted share')
+        setRefreshError(
+          cause instanceof Error ? cause.message : 'Could not read this encrypted share',
+        )
       } finally {
         if (!stopped) timer = setTimeout(() => void refresh(), 5000)
       }
@@ -282,12 +286,12 @@ function App() {
   const act = async (run: () => Promise<void>) => {
     if (busy) return
     setBusy(true)
-    setError('')
+    setActionError('')
     setNotice('')
     try {
       await run()
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Action failed')
+      setActionError(cause instanceof Error ? cause.message : 'Action failed')
     } finally {
       setBusy(false)
     }
@@ -330,10 +334,7 @@ function App() {
   return (
     <div className={content?.kind === 'thread' ? 'app-shell shared-thread-shell' : 'app-shell'}>
       <header className="site-header">
-        <a className="brand" href="https://dovo.studio" rel="noreferrer">
-          dovo<span className="brand-divider">/</span>
-          <span className="brand-product">Share</span>
-        </a>
+        <HostedBrand product="Share" />
         <div className="artifact-title">
           <h1>{title ?? 'Encrypted sharing'}</h1>
           <Badge variant="outline" className="sharing-encryption">
@@ -350,9 +351,14 @@ function App() {
               : 'shared-conversation'
         }
       >
-        {error && (
+        {actionError && (
           <p role="alert" className="status-message error">
-            {error}
+            {actionError}
+          </p>
+        )}
+        {refreshError && (
+          <p role="alert" className="status-message error">
+            {refreshError}
           </p>
         )}
         {notice && (

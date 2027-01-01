@@ -20,6 +20,7 @@ import {
   projectTransferActive,
   projectTransferLabel,
   projectTransferPeers,
+  runtimeReachability,
   type ProjectTransfer,
   type ProjectTransferStart,
   type Repository,
@@ -75,7 +76,8 @@ export function ProjectTransferSettings({
   const [stopSource, setStopSource] = useState(false)
   const sourceRunning = handoffTask?.status === 'running'
   const [prompt, setPrompt] = useState('')
-  const [targets, setTargets] = useState<typeof projectTransferTargetsSchema.Type>([])
+  /** Null until the first successful read, so an unread list is never shown as an empty one. */
+  const [targets, setTargets] = useState<typeof projectTransferTargetsSchema.Type | null>(null)
   const [targetId, setTargetId] = useState(''),
     [transport, setTransport] = useState('p2p')
   const [ignored, setIgnored] = useState<string[]>([])
@@ -219,7 +221,8 @@ export function ProjectTransferSettings({
       )
     })
   useEffect(() => {
-    if (!initialLoad.current) return
+    // Wait for the snapshot: it decides what this computer can copy.
+    if (!initialLoad.current || !store.connected || !store.snapshot) return
     initialLoad.current = false
     void load()
   })
@@ -236,7 +239,7 @@ export function ProjectTransferSettings({
     }
   }, [job, store.runtimes, store.refreshRuntime])
   const directUnavailable =
-    targets.find((target) => target.id === targetId)?.directSupported === false
+    targets?.find((target) => target.id === targetId)?.directSupported === false
   const planInput = {
     repositoryId: repository.id,
     worktreePath: worktreePath || undefined,
@@ -308,16 +311,22 @@ export function ProjectTransferSettings({
   }, [open, worktreePath, targetId, planKey, active, planRevision, directUnavailable, transport])
   if (repository.kind === 'scratch') return null
   if (continuation && !handoffTask) return null
+  const unreachableText =
+    runtimeReachability({ connected: store.connected, error: store.syncError }) === 'offline'
+      ? 'This computer is offline. Reconnect it to see the computers it can copy to.'
+      : uiText('Connecting…')
   if (
     !store.snapshot?.projectTransfersSupported ||
     (handoffTask && !store.snapshot.threadHandoffsSupported)
   )
     return (
       <div className="grid gap-4">
-        <p className="text-xs text-muted-foreground">
-          {handoffTask
-            ? 'Update this computer to continue threads on another computer.'
-            : 'Update this computer to copy projects to another computer.'}
+        <p role="status" className="text-xs text-muted-foreground">
+          {store.connected && store.snapshot
+            ? handoffTask
+              ? 'Update this computer to continue threads on another computer.'
+              : 'Update this computer to copy projects to another computer.'
+            : unreachableText}
         </p>
         <div className="flex justify-end">
           <Button variant="outline" onClick={() => host.navigate({ viewId: 'runtime' })}>
@@ -354,7 +363,7 @@ export function ProjectTransferSettings({
             ? {
                 title:
                   prompt.trim().slice(0, 200) ||
-                  `${repository.name} on ${targets.find((target) => target.id === targetId)?.name ?? 'another computer'}`.slice(
+                  `${repository.name} on ${targets?.find((target) => target.id === targetId)?.name ?? 'another computer'}`.slice(
                     0,
                     200,
                   ),
@@ -604,7 +613,7 @@ export function ProjectTransferSettings({
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value={EMPTY_TRANSFER_OPTION}>Choose a paired computer</SelectItem>
-                  {targets.map((target) => (
+                  {targets?.map((target) => (
                     <SelectItem key={target.id} value={target.id}>
                       {target.name}
                     </SelectItem>
@@ -687,7 +696,12 @@ export function ProjectTransferSettings({
                 )}
               </div>
             )}
-            {!targets.length && (
+            {!targets && !error && (
+              <p role="status" className="text-xs text-muted-foreground">
+                {store.connected ? 'Loading computers…' : unreachableText}
+              </p>
+            )}
+            {targets?.length === 0 && (
               <p className="text-xs text-muted-foreground">
                 Pair another computer in Settings → Computers, then refresh.
               </p>

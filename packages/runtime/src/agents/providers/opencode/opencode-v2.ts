@@ -1,3 +1,4 @@
+import { failedProbe } from '../shared/probe.js'
 import { opencodeJobs } from './opencode-jobs.js'
 import { opencodeEvents } from './opencode-events.js'
 import { opencodeGoal } from './opencode-goal.js'
@@ -88,10 +89,10 @@ export const opencodeV2Adapter = {
         signal: AbortSignal.timeout(5000),
       })
       return { provider: 'opencode', available: true, detail: 'OpenCode v2 Serve is reachable.' }
-    } catch {
+    } catch (error) {
       return {
         provider: 'opencode',
-        available: false,
+        ...failedProbe(error),
         detail: 'Start opencode serve on the runtime host or set its URL.',
       }
     }

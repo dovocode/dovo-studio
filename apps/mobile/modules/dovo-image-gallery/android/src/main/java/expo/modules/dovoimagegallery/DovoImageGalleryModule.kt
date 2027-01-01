@@ -1,11 +1,19 @@
 package expo.modules.dovoimagegallery
 
+import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Matrix
 import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.view.accessibility.AccessibilityNodeInfo
+import android.os.Environment
+import android.os.Handler
+import android.os.Looper
+import android.provider.MediaStore
 import android.util.TypedValue
 import android.view.GestureDetector
 import android.view.Gravity
@@ -14,10 +22,12 @@ import android.view.ScaleGestureDetector
 import android.view.View
 import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
+import android.widget.Toast
 import expo.modules.kotlin.AppContext
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
@@ -26,9 +36,26 @@ import expo.modules.kotlin.records.Record
 import expo.modules.kotlin.viewevent.EventDispatcher
 import expo.modules.kotlin.views.ExpoView
 import java.io.File
+import java.io.InputStream
+import java.util.concurrent.Executors
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+
+private const val MAX_IMAGE_EDGE = 8192
+private const val MAX_IMAGE_PIXELS = 16_000_000L
+private val galleryWorker = Executors.newSingleThreadExecutor()
+private val mainThread = Handler(Looper.getMainLooper())
+
+/** Keeps a decoded image under 64 MB and inside the largest texture that phones draw. */
+internal fun gallerySampleSize(width: Int, height: Int): Int {
+  var sample = 1
+  while (
+    max(width, height) / sample > MAX_IMAGE_EDGE ||
+    width.toLong() * height / (sample.toLong() * sample) > MAX_IMAGE_PIXELS
+  ) sample *= 2
+  return sample
+}
 
 class GalleryImageRecord : Record {
   @Field var id: String = ""
@@ -42,7 +69,7 @@ class DovoImageGalleryModule : Module() {
     Name("DovoImageGallery")
 
     View(DovoImageGalleryExpoView::class) {
-      Events("onClose", "onSelect", "onEdit", "onRetry")
+      Events("onClose", "onSelect", "onEdit", "onRetry", "onShare")
 
       Prop("images") { view: DovoImageGalleryExpoView, images: List<GalleryImageRecord> ->
         view.setImages(images)
@@ -71,6 +98,7 @@ class DovoImageGalleryExpoView(
   private val onSelect by EventDispatcher()
   private val onEdit by EventDispatcher()
   private val onRetry by EventDispatcher()
+  private val onShare by EventDispatcher()
 
   private var images: List<GalleryImageRecord> = emptyList()
   private var selectedId: String = ""
@@ -78,16 +106,20 @@ class DovoImageGalleryExpoView(
   private var labels: Map<String, String> = emptyMap()
   private var decodedBitmap: Bitmap? = null
   private var loadedUri: String? = null
+  private var decoding = false
 
   private val titleView: TextView
   private val counterView: TextView
-  private val editButton: Button
-  private val closeButton: Button
+  private val editButton: ImageButton
+  private val shareButton: ImageButton
+  private val saveButton: ImageButton
+  private val closeButton: ImageButton
   private val retryButton: Button
   private val errorText: TextView
   private val errorContainer: LinearLayout
   private val spinner: ProgressBar
   private val imageView: ZoomableGalleryImageView
+  private val stage: FrameLayout
 
   init {
     setBackgroundColor(Color.BLACK)
@@ -124,33 +156,62 @@ class DovoImageGalleryExpoView(
     titleColumn.addView(titleView)
     titleColumn.addView(counterView)
 
-    editButton = Button(context).apply {
-      text = "Edit"
-      visibility = View.GONE
-      setOnClickListener {
-        val current = currentImage() ?: return@setOnClickListener
-        onEdit(mapOf("id" to current.id))
-      }
-    }
-    closeButton = Button(context).apply {
-      text = "Close"
-      setOnClickListener { onClose(emptyMap()) }
-    }
+    editButton = toolbarButton(R.drawable.dovo_gallery_edit) { onEdit(mapOf("id" to it.id)) }
+    shareButton = toolbarButton(R.drawable.dovo_gallery_share) { onShare(mapOf("id" to it.id)) }
+    saveButton = toolbarButton(R.drawable.dovo_gallery_save) { saveToPictures(it) }
+    closeButton = toolbarButton(R.drawable.dovo_gallery_close) {}
+    closeButton.setOnClickListener { onClose(emptyMap()) }
 
     header.addView(titleColumn)
     header.addView(editButton)
+    header.addView(shareButton)
+    header.addView(saveButton)
     header.addView(closeButton)
-
-    val stage = FrameLayout(context).apply {
-      layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f)
-    }
 
     imageView = ZoomableGalleryImageView(context).apply {
       layoutParams = FrameLayout.LayoutParams(
         FrameLayout.LayoutParams.MATCH_PARENT,
         FrameLayout.LayoutParams.MATCH_PARENT,
       )
-      onSwipeStep = { delta -> stepSelection(delta) }
+      importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+
+    stage = object : FrameLayout(context) {
+      private val swipes = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
+        override fun onDown(e: MotionEvent) = true
+
+        override fun onFling(e1: MotionEvent?, e2: MotionEvent, velocityX: Float, velocityY: Float): Boolean {
+          if (imageView.isShown && imageView.zoomed) return false
+          if (abs(velocityX) <= 400f || abs(velocityX) <= abs(velocityY)) return false
+          return stepSelection(if (velocityX < 0) 1 else -1)
+        }
+      })
+
+      override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        swipes.onTouchEvent(event)
+        super.dispatchTouchEvent(event)
+        return true
+      }
+
+      override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
+        super.onInitializeAccessibilityNodeInfo(info)
+        val index = currentIndex()
+        info.isScrollable = images.size > 1
+        if (index > 0) info.addAction(AccessibilityNodeInfo.AccessibilityAction(
+          AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD, labels["previous"] ?: "Previous"))
+        if (index in 0 until images.lastIndex) info.addAction(AccessibilityNodeInfo.AccessibilityAction(
+          AccessibilityNodeInfo.ACTION_SCROLL_FORWARD, labels["next"] ?: "Next"))
+      }
+
+      override fun performAccessibilityAction(action: Int, arguments: Bundle?): Boolean = when (action) {
+        AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD -> stepSelection(-1)
+        AccessibilityNodeInfo.ACTION_SCROLL_FORWARD -> stepSelection(1)
+        else -> super.performAccessibilityAction(action, arguments)
+      }
+    }.apply {
+      importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+      isFocusable = true
+      layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f)
     }
 
     spinner = ProgressBar(context).apply {
@@ -194,6 +255,7 @@ class DovoImageGalleryExpoView(
     root.addView(header)
     root.addView(stage)
     addView(root)
+    setLabels(emptyMap())
   }
 
   fun setImages(next: List<GalleryImageRecord>) {
@@ -215,9 +277,24 @@ class DovoImageGalleryExpoView(
 
   fun setLabels(next: Map<String, String>) {
     labels = next
-    closeButton.text = labels["close"] ?: "Close"
-    editButton.text = labels["edit"] ?: "Edit"
+    closeButton.contentDescription = labels["close"] ?: "Close preview"
+    editButton.contentDescription = labels["edit"] ?: "Edit"
+    shareButton.contentDescription = labels["share"] ?: "Share file"
+    saveButton.contentDescription = labels["save"] ?: "Save"
+    spinner.contentDescription = labels["loading"] ?: "Loading image"
     retryButton.text = labels["retry"] ?: "Retry"
+    renderCurrent()
+  }
+
+  private fun toolbarButton(icon: Int, onPress: (GalleryImageRecord) -> Unit): ImageButton {
+    val ripple = TypedValue()
+    context.theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, ripple, true)
+    return ImageButton(context).apply {
+      setImageResource(icon)
+      setBackgroundResource(ripple.resourceId)
+      layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
+      setOnClickListener { currentImage()?.let(onPress) }
+    }
   }
 
   private fun currentIndex(): Int {
@@ -231,22 +308,24 @@ class DovoImageGalleryExpoView(
     return if (idx in images.indices) images[idx] else null
   }
 
-  private fun stepSelection(delta: Int) {
+  private fun stepSelection(delta: Int): Boolean {
     val idx = currentIndex()
-    if (idx < 0) return
+    if (idx < 0) return false
     val nextIdx = (idx + delta).coerceIn(0, images.lastIndex)
-    if (nextIdx == idx) return
+    if (nextIdx == idx) return false
     val target = images[nextIdx]
     selectedId = target.id
     imageView.resetTransform()
     renderCurrent()
     onSelect(mapOf("id" to target.id))
+    return true
   }
 
   private fun renderCurrent() {
     val idx = currentIndex()
     val item = if (idx in images.indices) images[idx] else null
     titleView.text = item?.name ?: "Image"
+    stage.contentDescription = item?.name
     if (images.size > 1 && idx >= 0) {
       counterView.text = "${idx + 1} / ${images.size}"
       counterView.visibility = View.VISIBLE
@@ -254,57 +333,117 @@ class DovoImageGalleryExpoView(
       counterView.visibility = View.GONE
     }
     editButton.visibility = if (editable && item != null) View.VISIBLE else View.GONE
+    val uri = item?.uri?.takeIf { it.isNotEmpty() && item.error.isNullOrEmpty() }
+    shareButton.visibility = if (uri != null) View.VISIBLE else View.GONE
+    // Older Android needs a storage permission to write to Pictures. Share still offers Files there.
+    saveButton.visibility =
+      if (uri != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) View.VISIBLE else View.GONE
 
-    if (item == null) {
-      imageView.visibility = View.GONE
-      spinner.visibility = View.GONE
-      errorContainer.visibility = View.GONE
-      return
+    if (uri != null && loadedUri != uri) load(uri)
+    val issue = when {
+      item == null -> null
+      !item.error.isNullOrEmpty() -> item.error
+      uri != null && !decoding && decodedBitmap == null ->
+        labels["decodeFailed"] ?: "Could not show this image. Retry, or share it to open it in another app."
+      else -> null
     }
-    if (!item.error.isNullOrEmpty()) {
-      imageView.visibility = View.GONE
-      spinner.visibility = View.GONE
-      errorText.text = item.error
-      errorContainer.visibility = View.VISIBLE
-      return
-    }
-    val uri = item.uri
-    if (uri.isNullOrEmpty()) {
-      imageView.visibility = View.GONE
-      errorContainer.visibility = View.GONE
-      spinner.visibility = View.VISIBLE
-      return
-    }
-    errorContainer.visibility = View.GONE
-    spinner.visibility = View.GONE
-    imageView.visibility = View.VISIBLE
-    if (loadedUri != uri) {
-      loadedUri = uri
-      val bitmap = decodeUri(uri)
-      decodedBitmap?.recycle()
-      decodedBitmap = bitmap
-      imageView.setImageBitmap(bitmap)
-      imageView.resetTransform()
+    errorText.text = issue
+    errorContainer.visibility = if (issue != null) View.VISIBLE else View.GONE
+    spinner.visibility = if (item != null && issue == null && (uri == null || decoding)) View.VISIBLE else View.GONE
+    imageView.visibility = if (issue == null && uri != null && !decoding) View.VISIBLE else View.GONE
+  }
+
+  private fun load(uri: String) {
+    loadedUri = uri
+    decoding = true
+    showBitmap(null)
+    galleryWorker.execute {
+      // Includes OutOfMemoryError, which must show the error text instead of closing the app.
+      val bitmap = runCatching { decode(uri) }.getOrNull()
+      mainThread.post {
+        if (loadedUri != uri) {
+          bitmap?.recycle()
+          return@post
+        }
+        decoding = false
+        showBitmap(bitmap)
+        renderCurrent()
+      }
     }
   }
 
-  private fun decodeUri(rawUri: String): Bitmap? {
-    return runCatching {
-      val parsed = Uri.parse(rawUri)
-      when (parsed.scheme) {
-        "file", null -> {
-          val path = parsed.path ?: rawUri
-          if (File(path).exists()) BitmapFactory.decodeFile(path) else null
-        }
-        "content" -> context.contentResolver.openInputStream(parsed)?.use { BitmapFactory.decodeStream(it) }
-        else -> null
+  private fun showBitmap(bitmap: Bitmap?) {
+    imageView.setImageBitmap(bitmap)
+    imageView.resetTransform()
+    decodedBitmap?.recycle()
+    decodedBitmap = bitmap
+  }
+
+  private fun decode(uri: String): Bitmap? {
+    val bounds = readBounds(uri)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    val options = BitmapFactory.Options().apply {
+      inSampleSize = gallerySampleSize(bounds.outWidth, bounds.outHeight)
+    }
+    return openImage(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+  }
+
+  private fun readBounds(uri: String) = BitmapFactory.Options().apply {
+    inJustDecodeBounds = true
+    openImage(uri)?.use { BitmapFactory.decodeStream(it, null, this) }
+  }
+
+  private fun openImage(rawUri: String): InputStream? {
+    val parsed = Uri.parse(rawUri)
+    return when (parsed.scheme) {
+      "file", null -> File(parsed.path ?: rawUri).inputStream()
+      "content" -> context.contentResolver.openInputStream(parsed)
+      else -> null
+    }
+  }
+
+  private fun saveToPictures(item: GalleryImageRecord) {
+    val uri = item.uri ?: return
+    saveButton.isEnabled = false
+    galleryWorker.execute {
+      val saved = runCatching { copyToPictures(uri, item.name) }.isSuccess
+      mainThread.post {
+        saveButton.isEnabled = true
+        val message = if (saved) labels["saved"] ?: "Saved to Pictures/Dovo"
+          else labels["saveFailed"] ?: "Could not save this image. Free some space and try again."
+        Toast.makeText(context, message, Toast.LENGTH_LONG).show()
       }
-    }.getOrNull()
+    }
+  }
+
+  private fun copyToPictures(uri: String, name: String) {
+    check(Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
+    val resolver = context.contentResolver
+    val values = ContentValues().apply {
+      put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+      put(MediaStore.MediaColumns.MIME_TYPE, readBounds(uri).outMimeType ?: "image/*")
+      put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/Dovo")
+      put(MediaStore.MediaColumns.IS_PENDING, 1)
+    }
+    val target = checkNotNull(resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values))
+    try {
+      checkNotNull(openImage(uri)).use { input ->
+        checkNotNull(resolver.openOutputStream(target)).use { input.copyTo(it) }
+      }
+      resolver.update(target, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+    } catch (cause: Exception) {
+      resolver.delete(target, null, null)
+      throw cause
+    }
+  }
+
+  override fun onAttachedToWindow() {
+    super.onAttachedToWindow()
+    renderCurrent()
   }
 
   override fun onDetachedFromWindow() {
-    decodedBitmap?.recycle()
-    decodedBitmap = null
+    showBitmap(null)
     loadedUri = null
     super.onDetachedFromWindow()
   }
@@ -314,7 +453,7 @@ class DovoImageGalleryExpoView(
 }
 
 private class ZoomableGalleryImageView(context: Context) : ImageView(context) {
-  var onSwipeStep: ((Int) -> Unit)? = null
+  val zoomed: Boolean get() = scaleFactor > 1.05f
 
   private val drawMatrix = Matrix()
   private var scaleFactor = 1f
@@ -354,20 +493,6 @@ private class ZoomableGalleryImageView(context: Context) : ImageView(context) {
           applyTransform()
         }
         return true
-      }
-
-      override fun onFling(
-        e1: MotionEvent?,
-        e2: MotionEvent,
-        velocityX: Float,
-        velocityY: Float,
-      ): Boolean {
-        if (scaleFactor > 1.05f) return false
-        if (abs(velocityX) > 400f && abs(velocityX) > abs(velocityY)) {
-          onSwipeStep?.invoke(if (velocityX < 0) 1 else -1)
-          return true
-        }
-        return false
       }
     },
   )

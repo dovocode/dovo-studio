@@ -98,6 +98,7 @@ export function BrowserDesignAnnotationTray({
                 <Input
                   value={item.note}
                   onChange={(e) => onUpdateNote(item.id, e.target.value)}
+                  aria-label={uiText('Feedback note')}
                   placeholder={uiText('Add feedback note…')}
                   className="h-7 text-xs"
                 />

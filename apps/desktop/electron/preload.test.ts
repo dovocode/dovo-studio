@@ -1,8 +1,13 @@
 import { expect, it, vi } from 'vite-plus/test'
 
+const zoom = vi.hoisted(() => ({
+  getZoomFactor: vi.fn<() => number>(() => 1),
+  setZoomFactor: vi.fn<(factor: number) => void>(),
+}))
 const expose = vi.hoisted(() => vi.fn<(name: string, api: unknown) => void>())
 
 vi.mock('electron', () => ({
+  webFrame: zoom,
   contextBridge: { exposeInMainWorld: expose },
   ipcRenderer: {
     sendSync: vi.fn<() => unknown>(() => ({ value: { theme: 'dark' } })),
@@ -34,3 +39,31 @@ it.each([false, true])(
     }
   },
 )
+
+it('zooms in single steps from 8 to 32px and leaves handled terminal shortcuts alone', async () => {
+  vi.stubGlobal('window', new EventTarget())
+  vi.resetModules()
+  try {
+    await import('./preload')
+    const press = (key: string, factor: number, handled = false) => {
+      zoom.getZoomFactor.mockReturnValue(factor)
+      const event = Object.assign(new Event('keydown', { cancelable: true }), {
+        key,
+        metaKey: process.platform === 'darwin',
+        ctrlKey: process.platform !== 'darwin',
+      })
+      if (handled) event.preventDefault()
+      window.dispatchEvent(event)
+    }
+    press('=', 1)
+    press('+', 2)
+    press('-', 0.5)
+    press('_', 1)
+    press('0', 2)
+    press('=', 1, true)
+    press('a', 1)
+    expect(zoom.setZoomFactor.mock.calls).toEqual([[17 / 16], [2], [0.5], [15 / 16], [1]])
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})

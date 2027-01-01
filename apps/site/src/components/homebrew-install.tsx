@@ -59,6 +59,7 @@ export function HomebrewInstall({ channel }: { channel?: 'stable' | 'nightly' })
                 setFailed('')
               }}
             >
+              {selection === value && <span aria-hidden="true">✓</span>}
               {value === 'stable' ? 'Stable' : 'Nightly'}
             </Button>
           ))}

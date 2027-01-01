@@ -25,10 +25,12 @@ import { buildWorkHomeStarters } from '@dovo/studio-core/work-home'
 import type { TaskSource } from '../list/task-collection'
 import type { Repository } from '@dovo/studio-core'
 import {
+  containerSandboxEnabled,
   mutableArray,
   mutableStruct,
   nextThreadDraft,
   randomUUID,
+  taskContainerSandbox,
   taskMachineDraft,
 } from '@dovo/protocol'
 import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
@@ -362,7 +364,14 @@ function StartupComposer({
     temporary && store.connected,
     store.workspace.agents,
     false,
-    Boolean(task?.containerSandbox),
+    !!task &&
+      containerSandboxEnabled(
+        taskContainerSandbox(
+          task,
+          store.snapshot?.defaults,
+          store.workspace.repositories.find((repo) => repo.id === task.repositoryId),
+        ),
+      ),
   )
   const noAvailableHarnesses =
     store.connected &&

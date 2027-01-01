@@ -5,6 +5,7 @@ import { childAccessLabel, childAttention, remoteChildFacts } from './active-sub
 import { TaskWorkflows } from './task-workflows'
 import {
   buildThreadTree,
+  containerSandboxEnabled,
   defaultTaskHarness,
   mutableStruct,
   nativeFailureKey,
@@ -14,6 +15,7 @@ import {
   threadFailureKey,
   taskFailureVersion,
   subagentVisible,
+  taskContainerSandbox,
   taskFamilyIds,
   taskThreadInputSummary,
   threadDescendants,
@@ -158,7 +160,7 @@ export function TaskAgents({
     spawnOpen && canManualSpawn,
     scopedAgents,
     false,
-    Boolean(task.containerSandbox),
+    containerSandboxEnabled(taskContainerSandbox(task, snapshot?.defaults, taskRepo)),
   )
   const targetOptions = useMemo(() => {
     const items: Array<{ value: string; label: string }> = [

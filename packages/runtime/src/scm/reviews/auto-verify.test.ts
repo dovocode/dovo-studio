@@ -27,9 +27,10 @@ function mockServices(
           ? { autoVerifyAgentId: overrides.autoVerifyAgentId }
           : undefined,
       }),
-      get: () => ({
-        agents: overrides.agents ?? [{ id: 'reviewer-claude', name: 'Claude Reviewer' }],
-      }),
+      agentsFor: (repositoryId: string) =>
+        repositoryId === task.repositoryId
+          ? (overrides.agents ?? [{ id: 'reviewer-claude', name: 'Claude Reviewer' }])
+          : [],
     },
     taskReviews: { start },
     activity: { add },

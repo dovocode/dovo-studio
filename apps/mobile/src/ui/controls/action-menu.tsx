@@ -42,14 +42,17 @@ export function ActionMenu({
   // A menu can appear while the trigger's original touch is still down. Only a fresh
   // press beginning inside this menu may activate it or dismiss its backdrop.
   const freshPress = useRef<string | null>(null)
+  const dismissed = useRef(false)
   useEffect(() => {
     freshPress.current = null
+    dismissed.current = false
   }, [anchor])
-  const afterDismiss = useRef<(() => void) | undefined>(undefined)
-  const finishDismiss = () => {
-    const action = afterDismiss.current
-    afterDismiss.current = undefined
-    action?.()
+  const dismiss = (next?: () => void) => {
+    if (dismissed.current) return
+    dismissed.current = true
+    freshPress.current = null
+    onClose()
+    next?.()
   }
   useEffect(() => {
     if (previousViewport.current.width !== viewport.width) onClose()
@@ -93,10 +96,13 @@ export function ActionMenu({
         }}
         onPress={() => {
           if (freshPress.current !== 'backdrop') return
-          freshPress.current = null
-          onClose()
+          dismiss()
         }}
-        onAccessibilityTap={onClose}
+        onAccessibilityTap={() => dismiss()}
+        accessibilityActions={Platform.OS === 'android' ? [{ name: 'activate' }] : undefined}
+        onAccessibilityAction={(event) => {
+          if (event.nativeEvent.actionName === 'activate') dismiss()
+        }}
         style={{ position: 'absolute', inset: 0 }}
       />
       <View
@@ -121,10 +127,7 @@ export function ActionMenu({
         <ScrollView keyboardShouldPersistTaps="always" bounces={false}>
           {actions.map((action) => {
             const activate = () => {
-              if (action.disabled || afterDismiss.current) return
-              afterDismiss.current = action.onPress
-              onClose()
-              finishDismiss()
+              if (!action.disabled) dismiss(action.onPress)
             }
             return (
               <Pressable
@@ -142,6 +145,12 @@ export function ActionMenu({
                   activate()
                 }}
                 onAccessibilityTap={activate}
+                accessibilityActions={
+                  Platform.OS === 'android' ? [{ name: 'activate' }] : undefined
+                }
+                onAccessibilityAction={(event) => {
+                  if (event.nativeEvent.actionName === 'activate') activate()
+                }}
                 style={({ pressed }) => ({
                   minHeight: 44,
                   paddingHorizontal: 14,
@@ -173,8 +182,7 @@ export function ActionMenu({
       animationType="none"
       statusBarTranslucent
       navigationBarTranslucent
-      onRequestClose={onClose}
-      onDismiss={finishDismiss}
+      onRequestClose={() => dismiss()}
     >
       {content}
     </Modal>

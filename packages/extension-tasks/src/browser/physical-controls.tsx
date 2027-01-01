@@ -1,5 +1,5 @@
 import { useApplicationState } from '@dovo/studio-core/state'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   previewResultSchema,
   previewUrl,
@@ -57,6 +57,8 @@ export function PhysicalControls({
   const [open, setOpen] = useApplicationState(inline)
   const [tab, setTab] = useState<Tab>('apps')
   const [appsLoaded, setAppsLoaded] = useApplicationState(false)
+  const [appsFailed, setAppsFailed] = useApplicationState(false)
+  const appsRequest = useRef(0)
   const [apps, setApps] = useApplicationState<Array<{ name: string; bundleId: string }>>([])
   const [selected, setSelected] = useApplicationState('')
   const [url, setUrl] = useApplicationState('')
@@ -93,22 +95,52 @@ export function PhysicalControls({
     setReadinessState(device.readinessState ?? '')
   }, [device.id, device.readinessState, taskId])
 
+  // A reply for the previous device must not fill this device's list.
+  useEffect(
+    () => () => {
+      appsRequest.current++
+    },
+    [device.id, taskId],
+  )
+
   const loadApps = useCallback(async () => {
     if (!connected) return
+    const current = ++appsRequest.current
     setError('')
+    setAppsFailed(false)
     try {
       const result = await request(
         '/api/previews/action',
         { taskId, id: device.id, action: 'apps' },
         previewResultSchema,
       )
+      if (current !== appsRequest.current) return
       setApps(result.apps ?? [])
       setSelected((current) => current || (result.apps?.[0]?.bundleId ?? ''))
       setAppsLoaded(true)
     } catch (cause) {
+      if (current !== appsRequest.current) return
+      setAppsFailed(true)
       setError(cause instanceof Error ? cause.message : String(cause))
     }
-  }, [connected, device.id, request, setApps, setAppsLoaded, setError, setSelected, taskId])
+  }, [
+    connected,
+    device.id,
+    request,
+    setApps,
+    setAppsFailed,
+    setAppsLoaded,
+    setError,
+    setSelected,
+    taskId,
+  ])
+  const noAppsLabel = appsLoaded
+    ? 'No apps found'
+    : !connected
+      ? 'Computer offline'
+      : appsFailed
+        ? 'Could not load apps'
+        : 'Loading apps…'
 
   useEffect(() => {
     if (!isVisible || appsLoaded || !connected) return
@@ -216,7 +248,7 @@ export function PhysicalControls({
           <div className="flex items-center gap-1.5">
             <Select value={selected} onValueChange={setSelected} disabled={busy || !apps.length}>
               <SelectTrigger aria-label="Installed app" className="min-w-0 flex-1">
-                <SelectValue placeholder="No apps found" />
+                <SelectValue placeholder={noAppsLabel} />
               </SelectTrigger>
               <SelectContent className="z-[80]">
                 {apps.map((app) => (

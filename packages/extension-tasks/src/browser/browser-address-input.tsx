@@ -426,7 +426,7 @@ export function BrowserAddressInput({
             aria-label={`Exit ${scopeMeta.label} search`}
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => exitScope(parsed.query)}
-            className="ml-0.5 rounded-full p-0.5 hover:bg-primary/15 focus-visible:outline-none"
+            className="-my-1 -mr-1.5 inline-flex size-6 items-center justify-center rounded-full hover:bg-primary/15 focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
           >
             <X size={11} aria-hidden="true" />
           </button>

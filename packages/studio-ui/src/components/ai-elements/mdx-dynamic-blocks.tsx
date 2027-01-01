@@ -1179,6 +1179,7 @@ function FilterableListView({
       <div className="space-y-2 border-b border-border-hairline p-3 text-xs">
         <Input
           type="search"
+          aria-label={node.placeholder?.trim() || uiText('Filter items…')}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder={node.placeholder ?? uiText('Filter items…')}
@@ -1278,6 +1279,7 @@ function SortableTableView({
             node.searchable ? (
               <Input
                 type="search"
+                aria-label="Filter table rows"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Filter…"
@@ -1358,6 +1360,7 @@ function SearchableGlossaryView({
       right={
         <Input
           type="search"
+          aria-label={uiText('Search terms…')}
           value={q}
           onChange={(e) => setQ(e.target.value)}
           placeholder={uiText('Search terms…')}
@@ -1618,7 +1621,10 @@ function InteractiveChecklistView({
       }
     >
       <div className="h-1 w-full bg-surface-l2">
-        <div className="h-full bg-status-success transition-all" style={{ width: `${pct}%` }} />
+        <div
+          className="h-full w-full origin-left bg-status-success transition-transform motion-reduce:transition-none"
+          style={{ transform: `scaleX(${pct / 100})` }}
+        />
       </div>
       <div className="divide-y divide-border-hairline text-xs">
         {node.items.map((item, idx) => (

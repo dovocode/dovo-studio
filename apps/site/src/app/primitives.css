@@ -1,0 +1,217 @@
+/* Minimal closed-primitive styles for @dovo/site, backed strictly by @dovo/design/tokens.css.
+ * Keeps the marketing site free of Studio skin bundles while sharing the canonical Dovo OKLCH tokens. */
+
+@layer base {
+  [data-slot='button'] {
+    display: inline-flex;
+    flex-shrink: 0;
+    user-select: none;
+    align-items: center;
+    justify-content: center;
+    white-space: nowrap;
+  }
+}
+
+@layer primitives {
+  [data-slot='button'] {
+    position: relative;
+    gap: var(--space-2);
+    border-radius: var(--radius-control);
+    font-size: var(--type-label-control-size);
+    line-height: var(--type-label-control-line);
+    font-weight: 500;
+    text-decoration: none;
+    cursor: pointer;
+    transition:
+      background-color var(--motion-instant) var(--ease-tactile),
+      border-color var(--motion-instant) var(--ease-tactile),
+      color var(--motion-instant) var(--ease-tactile),
+      box-shadow var(--motion-instant) var(--ease-tactile),
+      transform var(--motion-instant) var(--ease-tactile);
+  }
+
+  [data-slot='button'][data-size='default'],
+  [data-slot='button'][data-size='md'] {
+    min-height: var(--control-h-md);
+    padding-inline: var(--space-3);
+  }
+
+  [data-slot='button'][data-size='touch'] {
+    min-height: var(--touch-target);
+    min-width: var(--touch-target);
+    max-width: 100%;
+    white-space: normal;
+    padding: var(--space-2) var(--space-4);
+    font-size: var(--type-body-prose-size);
+  }
+
+  [data-slot='button'][data-variant='default'] {
+    border: var(--skin-border-width) var(--skin-border-style) transparent;
+    background-clip: padding-box;
+    background-color: var(--action-solid);
+    background-image: none;
+    color: var(--action-on-solid);
+    box-shadow: var(--skin-button-shadow);
+  }
+
+  [data-slot='button'][data-variant='default']:hover:not(:disabled) {
+    background-color: var(--action-solid-hover);
+    color: var(--action-on-solid);
+  }
+
+  [data-slot='button'][data-variant='default']:active:not(:disabled) {
+    background-color: var(--action-solid-active);
+    box-shadow: none;
+    transform: translateY(1px);
+  }
+
+  [data-slot='button'][data-variant='outline'] {
+    border: var(--skin-border-width) var(--skin-border-style) var(--border-default);
+    background-color: var(--control-bg);
+    background-image: var(--skin-control-gradient);
+    color: var(--ink-primary);
+    box-shadow: var(--skin-shadow-elevation-1);
+  }
+
+  [data-slot='button'][data-variant='outline']:hover:not(:disabled) {
+    border-color: var(--border-interactive);
+    background-color: var(--control-bg-hover);
+    color: var(--ink-primary);
+  }
+
+  [data-slot='button'][data-variant='outline']:active:not(:disabled) {
+    background-color: var(--control-bg-active);
+    box-shadow: none;
+    transform: translateY(1px);
+  }
+
+  [data-slot='button'][data-variant='secondary'] {
+    border: var(--skin-border-width) var(--skin-border-style) var(--border-hairline);
+    background-color: var(--surface-l3-raised);
+    background-image: var(--skin-control-gradient);
+    color: var(--ink-primary);
+    box-shadow: var(--skin-shadow-elevation-1);
+  }
+
+  [data-slot='button'][data-variant='secondary']:hover:not(:disabled) {
+    background-color: var(--control-bg-hover);
+    color: var(--ink-primary);
+  }
+
+  [data-slot='button'][data-variant='secondary']:active:not(:disabled) {
+    box-shadow: none;
+    transform: translateY(1px);
+  }
+
+  [data-slot='button'][data-variant='ghost'] {
+    border: 0 solid transparent;
+    background-color: transparent;
+    background-image: none;
+    color: var(--ink-primary);
+    box-shadow: none;
+  }
+
+  [data-slot='button'][data-variant='ghost']:hover:not(:disabled) {
+    background-color: var(--control-bg-hover);
+    color: var(--ink-primary);
+  }
+
+  [data-slot='button'][data-variant='ghost']:active:not(:disabled) {
+    background-color: var(--control-bg-active);
+  }
+
+  [data-slot='button'][aria-pressed='true']:not([data-variant='default']) {
+    border-color: color-mix(in oklch, var(--ink-accent) 42%, var(--border-default));
+    background-color: var(--control-bg-selected);
+    background-image: none;
+    color: var(--ink-primary);
+    box-shadow: none;
+  }
+
+  [data-slot='button']:focus-visible {
+    outline: var(--focus-ring-width, 2px) solid var(--border-focus);
+    outline-offset: 2px;
+    box-shadow: 0 0 0 3px color-mix(in oklch, var(--border-focus) 24%, transparent);
+  }
+
+  [data-slot='button']:disabled {
+    border-color: var(--border-hairline);
+    background-color: var(--control-bg-disabled);
+    background-image: none;
+    color: var(--ink-disabled);
+    box-shadow: none;
+    cursor: not-allowed;
+    opacity: 1;
+  }
+
+  [data-slot='card'] {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    color: var(--ink-primary);
+  }
+
+  @media (max-width: 400px) {
+    .site-header nav > [data-slot='button'] {
+      padding-inline: var(--space-3);
+      font-size: var(--type-label-control-size);
+    }
+  }
+
+  @media (pointer: coarse) {
+    [data-slot='button']:not([data-touch-exempt='true']) {
+      min-height: var(--touch-target);
+      min-width: var(--touch-target);
+    }
+  }
+}
+
+@layer utilities {
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.001ms;
+      animation-iteration-count: 1;
+      transition-duration: 0.001ms;
+      transition-delay: 0ms;
+    }
+  }
+
+  @media (forced-colors: active) {
+    [data-slot='card'],
+    [data-slot='button'] {
+      border-width: 1px;
+      border-style: solid;
+      border-color: ButtonText;
+      background: Canvas;
+      color: CanvasText;
+      box-shadow: none;
+    }
+
+    [data-slot='button'][aria-pressed='true'] {
+      border-width: 2px;
+      border-color: Highlight;
+      background: Highlight;
+      color: HighlightText;
+      forced-color-adjust: none;
+      text-decoration: underline;
+      text-underline-offset: 3px;
+      text-decoration-thickness: 2px;
+    }
+
+    [data-slot='button']:focus-visible {
+      outline: 2px solid Highlight;
+      outline-offset: 2px;
+    }
+
+    [data-slot='button']:disabled {
+      border-color: GrayText;
+      color: GrayText;
+    }
+  }
+}

@@ -2,7 +2,12 @@ import { describe, expect, it, vi } from 'vite-plus/test'
 import { decode, taskSchema, type RuntimeOverview } from '@dovo/protocol'
 
 vi.mock('react-native', () => ({ Platform: { OS: 'android' } }))
-vi.mock('expo', () => ({ requireOptionalNativeModule: () => null }))
+const publishShortcuts = vi.fn<() => Promise<boolean>>()
+vi.mock('expo', () => ({ requireOptionalNativeModule: () => ({ publishShortcuts }) }))
+vi.mock('react', async (original) => ({
+  ...(await original<typeof import('react')>()),
+  ...(await import('../tasks/test-hooks')).hooks,
+}))
 vi.mock('../runtime/state/application-state', () => ({
   useApplicationState: <T>(init: () => T) => [init(), () => {}],
 }))
@@ -12,7 +17,12 @@ vi.mock('../runtime/preferences/app-preferences', () => ({
   useMobilePreferences: () => ({ widgetUpdates: false }),
 }))
 
-import { buildAndroidShortcutsPayload, selectActiveWidgetRows } from './provider'
+import { hooks } from '../tasks/test-hooks'
+import {
+  TaskWidgetProvider,
+  buildAndroidShortcutsPayload,
+  selectActiveWidgetRows,
+} from './provider'
 
 function overviewWithTasks(): RuntimeOverview[] {
   const running = decode(taskSchema, {
@@ -63,21 +73,49 @@ function overviewWithTasks(): RuntimeOverview[] {
 
 describe('Android widget and shortcut rows (022-b2)', () => {
   it('populates Direct Share targets and waiting count when Android shortcuts are enabled', () => {
-    const rows = selectActiveWidgetRows(overviewWithTasks(), true, Date.now())
+    const rows = selectActiveWidgetRows(
+      overviewWithTasks(),
+      true,
+      Date.parse('2026-12-26T11:00:00Z'),
+    )
     const payload = buildAndroidShortcutsPayload(rows)
 
     expect(payload.waitingCount).toBe(1)
     expect(JSON.parse(payload.targetsJson)).toEqual([
-      { id: 'task-wait', title: 'Approve migration plan' },
-      { id: 'task-run', title: 'Build release package' },
+      { id: 'task-wait', runtimeId: 'rt-1', title: 'Approve migration plan' },
+      { id: 'task-run', runtimeId: 'rt-1', title: 'Build release package' },
     ])
   })
 
   it('returns an empty payload when widget and shortcut updates are both disabled', () => {
-    const rows = selectActiveWidgetRows(overviewWithTasks(), false, Date.now())
+    const rows = selectActiveWidgetRows(
+      overviewWithTasks(),
+      false,
+      Date.parse('2026-12-26T11:00:00Z'),
+    )
     const payload = buildAndroidShortcutsPayload(rows)
 
     expect(payload.waitingCount).toBe(0)
     expect(payload.targetsJson).toBe('[]')
   })
+})
+
+it('retries an unchanged Android payload after a refused publish and caches only success', async () => {
+  hooks.reset()
+  vi.useFakeTimers()
+  try {
+    publishShortcuts.mockResolvedValueOnce(false).mockResolvedValueOnce(true)
+    const update = async () => {
+      void hooks.render(() => TaskWidgetProvider({ children: null }))
+      await vi.advanceTimersByTimeAsync(1000)
+    }
+    await update()
+    expect(publishShortcuts).toHaveBeenCalledTimes(1)
+    await update()
+    expect(publishShortcuts).toHaveBeenCalledTimes(2)
+    await update()
+    expect(publishShortcuts).toHaveBeenCalledTimes(2)
+  } finally {
+    vi.useRealTimers()
+  }
 })

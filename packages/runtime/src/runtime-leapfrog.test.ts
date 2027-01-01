@@ -312,6 +312,7 @@ describe('LeapfrogStore — all 6 competitive differentiators', () => {
       autoStart: true,
     })
     expect(autoStarted.started).toBe(true)
+    expect(s.store.task(autoStarted.taskId)).toMatchObject(s.store.taskDefaults('repo-1'))
     expect(sent.at(-1)).toMatchObject({
       taskId: autoStarted.taskId,
       text: 'Add keyboard shortcut for parking lot',
@@ -510,4 +511,69 @@ it('protects post-merge edits and permits retry after unlink failure', async () 
     unlink.mockRestore()
   }
   expect((await leapfrog.rollbackMergeTrain(s, train.id)).removedFiles).toEqual(['new.ts'])
+})
+
+it('freezes ID-only built-ins and switches providers on a fresh runtime', () => {
+  const { s, leapfrog } = createLeapfrogHarness()
+  s.store.update((w) => ({
+    ...w,
+    agents: [],
+    tasks: w.tasks
+      .filter((task) => task.id === 'parent-1')
+      .map((task) => ({ ...task, agentId: 'dovo:claude' })),
+  }))
+  const taskId = 'parent-1'
+  expect(s.store.task(taskId).harness?.provider).toBe('claude')
+  const { record } = leapfrog.switchThreadHarness(s, { taskId, targetProvider: 'codex' })
+  expect(s.store.task(taskId)).toMatchObject({
+    agentId: 'dovo:codex',
+    harness: { provider: 'codex' },
+  })
+  const repeat = leapfrog.switchThreadHarness(s, {
+    taskId,
+    targetProvider: 'codex',
+    targetModel: 'next',
+  })
+  expect(s.store.task(taskId)).toMatchObject({
+    harness: { provider: 'codex' },
+    agentOverrides: { model: 'next' },
+  })
+  leapfrog.revertThreadHarnessSwitch(s, repeat.record.id)
+  leapfrog.revertThreadHarnessSwitch(s, record.id)
+  expect(s.store.task(taskId).harness?.provider).toBe('claude')
+})
+
+it('preserves explicit launch settings without inheriting the last model override', () => {
+  const { s, leapfrog } = createLeapfrogHarness()
+  const taskId = 'parent-1'
+  s.store.updateTask(taskId, (t) => ({ ...t, agentOverrides: { model: 'old' } }))
+  const harness = {
+    ...s.store.get().agents[1]!,
+    instructions: 'custom',
+    executablePath: '/opt/custom',
+  }
+  const { record } = leapfrog.switchThreadHarness(s, { taskId }, harness)
+  expect(s.store.task(taskId).harness).toMatchObject({
+    instructions: 'custom',
+    executablePath: '/opt/custom',
+  })
+  expect(s.store.task(taskId).agentOverrides).toBeUndefined()
+  leapfrog.revertThreadHarnessSwitch(s, record.id)
+  expect(s.store.task(taskId).agentOverrides?.model).toBe('old')
+})
+
+it('uses the destination model when switching presets and restores the source override', () => {
+  const { s, leapfrog } = createLeapfrogHarness()
+  const taskId = 'parent-1'
+  s.store.updateTask(taskId, (task) => ({
+    ...task,
+    agentOverrides: { model: 'source-model', permission: 'ask' },
+  }))
+  const { record } = leapfrog.switchThreadHarness(s, { taskId, targetProvider: 'codex' })
+  expect(s.store.taskAgent(s.store.task(taskId))).toMatchObject({
+    model: 'gpt-6-sol',
+    permission: 'ask',
+  })
+  leapfrog.revertThreadHarnessSwitch(s, record.id)
+  expect(s.store.task(taskId).agentOverrides).toEqual({ model: 'source-model', permission: 'ask' })
 })

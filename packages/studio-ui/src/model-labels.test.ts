@@ -1,6 +1,6 @@
 import { expect, it } from 'vite-plus/test'
 import { defaultTaskHarness } from '@dovo/protocol'
-import { createModelLabels } from './model-labels'
+import { createModelLabels, modelLabelScope } from './model-labels'
 it('retains catalog display names after reopening and reload without saving credentials', () => {
   let saved = ''
   const storage = {
@@ -57,4 +57,17 @@ it('notifies subscribed rows when catalog names change and stops after unsubscri
     models: [{ id: harness.model, name: 'Updated display name' }],
   })
   expect(updates).toBe(1)
+})
+
+it('isolates model names when a legacy computer is replaced at the same address', () => {
+  const labels = createModelLabels()
+  const connection = { address: 'http://host', token: 'first-token' }
+  const harness = { ...defaultTaskHarness('codex'), model: 'private' }
+  const scope = modelLabelScope(connection)
+  expect(scope).not.toContain(connection.token)
+  labels.save(scope, harness, { models: [{ id: 'private', name: 'Private name' }], reasoning: [] })
+  expect(labels.get(scope, harness)).toBe('Private name')
+  expect(
+    labels.get(modelLabelScope({ ...connection, token: 'second-token' }), harness),
+  ).toBeUndefined()
 })

@@ -48,7 +48,12 @@ import {
   Textarea,
   permissionPolicyUIIssue,
 } from '@dovo/studio-ui'
-import { botCreateHosts, botPairing, type BotCreateHost } from './bot-create-host'
+import {
+  botCreateHosts,
+  botHostNeedsUpdate,
+  botPairing,
+  type BotCreateHost,
+} from './bot-create-host'
 import { BotTemplateGalleryAndImport } from './bot-template-gallery'
 
 type AgentDraft = { harness: TaskHarness }
@@ -550,7 +555,7 @@ export function BotCreateForm({
                       <>
                         <span>{host.online ? uiText('Online') : uiText('Offline')}</span>
                         {host.local && <span>· Local</span>}
-                        {!host.supported && <span>· Update required</span>}
+                        {botHostNeedsUpdate(host) && <span>· Update required</span>}
                       </>
                     ) : (
                       'Pairing unavailable'
@@ -576,7 +581,7 @@ export function BotCreateForm({
                     {item.name}
                     {item.local ? ' · Local' : ''} ·{' '}
                     {item.online ? uiText('Online') : uiText('Offline')}
-                    {item.supported ? '' : ' · Update required'}
+                    {botHostNeedsUpdate(item) ? ' · Update required' : ''}
                   </option>
                 ))}
               </ChoicePicker>
@@ -594,6 +599,10 @@ export function BotCreateForm({
             ) : !host.online ? (
               <p role="status" className="text-sm text-muted-foreground">
                 This computer is offline. Your draft is kept.
+              </p>
+            ) : !host.hasSnapshot ? (
+              <p role="status" className="text-sm text-muted-foreground">
+                {uiText('Connecting…')}
               </p>
             ) : !host.supported ? (
               <p role="status" className="text-sm text-muted-foreground">

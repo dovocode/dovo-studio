@@ -34,7 +34,7 @@ const quietIconFields = new Set<WorkspaceRowField>([
 ])
 
 // Secondary metadata keeps 4.5:1 text contrast in both modes.
-const quietText = 'text-muted-foreground/90 dark:text-muted-foreground/72'
+const quietText = 'text-ink-secondary'
 
 export function WorkspaceRowContent({
   layout,

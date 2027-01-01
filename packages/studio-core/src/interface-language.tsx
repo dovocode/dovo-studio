@@ -14,7 +14,11 @@ import {
   type threadInputSummary,
 } from '@dovo/protocol'
 import { interfaceCatalog, loadInterfaceCatalog } from './interface-catalogs'
+import english from './interface-english.json'
 export { loadInterfaceCatalog } from './interface-catalogs'
+
+// Keep existing translation keys without bundling the full English catalog on mobile.
+const englishFallback = { ...english.usage, ...english.connections }
 const LanguageContext = createContext<{
   language: InterfaceLanguage
   catalog?: ReturnType<typeof interfaceCatalog>
@@ -57,7 +61,7 @@ export function interfaceText(text: string, language: InterfaceLanguage, values?
 }
 function translate(
   text: string,
-  catalog: ReturnType<typeof interfaceCatalog>,
+  catalog: ReturnType<typeof interfaceCatalog> = englishFallback,
   values?: InterfaceValues,
 ) {
   const translated = catalog && Object.hasOwn(catalog, text) ? (catalog[text] ?? text) : text

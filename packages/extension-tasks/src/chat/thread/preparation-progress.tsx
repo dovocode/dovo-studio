@@ -203,8 +203,8 @@ export function PreparationProgress({
           className="relative h-0.5 bg-surface-inset"
         >
           <div
-            className="absolute inset-y-0 left-0 bg-primary/85 transition-[width] duration-500 ease-out motion-reduce:transition-none"
-            style={{ width: `${Math.max(4, preparation.progress * 100)}%` }}
+            className="absolute inset-0 origin-left bg-primary/85 transition-transform duration-500 ease-out motion-reduce:transition-none"
+            style={{ transform: `scaleX(${Math.max(0.04, preparation.progress)})` }}
           />
         </div>
       </div>

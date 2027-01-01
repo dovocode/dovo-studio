@@ -1,11 +1,12 @@
 import { Disclosure } from '@dovo/studio-ui'
 import { SearchField } from '@dovo/studio-ui'
 import { useApplicationState } from '@dovo/studio-core/state'
-import { Effect, Schema } from 'effect'
+import { Effect } from 'effect'
 import { useEffect, useState } from 'react'
-import { activitySchema, startPolling, formatDateTime, useAppPreferences } from '@dovo/studio-core'
+import { startPolling, formatDateTime, useAppPreferences } from '@dovo/studio-core'
 import { useSelectedWorkspace } from './workspace-selector'
 import { Button } from '@dovo/studio-ui'
+import { readActivityPage, type ActivityPage } from './activity-page'
 export function ActivityLog() {
   const { showToolDetails } = useAppPreferences()
   const { request, connected } = useSelectedWorkspace((store) => ({
@@ -14,11 +15,10 @@ export function ActivityLog() {
     })),
     [query, setQuery] = useApplicationState(''),
     [offset, setOffset] = useApplicationState(0),
-    [data, setData] = useApplicationState<Schema.Schema.Type<typeof activitySchema>>({
-      events: [],
-    }),
+    [page, setPage] = useApplicationState<ActivityPage | null>(null),
     [error, setError] = useApplicationState('')
   const [loading, setLoading] = useApplicationState(connected)
+  const [attempt, setAttempt] = useState(0)
   // Search as typed, but query the runtime once the user pauses instead of per keystroke.
   const [search, setSearch] = useState(query)
   useEffect(() => {
@@ -35,13 +35,13 @@ export function ActivityLog() {
         yield* Effect.sleep(200)
       }
       if (!connected || document.visibilityState !== 'visible') return
-      const value = yield* request(
-        '/api/activity',
-        { query: search, offset, includeDetails: showToolDetails },
-        activitySchema,
-      )
+      const value = yield* readActivityPage(request, {
+        query: search,
+        offset,
+        includeDetails: showToolDetails,
+      })
       if (!stopped) {
-        setData(value)
+        setPage(value)
         setError('')
         setLoading(false)
       }
@@ -61,8 +61,12 @@ export function ActivityLog() {
       document.removeEventListener('visibilitychange', polling.refresh)
       void polling.stop()
     }
-  }, [request, connected, search, offset, showToolDetails])
+  }, [request, connected, search, offset, showToolDetails, attempt])
 
+  const events = page?.events ?? []
+  // A failed load leaves the previous page on screen, which says nothing about what comes after
+  // the page that was asked for.
+  const showsRequestedPage = page?.query === query && page.offset === offset
   return (
     <section className="space-y-3" aria-label="Recorded activity">
       <div>
@@ -81,9 +85,20 @@ export function ActivityLog() {
         }}
       />
       {error && (
-        <p role="alert" className="text-xs text-destructive">
-          {error}
-        </p>
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <p role="alert" className="min-w-0 break-words text-destructive">
+            {error}
+          </p>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={!connected}
+            loading={loading}
+            onClick={() => setAttempt((current) => current + 1)}
+          >
+            Retry
+          </Button>
+        </div>
       )}
       {!connected && (
         <p role="status" className="text-xs text-muted-foreground">
@@ -95,11 +110,11 @@ export function ActivityLog() {
           Loading activity…
         </p>
       )}
-      {!loading && connected && !error && !data.events.length && (
+      {!loading && connected && !error && page && !events.length && (
         <p role="status" className="rounded-lg border p-4 text-sm text-muted-foreground">
-          {query.trim()
+          {page.query.trim()
             ? 'No activity matches your search.'
-            : offset
+            : page.offset
               ? 'No older activity.'
               : 'No activity recorded yet.'}
         </p>
@@ -107,11 +122,11 @@ export function ActivityLog() {
       <div
         className="rounded-lg border bg-card px-4"
         aria-busy={loading}
-        tabIndex={data.events.length ? 0 : undefined}
+        tabIndex={events.length ? 0 : undefined}
         role="region"
         aria-label="Activity entries"
       >
-        {data.events.map((e) => (
+        {events.map((e) => (
           <Disclosure
             key={e.id}
             className="border-b py-2 text-xs"
@@ -139,14 +154,15 @@ export function ActivityLog() {
         <Button
           size="sm"
           variant="outline"
-          disabled={data.events.length < 100 || loading || !connected}
+          disabled={!showsRequestedPage || events.length < 100 || loading || !connected}
           onClick={() => setOffset((v) => v + 100)}
         >
           Older
         </Button>
-        {!!data.events.length && (
-          <span className="ml-auto text-xs text-muted-foreground">
-            Entries {offset + 1}–{offset + data.events.length}
+        {page && !!events.length && (
+          <span className="ml-auto min-w-0 truncate text-xs text-muted-foreground">
+            Entries {page.offset + 1}–{page.offset + events.length}
+            {page.query !== query && (page.query ? ` for “${page.query}”` : ' without a search')}
           </span>
         )}
       </div>

@@ -4,6 +4,7 @@ import {
   type McpServerProbeResult,
 } from '@dovo/protocol'
 import type { McpServer, WorkspaceContextValue } from '@dovo/studio-core'
+import { errorText } from '@dovo/extension-tasks/error-text'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useSelectedWorkspace } from '../workspace-selector'
 import { Button, Input } from '@dovo/studio-ui'
@@ -78,7 +79,7 @@ export function McpServerProbePanel({
       setResult(next)
       onProbeStatus?.(server.name, next.status)
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause))
+      setError(errorText(cause))
       onProbeStatus?.(server.name, 'error')
     } finally {
       setProbing(false)
@@ -108,7 +109,7 @@ export function McpServerProbePanel({
       setReconnectedAt(res.reconnectedAt ?? new Date().toISOString())
       await probe()
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause))
+      setError(errorText(cause))
     } finally {
       setReconnecting(false)
     }

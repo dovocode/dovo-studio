@@ -54,6 +54,7 @@ import { ConnectionHelp } from '../runtime/connection/connection-help'
 import { useConnectionTypes } from '../runtime/connection/connection-type'
 import { lastCorruptRecoveryCount } from '../runtime/connection/mutation-storage'
 import { ToggleRuntimePin, RuntimeScope, useRuntime } from '../runtime/connection/provider'
+import { connectionStatusText } from '../runtime/connection/runtime-support'
 import { Text } from '../ui/content/text'
 import { SettingsSheet as Sheet } from './settings-theme'
 import { SettingsAction as Action } from './settings-controls'
@@ -251,6 +252,7 @@ export default function DevicesScreen() {
                     ? [
                         uiText('Online · {value0}', {
                           value0: [
+                            entry.error && uiText('Needs attention'),
                             connectionType(entry.profile.connection, entry.connected)?.label,
                             formatLatencyMs(latencyByProfile[entry.profile.id]),
                           ]
@@ -270,7 +272,9 @@ export default function DevicesScreen() {
                         : uiText('Not connected')
                 }
                 icon={runtimeIconName(entry.snapshot?.runtimeIcon)}
-                tint={entry.connected ? colors.accent : colors.muted}
+                tint={
+                  entry.connected ? (entry.error ? colors.warning : colors.accent) : colors.muted
+                }
                 last={index === overviews.length - 1}
                 label={uiText('Manage {value0}', { value0: runtimeComputerName(entry) })}
                 testID={
@@ -645,16 +649,34 @@ function ComputerSettings({ onClose }: { onClose: () => void }) {
             style={[
               styles.text,
               {
-                color: connected ? colors.accent : colors.muted,
+                color: connected
+                  ? connectionError
+                    ? colors.warning
+                    : colors.accent
+                  : colors.muted,
               },
             ]}
           >
             {connected
-              ? uiText('Online')
+              ? connectionError
+                ? uiText('Online · {value0}', { value0: uiText('Needs attention') })
+                : uiText('Online')
               : recovering
                 ? uiText('Reconnecting…')
-                : uiText('Offline')}
+                : connectionStatusText({ connected, error: connectionError }, uiText)}
           </Text>
+          {!!connectionError && (
+            <>
+              <Text accessibilityRole="alert" style={styles.error}>
+                {connectionError}
+              </Text>
+              <Action
+                label={uiText('Retry')}
+                disabled={busy || pairingBusy}
+                onPress={() => act(refresh)}
+              />
+            </>
+          )}
           {connected && (
             <Text style={styles.muted}>{connectionType(profile.connection, connected)?.label}</Text>
           )}
@@ -697,11 +719,13 @@ function ComputerSettings({ onClose }: { onClose: () => void }) {
               </InterfaceText>
             </Text>
           )}
-          <Action
-            label={uiText('Reconnect')}
-            disabled={busy || pairingBusy}
-            onPress={() => act(refresh)}
-          />
+          {!connectionError && (
+            <Action
+              label={uiText('Reconnect')}
+              disabled={busy || pairingBusy}
+              onPress={() => act(refresh)}
+            />
+          )}
           <Action
             secondary
             label={
@@ -714,9 +738,9 @@ function ComputerSettings({ onClose }: { onClose: () => void }) {
             disabled={busy || pairingBusy}
             onPress={() => setChangingAddress(true)}
           />
-          {!!(error || connectionError) && (
+          {!!error && error !== connectionError && (
             <Text accessibilityRole="alert" style={styles.error}>
-              {error || connectionError}
+              {error}
             </Text>
           )}
           <RuntimeIconSettings />

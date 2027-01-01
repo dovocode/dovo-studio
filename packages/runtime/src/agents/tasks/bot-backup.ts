@@ -3,7 +3,6 @@ import { isDeepStrictEqual } from 'node:util'
 import { createHash, randomUUID } from 'node:crypto'
 import {
   decode,
-  resolveTaskAgent,
   taskHarnessSchema,
   botPaused,
   nativeAgentWorking,
@@ -72,8 +71,8 @@ function readAttemptedFingerprints(raw: unknown, inputHash: string): Set<string>
 export async function applyBotBackup(s: Services, id: string, turnId: string) {
   const task = s.store.task(id)
   const backupIds = configuredBackupChain(s, task)
-  const agents = s.store.get().agents
-  const current = resolveTaskAgent(task, agents)
+  const agents = s.store.agentsFor(task.repositoryId)
+  const current = s.store.taskAgent(task)
   const turn = task.turns?.at(-1)
   if (
     (task.bot && botPaused(task)) ||
@@ -223,14 +222,15 @@ export async function applyBotBackup(s: Services, id: string, turnId: string) {
   try {
     await continueHarness(s, { id, requestId, stop: false, harness }, () => {
       const latest = s.store.task(id)
+      const latestAgents = s.store.agentsFor(latest.repositoryId)
       if (
         (revision !== undefined && latest.bot?.revision !== revision) ||
         latest.status !== 'failed' ||
         latest.turns?.at(-1)?.id !== turnId ||
         latest.activeRunId ||
-        !isDeepStrictEqual(resolveTaskAgent(latest, s.store.get().agents), current) ||
+        !isDeepStrictEqual(s.store.taskAgent(latest), current) ||
         !isDeepStrictEqual(
-          s.store.get().agents.find((agent) => agent.id === backup.id),
+          latestAgents.find((agent) => agent.id === backup.id),
           backup,
         )
       )

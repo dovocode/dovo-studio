@@ -375,6 +375,7 @@ function RoomComposer({ room, onError }: { room: BotRoom; onError: (error: strin
         <Input
           ref={input}
           role="combobox"
+          aria-label={uiText('Message this room')}
           aria-expanded={matches.length > 0}
           aria-controls={listId}
           aria-autocomplete="list"

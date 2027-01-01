@@ -33,6 +33,21 @@ const flashMention: ModelMention = {
 }
 
 describe('modelMentionScopeKey', () => {
+  it('invalidates unavailable ACP results when discovery changes and shares reordered config', () => {
+    const agent = {
+      ...defaultTaskHarness('acp'),
+      id: 'local',
+      name: 'Local',
+      acpConfig: { a: '1', b: '2' },
+    }
+    const key = (patch: Partial<typeof agent> = {}) =>
+      modelMentionScopeKey({ taskId: 'thread', agents: [{ ...agent, ...patch }] })
+    expect(key({ model: 'new-model' })).not.toBe(key())
+    expect(key({ acpMode: 'plan' })).not.toBe(key())
+    expect(key({ acpConfig: { a: '1', b: '3' } })).not.toBe(key())
+    expect(key({ acpConfig: { b: '2', a: '1' } })).toBe(key())
+  })
+
   it('isolates runtimes, restarts, connections, generations, installations, and agents without leaking secrets', () => {
     const base = {
       activeRuntimeId: 'mac',

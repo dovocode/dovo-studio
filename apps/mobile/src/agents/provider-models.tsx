@@ -142,7 +142,8 @@ export function ProviderModels({
 
   if ((search || favoritesOnly) && !models.length && !loading && !error) return null
   // An agent that advertises no models still runs, on the model it picks itself.
-  const onlyDefault = !models.length && !loading && !search && !favoritesOnly
+  const unread = !catalog && (!connected || !!error)
+  const onlyDefault = !models.length && !loading && !search && !favoritesOnly && !unread
   return (
     <View style={{ gap: 2 }}>
       {heading && (
@@ -233,6 +234,11 @@ export function ProviderModels({
       {loading && <Text style={styles.muted}>{uiText('Loading models…')}</Text>}
       {!connected && !!catalog && (
         <Text style={styles.muted}>{uiText('Offline · saved list')}</Text>
+      )}
+      {!connected && !catalog && !models.length && (
+        <Text style={styles.muted}>
+          {uiText('Connect to discover models and reasoning levels.')}
+        </Text>
       )}
       {!!error && (
         <Text accessibilityRole="alert" style={styles.error}>

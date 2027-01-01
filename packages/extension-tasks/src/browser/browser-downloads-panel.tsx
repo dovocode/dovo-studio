@@ -693,10 +693,14 @@ export function BrowserDownloadsPanel({
                             <div
                               className={
                                 percent !== undefined
-                                  ? 'h-full rounded-full bg-ink-accent transition-[width] duration-200'
-                                  : 'h-full w-1/3 animate-pulse rounded-full bg-ink-accent/80'
+                                  ? 'h-full origin-left bg-ink-accent transition-transform duration-200 motion-reduce:transition-none'
+                                  : 'h-full w-1/3 rounded-full bg-ink-accent/80 motion-safe:animate-pulse'
                               }
-                              style={percent !== undefined ? { width: `${percent}%` } : undefined}
+                              style={
+                                percent !== undefined
+                                  ? { transform: `scaleX(${percent / 100})` }
+                                  : undefined
+                              }
                             />
                           </div>
                         </div>

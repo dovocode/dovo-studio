@@ -273,7 +273,9 @@ export class DictationEngine {
     const spec = resolveDictationModel(modelId)
     const status = await this.status(spec.id)
     if (!status.engine || !status.model)
-      throw new Error(`Download ${spec.name} in Settings → General → Speech before recording.`)
+      throw new Error(
+        `Download ${spec.name} in Settings → Conversation & input → Speech before recording.`,
+      )
     if (spec.id === 'tinyasr') {
       await this.ensureTinyAsrLanguagePack(language, signal)
       const bundledArg = (await exists(this.bundledTinyAsrDirectory))
@@ -293,7 +295,7 @@ export class DictationEngine {
       for await (const chunk of createReadStream(targetPath, { signal })) hash.update(chunk)
       if (hash.digest('hex') !== spec.sha256)
         throw new Error(
-          'The dictation model is damaged. Download it again in Settings → General → Speech.',
+          'The dictation model is damaged. Download it again in Settings → Conversation & input → Speech.',
         )
       this.verified.add(spec.id)
     }

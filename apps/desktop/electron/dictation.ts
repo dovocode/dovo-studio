@@ -120,7 +120,7 @@ export function registerDictation(
           modelId === undefined ? undefined : decode(dictationModelIdSchema, modelId)
         if (selected === 'apple' && !(await appleAvailable()))
           throw new Error(
-            'Apple Speech is unavailable. Choose a local speech model in Settings → General → Speech.',
+            'Apple Speech is unavailable. Choose a local speech model in Settings → Conversation & input → Speech.',
           )
         const onText = (text: string) => update({ type: 'text', text })
         const session =

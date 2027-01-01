@@ -1,5 +1,6 @@
 /** Program colors below this WCAG ratio are close to invisible. */
-export const MINIMUM_CONTRAST = 2
+export const MINIMUM_CONTRAST = 4.5
+export const FAINT = 128
 
 const WHITE = 0xffffff
 const BLACK = 0x000000
@@ -24,6 +25,31 @@ export function isGraphicsCodepoint(codepoint: number) {
 }
 
 const readableColors = new Map<number, number>()
+const faintOpacities = new Map<string, number>()
+
+function packedColor(css: string) {
+  if (/^#[\da-f]{6}$/i.test(css)) return Number.parseInt(css.slice(1), 16)
+  if (/^#[\da-f]{3}$/i.test(css)) return Number.parseInt(css.slice(1).replace(/./g, '$&$&'), 16)
+  const rgb = /^rgb\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)$/i.exec(css)
+  if (rgb) return (Number(rgb[1]) << 16) | (Number(rgb[2]) << 8) | Number(rgb[3])
+}
+
+/** Keep the usual half opacity only as far as the composited glyph stays legible. */
+export function faintOpacity(text: string, foreground: string, background: string) {
+  if (isGraphicsCodepoint(text.codePointAt(0) ?? 0)) return 0.5
+  const key = foreground + '\0' + background
+  const cached = faintOpacities.get(key)
+  if (cached !== undefined) return cached
+  const fg = packedColor(foreground)
+  const bg = packedColor(background)
+  if (fg === undefined || bg === undefined) return 1
+  let step = 128
+  while (step < 256 && contrastRatio(mix(bg, fg, step / 256), bg) < MINIMUM_CONTRAST) step += 8
+  const opacity = step / 256
+  if (faintOpacities.size >= CACHE_LIMIT) faintOpacities.clear()
+  faintOpacities.set(key, opacity)
+  return opacity
+}
 
 /**
  * `foreground`, or the nearest tint or shade of it that stays legible on `background`.

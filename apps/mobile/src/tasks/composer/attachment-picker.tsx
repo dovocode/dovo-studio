@@ -41,6 +41,7 @@ import {
   type AttachmentSlot,
   type QueueEditBinding,
 } from './attachment-slots'
+import { userErrorMessage } from '../../runtime/diagnostics/error-message'
 
 export type AttachmentAsset = {
   id?: string
@@ -193,7 +194,7 @@ export function useAttachmentPicker(
     setFailureVersion((value) => value + 1)
     if (savedDraft)
       void draftAttachments.discard(savedDraft, id).catch((cause: unknown) => {
-        Alert.alert(uiText('Could not remove the saved file'), String(cause))
+        Alert.alert(uiText('Could not remove the saved file'), userErrorMessage(cause, uiText))
       })
   }
   const clearFailedUpload = (id: string) => {

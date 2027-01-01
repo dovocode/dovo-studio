@@ -38,8 +38,10 @@ export function LiveUsageRosterPanel({
             {entry.usedPercent !== undefined && (
               <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
                 <div
-                  className="h-full bg-primary transition-all"
-                  style={{ width: `${Math.min(100, Math.max(0, entry.usedPercent))}%` }}
+                  className="h-full origin-left bg-primary transition-transform motion-reduce:transition-none"
+                  style={{
+                    transform: `scaleX(${Math.min(1, Math.max(0, entry.usedPercent / 100))})`,
+                  }}
                 />
               </div>
             )}

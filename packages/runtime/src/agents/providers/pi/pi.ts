@@ -1,6 +1,7 @@
+import { failedProbe, probeResult } from '../shared/probe.js'
 import type { AgentAdapter } from '../../execution/types.js'
 import { runPiSession } from './pi-run.js'
-import { requirePiVersion } from './pi-version.js'
+import { requirePiVersion, UnsupportedPiVersion } from './pi-version.js'
 
 export function createPiAdapter(): AgentAdapter {
   return {
@@ -16,7 +17,7 @@ export function createPiAdapter(): AgentAdapter {
       } catch (error) {
         return {
           provider: 'pi',
-          available: false,
+          ...(error instanceof UnsupportedPiVersion ? probeResult(false) : failedProbe(error)),
           detail:
             error instanceof Error
               ? error.message

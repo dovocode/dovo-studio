@@ -24,6 +24,11 @@ import assert from 'node:assert/strict'
  *     isNativeModal?: boolean
  *   }>
  *   duplicateIds?: string[]
+ *   brokenIdRefs?: Array<{
+ *     selector: string
+ *     attribute: string
+ *     missingIds: string[]
+ *   }>
  * }} snapshot
  * @param {{ allowTitleOnly?: boolean }} [options]
  */
@@ -80,7 +85,212 @@ export function auditAccessibilitySnapshot(snapshot, options = {}) {
     })
   }
 
+  for (const ref of snapshot.brokenIdRefs ?? []) {
+    violations.push({
+      rule: 'valid-aria-idrefs',
+      selector: ref.selector,
+      detail: `Attribute ${ref.attribute} references missing DOM id(s): ${ref.missingIds.join(', ')}.`,
+    })
+  }
+
   return violations
+}
+
+/**
+ * Browser-context DOM extractor for `collectAccessibilitySnapshot`.
+ * Exported so unit tests can exercise DOM name/dialog/IDREF collection directly without Playwright.
+ * @param {string} selector
+ */
+export function extractAccessibilitySnapshotFromDocument(selector) {
+  const root = document.querySelector(selector) ?? document.body
+  const isVisible = (el) => {
+    if (!el || el.nodeType !== 1) return false
+    if (el.hidden || el.getAttribute('aria-hidden') === 'true') return false
+    const style = getComputedStyle(el)
+    if (style.display === 'none' || style.visibility === 'hidden') return false
+    const rect = el.getBoundingClientRect()
+    return rect.width > 0 && rect.height > 0
+  }
+  const labelTextFromIds = (ids) =>
+    (ids ?? '')
+      .trim()
+      .split(/\s+/)
+      .map((id) => document.getElementById(id)?.textContent?.trim() ?? '')
+      .filter(Boolean)
+      .join(' ')
+
+  const textEntryRoles = new Set(['textbox', 'searchbox', 'combobox', 'spinbutton', 'slider'])
+  const nameFromContentRoles = new Set([
+    'button',
+    'link',
+    'tab',
+    'menuitem',
+    'option',
+    'radio',
+    'checkbox',
+    'switch',
+    'treeitem',
+  ])
+  const formControlRoles = new Set([...textEntryRoles, 'switch', 'checkbox', 'radio'])
+  const tagOf = (el) => el.tagName.toLowerCase()
+
+  const isNativeInput = (el) => tagOf(el) === 'input'
+  const isNativeFormField = (el) => {
+    const tag = tagOf(el)
+    return (
+      tag === 'input' || tag === 'textarea' || tag === 'select' || Boolean(el.isContentEditable)
+    )
+  }
+
+  const isFormControl = (el) =>
+    isNativeFormField(el) || formControlRoles.has(el.getAttribute('role') ?? '')
+
+  const supportsNameFromContent = (el) => {
+    const role = el.getAttribute('role') ?? ''
+    if (role) return nameFromContentRoles.has(role)
+    const tag = tagOf(el)
+    return tag === 'button' || tag === 'a'
+  }
+
+  const computeLabelAssociation = (el) => {
+    if (el.id) {
+      const escaped = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(el.id) : el.id
+      const forLabel = document.querySelector(`label[for="${escaped}"]`)
+      if (forLabel?.textContent?.trim()) return forLabel.textContent.trim()
+    }
+    const wrapping = el.closest?.('label')
+    if (wrapping?.textContent?.trim()) return wrapping.textContent.trim()
+    return ''
+  }
+
+  const computeControlName = (el) => {
+    const ariaLabel = el.getAttribute('aria-label')?.trim()
+    if (ariaLabel) return ariaLabel
+    const labelledBy = labelTextFromIds(el.getAttribute('aria-labelledby'))
+    if (labelledBy) return labelledBy
+    if (isFormControl(el)) {
+      const associated = computeLabelAssociation(el)
+      if (associated) return associated
+      if (
+        isNativeInput(el) &&
+        (el.type === 'button' || el.type === 'submit' || el.type === 'reset') &&
+        (el.value ?? '').trim()
+      ) {
+        return el.value.trim()
+      }
+      // Roles such as button[role="radio"|"checkbox"|"switch"] support W3C AccName from content.
+      // Text inputs, textareas, selects, and textbox/combobox roles never fall back to placeholder or content.
+      if (!supportsNameFromContent(el)) return ''
+    }
+    const text = (el.textContent ?? '').replace(/\s+/g, ' ').trim()
+    if (text) return text
+    const imgAlt = el.querySelector?.('img[alt]')?.getAttribute('alt')?.trim()
+    if (imgAlt) return imgAlt
+    return ''
+  }
+
+  const computeDialogName = (el) => {
+    // Per W3C AccName, dialogs do not compute names from descendant body text.
+    const ariaLabel = el.getAttribute('aria-label')?.trim()
+    if (ariaLabel) return ariaLabel
+    const labelledBy = labelTextFromIds(el.getAttribute('aria-labelledby'))
+    if (labelledBy) return labelledBy
+    const title = el.getAttribute('title')?.trim()
+    if (title) return title
+    return ''
+  }
+
+  const describeEl = (el) => {
+    const tag = tagOf(el)
+    const testId = el.getAttribute('data-testid')
+    if (testId) return `${tag}[data-testid="${testId}"]`
+    if (el.id) return `${tag}#${el.id}`
+    const role = el.getAttribute('role')
+    return role ? `${tag}[role="${role}"]` : tag
+  }
+
+  const interactiveSelector = [
+    'button',
+    'a[href]',
+    'input:not([type="hidden"])',
+    'select',
+    'textarea',
+    '[contenteditable="true"]',
+    '[contenteditable=""]',
+    '[role="button"]',
+    '[role="link"]',
+    '[role="tab"]',
+    '[role="menuitem"]',
+    '[role="textbox"]',
+    '[role="searchbox"]',
+    '[role="combobox"]',
+    '[role="switch"]',
+    '[role="checkbox"]',
+    '[role="radio"]',
+    '[tabindex]',
+  ].join(', ')
+
+  const controls = []
+  for (const el of root.querySelectorAll(interactiveSelector)) {
+    if (!isVisible(el)) continue
+    if (el.disabled) continue
+    if (el.getAttribute('aria-disabled') === 'true') continue
+    const tabAttr = el.getAttribute('tabindex')
+    const tabIndex = tabAttr !== null ? Number(tabAttr) : undefined
+    const tag = tagOf(el)
+    if (tabIndex === -1 && tag !== 'button' && tag !== 'a' && !isFormControl(el)) {
+      continue
+    }
+    const accessibleName = computeControlName(el)
+    const title = el.getAttribute('title')?.trim() ?? ''
+    controls.push({
+      tag,
+      role: el.getAttribute('role'),
+      accessibleName,
+      hasTitleOnly: Boolean(title) && !accessibleName,
+      tabIndex: Number.isFinite(tabIndex) ? tabIndex : undefined,
+      selector: describeEl(el),
+    })
+  }
+
+  const dialogs = []
+  for (const el of root.querySelectorAll('[role="dialog"], [role="alertdialog"], dialog[open]')) {
+    if (!isVisible(el)) continue
+    dialogs.push({
+      selector: describeEl(el),
+      accessibleName: computeDialogName(el),
+      ariaModal: el.getAttribute('aria-modal'),
+      isNativeModal: tagOf(el) === 'dialog' && Boolean(el.matches?.(':modal')),
+    })
+  }
+
+  const seenIds = new Set()
+  const dupIds = new Set()
+  for (const el of root.querySelectorAll('[id]')) {
+    const id = (el.id ?? '').trim()
+    if (!id) continue
+    if (seenIds.has(id)) dupIds.add(id)
+    else seenIds.add(id)
+  }
+
+  const brokenIdRefs = []
+  for (const el of root.querySelectorAll('[aria-describedby], [aria-labelledby], label[for]')) {
+    if (!isVisible(el)) continue
+    for (const attribute of ['aria-describedby', 'aria-labelledby', 'for']) {
+      const raw = el.getAttribute(attribute)?.trim()
+      if (!raw) continue
+      const missingIds = raw.split(/\s+/).filter((id) => id && !document.getElementById(id))
+      if (missingIds.length > 0) {
+        brokenIdRefs.push({
+          selector: describeEl(el),
+          attribute,
+          missingIds,
+        })
+      }
+    }
+  }
+
+  return { controls, dialogs, duplicateIds: [...dupIds], brokenIdRefs }
 }
 
 /**
@@ -89,102 +299,7 @@ export function auditAccessibilitySnapshot(snapshot, options = {}) {
  * @param {string} [rootSelector]
  */
 export async function collectAccessibilitySnapshot(page, rootSelector = '#storybook-root, body') {
-  return page.evaluate((selector) => {
-    const root = document.querySelector(selector) ?? document.body
-    const isVisible = (el) => {
-      if (!(el instanceof HTMLElement)) return false
-      if (el.hidden || el.getAttribute('aria-hidden') === 'true') return false
-      const style = getComputedStyle(el)
-      if (style.display === 'none' || style.visibility === 'hidden') return false
-      const rect = el.getBoundingClientRect()
-      return rect.width > 0 && rect.height > 0
-    }
-    const labelTextFromIds = (ids) =>
-      (ids ?? '')
-        .trim()
-        .split(/\s+/)
-        .map((id) => document.getElementById(id)?.textContent?.trim() ?? '')
-        .filter(Boolean)
-        .join(' ')
-
-    const computeName = (el) => {
-      const ariaLabel = el.getAttribute('aria-label')?.trim()
-      if (ariaLabel) return ariaLabel
-      const labelledBy = labelTextFromIds(el.getAttribute('aria-labelledby'))
-      if (labelledBy) return labelledBy
-      if (
-        el instanceof HTMLInputElement ||
-        el instanceof HTMLTextAreaElement ||
-        el instanceof HTMLSelectElement
-      ) {
-        if (el.id) {
-          const forLabel = document.querySelector(`label[for="${CSS.escape(el.id)}"]`)
-          if (forLabel?.textContent?.trim()) return forLabel.textContent.trim()
-        }
-        const wrapping = el.closest('label')
-        if (wrapping?.textContent?.trim()) return wrapping.textContent.trim()
-        if (el instanceof HTMLInputElement && el.placeholder?.trim()) return el.placeholder.trim()
-      }
-      const text = (el.textContent ?? '').replace(/\s+/g, ' ').trim()
-      if (text) return text
-      const imgAlt = el.querySelector('img[alt]')?.getAttribute('alt')?.trim()
-      if (imgAlt) return imgAlt
-      return ''
-    }
-
-    const describeEl = (el) => {
-      const tag = el.tagName.toLowerCase()
-      const testId = el.getAttribute('data-testid')
-      if (testId) return `${tag}[data-testid="${testId}"]`
-      if (el.id) return `${tag}#${el.id}`
-      const role = el.getAttribute('role')
-      return role ? `${tag}[role="${role}"]` : tag
-    }
-
-    const interactiveSelector =
-      'button, a[href], input:not([type="hidden"]), select, textarea, [role="button"], [role="link"], [role="tab"], [role="menuitem"], [tabindex]'
-    const controls = []
-    for (const el of root.querySelectorAll(interactiveSelector)) {
-      if (!isVisible(el)) continue
-      if (el instanceof HTMLButtonElement && el.disabled) continue
-      if (el.getAttribute('aria-disabled') === 'true') continue
-      const tabAttr = el.getAttribute('tabindex')
-      const tabIndex = tabAttr !== null ? Number(tabAttr) : undefined
-      if (tabIndex === -1 && el.tagName !== 'BUTTON' && el.tagName !== 'A') continue
-      const accessibleName = computeName(el)
-      const title = el.getAttribute('title')?.trim() ?? ''
-      controls.push({
-        tag: el.tagName.toLowerCase(),
-        role: el.getAttribute('role'),
-        accessibleName,
-        hasTitleOnly: Boolean(title) && !accessibleName,
-        tabIndex: Number.isFinite(tabIndex) ? tabIndex : undefined,
-        selector: describeEl(el),
-      })
-    }
-
-    const dialogs = []
-    for (const el of root.querySelectorAll('[role="dialog"], [role="alertdialog"], dialog[open]')) {
-      if (!isVisible(el)) continue
-      dialogs.push({
-        selector: describeEl(el),
-        accessibleName: computeName(el),
-        ariaModal: el.getAttribute('aria-modal'),
-        isNativeModal: el.tagName === 'DIALOG' && el.matches(':modal'),
-      })
-    }
-
-    const seenIds = new Set()
-    const dupIds = new Set()
-    for (const el of root.querySelectorAll('[id]')) {
-      const id = el.id.trim()
-      if (!id) continue
-      if (seenIds.has(id)) dupIds.add(id)
-      else seenIds.add(id)
-    }
-
-    return { controls, dialogs, duplicateIds: [...dupIds] }
-  }, rootSelector)
+  return page.evaluate(extractAccessibilitySnapshotFromDocument, rootSelector)
 }
 
 /**

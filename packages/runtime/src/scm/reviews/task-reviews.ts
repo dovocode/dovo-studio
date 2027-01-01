@@ -13,7 +13,6 @@ import {
   codeFindingPrompt,
   recentTools,
   verificationCommand,
-  resolveTaskAgent,
   checkpointFiles,
   findingIdentity,
   approvalIsCurrent,
@@ -354,7 +353,7 @@ export class TaskReviews {
         independentReviewPrompt(brief, captured.files, previous, captured.base),
         agentId,
       )
-      const configured = resolveTaskAgent(reviewer, this.s.store.get().agents)
+      const configured = this.s.store.taskAgent(reviewer)
       const review: CodeReview = {
         id,
         taskId,

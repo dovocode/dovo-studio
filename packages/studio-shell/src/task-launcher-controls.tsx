@@ -38,18 +38,22 @@ export function TaskLauncherControls({
 }) {
   const uiText = useInterfaceText()
 
-  const { workspaceAgents, defaults, smartModelSelectionEnabled, request } = useSelectedWorkspace(
-    (store) => ({
+  const { workspaceAgents, defaults, smartModelSelectionEnabled, request, connected } =
+    useSelectedWorkspace((store) => ({
       workspaceAgents: store.workspace.agents,
       defaults: store.snapshot?.defaults,
       smartModelSelectionEnabled: store.snapshot?.smartModelSelectionEnabled === true,
       request: store.request,
-    }),
-  )
+      connected: store.connected,
+    }))
   const agents = resolveScopedAgents(defaults, repository, workspaceAgents)
   const [configure, setConfigure] = useState(false)
   const selectedAgent = agents.find((agent) => agent.id === selection.agentId)
-  const value = selection.harness ?? defaultTaskHarness(selection.provider)
+  const value =
+    selection.harness ??
+    (selectedAgent
+      ? decode(taskHarnessSchema, selectedAgent)
+      : defaultTaskHarness(selection.provider))
   const change = async (harness: TaskHarness, standalone = false) => {
     if (disabled) return false
     const same =
@@ -126,7 +130,7 @@ export function TaskLauncherControls({
                 agent={{ ...value, id: selectedAgent?.id ?? 'launcher', name: selection.name }}
                 onChange={(agent) => void change(decode(taskHarnessSchema, agent))}
                 loadModels={loadModels}
-                connected={!disabled}
+                connected={connected && !disabled}
                 preferences={defaults?.modelPreferences}
               />
             )}

@@ -27,6 +27,7 @@ import {
   extensionViewHasApp,
   isStudioDataSource,
   runtimeComputerName,
+  runtimeReachability,
   studioExtensionManifestSchema,
   type StudioExtensionEntry,
 } from '@dovo/protocol'
@@ -51,8 +52,11 @@ export default function ExtensionsView({ entityId }: StudioViewProps) {
   const { activeRuntimeId, runtimes } = useWorkspace()
   const [owner, setOwner] = useState(activeRuntimeId ?? '')
   const confirmNavigation = useConfirmSettingsNavigation()
-  const sources = runtimes.filter((entry) => entry.snapshot?.studioExtensionsSupported)
-  const source = sources.find((entry) => entry.profile.id === owner) ?? sources[0]
+  // Keep the selected computer while it connects. Its settings must not show another computer's.
+  const source =
+    runtimes.find((entry) => entry.profile.id === owner) ??
+    runtimes.find((entry) => entry.profile.id === activeRuntimeId) ??
+    runtimes[0]
   return (
     <section className="flex h-full min-h-0 flex-col">
       <PageHeader title={uiText('Studio extensions')} />
@@ -71,7 +75,7 @@ export default function ExtensionsView({ entityId }: StudioViewProps) {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {sources.map((entry) => (
+                  {runtimes.map((entry) => (
                     <SelectItem key={entry.profile.id} value={entry.profile.id}>
                       {runtimeComputerName(entry)}
                     </SelectItem>
@@ -79,28 +83,42 @@ export default function ExtensionsView({ entityId }: StudioViewProps) {
                 </SelectContent>
               </Select>
             </div>
-            <WorkspaceScope
-              key={clientScopeKey(source.profile.connection)}
-              profile={source.profile}
-            >
-              <ExtensionList focus={entityId} />
-              {source.snapshot?.harnessPluginsSupported ? (
-                <div className="mt-4 max-w-4xl">
-                  <AgentPlugins focus={entityId} />
-                </div>
-              ) : (
-                <p className="mt-4 text-sm text-muted-foreground">
-                  {uiText(
-                    'Update the runtime on this computer to install Claude Code and Codex plugins.',
-                  )}
-                </p>
-              )}
-            </WorkspaceScope>
+            {!source.snapshot ? (
+              <p role="status" className="text-sm text-muted-foreground">
+                {runtimeReachability(source) === 'offline'
+                  ? uiText('{value0} is offline. Reconnect it to manage its Studio extensions.', {
+                      value0: runtimeComputerName(source),
+                    })
+                  : uiText('Connecting…')}
+              </p>
+            ) : !source.snapshot.studioExtensionsSupported ? (
+              <p role="status" className="text-sm text-muted-foreground">
+                {uiText('Update Dovo on {value0} to manage Studio extensions.', {
+                  value0: runtimeComputerName(source),
+                })}
+              </p>
+            ) : (
+              <WorkspaceScope
+                key={clientScopeKey(source.profile.connection)}
+                profile={source.profile}
+              >
+                <ExtensionList focus={entityId} />
+                {source.snapshot.harnessPluginsSupported ? (
+                  <div className="mt-4 max-w-4xl">
+                    <AgentPlugins focus={entityId} />
+                  </div>
+                ) : (
+                  <p className="mt-4 text-sm text-muted-foreground">
+                    {uiText(
+                      'Update the runtime on this computer to install Claude Code and Codex plugins.',
+                    )}
+                  </p>
+                )}
+              </WorkspaceScope>
+            )}
           </>
         ) : (
-          <p className="text-sm text-muted-foreground">
-            {uiText('Update a paired computer to manage Studio extensions.')}
-          </p>
+          <p className="text-sm text-muted-foreground">{uiText('Connect a computer')}</p>
         )}
       </div>
     </section>

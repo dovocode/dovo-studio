@@ -278,3 +278,21 @@ it('steps through an ordered backupAgentIds failover chain and stops without loo
   // Already on opencode, tries backup-1 (claude), then stops (opencode already failed).
   expect(f.inputs.map((i) => i.agent.provider)).toEqual(['opencode', 'claude'])
 })
+
+it('saves and runs a built-in backup without a legacy preset', async () => {
+  const f = await setupBotRuntime()
+  const { id, bot } = decode(botResultSchema, await (await f.create()).response.json())
+  const response = await f.request('/api/bots/update', {
+    id,
+    expectedRevision: bot.revision,
+    backupAgentId: 'dovo:claude',
+  })
+  expect(response.status).toBe(200)
+  f.runtime.run.mockImplementation(async (input) => {
+    if (input.agent.provider === 'codex') throw Error('503 Provider unavailable')
+    input.onText('Recovered')
+  })
+  await f.runtime.services.tasks.send(id, 'retry-built-in', 'Run with backup')
+  await waitForRuntime(() => expect(f.runtime.services.store.task(id).status).toBe('review'))
+  expect(f.inputs.map((i) => i.agent.provider)).toEqual(['codex', 'claude'])
+})

@@ -25,6 +25,7 @@ import { workspaceItems, terminalHref } from '../workspace/workspace-items'
 import { TerminalSession } from './terminal-session'
 import { mobileTerminalStatus, terminalSubtitle, useTerminalClock } from './terminal-liveliness'
 import { TerminalRename } from './terminal-rename'
+import { userErrorMessage } from '../runtime/diagnostics/error-message'
 
 export function WorkspaceTerminalScreen({
   runtimeId,
@@ -133,7 +134,7 @@ export function WorkspaceTerminalScreen({
                 return refreshRuntime(owner.profile)
               })
               .catch((cause: unknown) =>
-                Alert.alert(uiText('Could not close terminal'), String(cause)),
+                Alert.alert(uiText('Could not close terminal'), userErrorMessage(cause, uiText)),
               )
               .finally(() => setClosing(false))
           },
@@ -378,7 +379,7 @@ function RetainedTerminalSession({
             label={uiText('Reconnect')}
             onPress={() =>
               void refresh().catch((cause) =>
-                Alert.alert(uiText('Computer offline'), String(cause)),
+                Alert.alert(uiText('Computer offline'), userErrorMessage(cause, uiText)),
               )
             }
           />

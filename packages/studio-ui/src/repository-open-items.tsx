@@ -126,7 +126,7 @@ export function RepositoryOpenItems({
         <DropdownMenu.Sub>
           <DropdownMenu.SubTrigger className={itemClass} disabled={disabled}>
             <FolderOpen className="size-3.5 shrink-0" /> JetBrains{' '}
-            <ChevronRight className="ml-auto size-3.5" />
+            <ChevronRight className="ms-auto size-3.5 rtl:rotate-180" />
           </DropdownMenu.SubTrigger>
           <DropdownMenu.SubContent
             sideOffset={4}

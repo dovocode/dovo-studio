@@ -206,7 +206,7 @@ createRoot(document.getElementById('app')).render(<App/>);
     },
     {
       path: '@dovo/protocol',
-      contents: `export {resolveInterfaceLanguage} from '${root}packages/protocol/src/interface-language.ts';export {jobRunSchema} from '${root}packages/protocol/src/runtime/connection/runtime.ts';export const runtimeComputerName=({profile})=>profile.id;`,
+      contents: `export {resolveInterfaceLanguage} from '${root}packages/protocol/src/interface-language.ts';export {jobRunSchema} from '${root}packages/protocol/src/runtime/connection/runtime.ts';export {runtimeReachability} from '${root}packages/protocol/src/runtime/connection/runtime-fleet.ts';export const runtimeComputerName=({profile})=>profile.id;`,
     },
     {
       path: '@dovo/studio-core',

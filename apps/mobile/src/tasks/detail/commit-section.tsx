@@ -13,6 +13,7 @@ import {
   type Task,
 } from '@dovo/protocol'
 import * as runtimeProvider from '../../runtime/connection/provider'
+import { connectionStatusText } from '../../runtime/connection/runtime-support'
 import { useSelectedRuntime } from '../../runtime/connection/selector'
 import { useApplicationState } from '../../runtime/state/application-state'
 import { useScreenActive } from '../../runtime/state/app-active'
@@ -53,17 +54,16 @@ export function CommitSection({ task }: { task: Task }) {
 
   const openLink = useOpenAppLink(task.id)
   const { styles } = useTheme()
-  const { connected, profile, defaults, repo, readEffect, callEffect } = useSelectedRuntime(
-    runtimeProvider,
-    (runtime) => ({
+  const { connected, connectionError, profile, defaults, repo, readEffect, callEffect } =
+    useSelectedRuntime(runtimeProvider, (runtime) => ({
       connected: runtime.connected,
+      connectionError: runtime.error,
       profile: runtime.profile,
       defaults: runtime.snapshot?.defaults,
       repo: runtime.snapshot?.workspace.repositories.find((item) => item.id === task.repositoryId),
       readEffect: runtime.readEffect,
       callEffect: runtime.callEffect,
-    }),
-  )
+    }))
   const screenActive = useScreenActive()
   const { act, busy, error } = useAction()
   const [suggestion, setSuggestion] = useApplicationState('')
@@ -269,7 +269,11 @@ export function CommitSection({ task }: { task: Task }) {
       )}
       {!git && (
         <Text style={styles.muted}>
-          {ready ? uiText('Checking Git status…') : uiText('Git checkout is unavailable.')}
+          {ready
+            ? uiText('Checking Git status…')
+            : connected
+              ? uiText('Git checkout is unavailable.')
+              : connectionStatusText({ connected, error: connectionError }, uiText)}
         </Text>
       )}
       {git && !git.dirty && primary !== 'Push branch' && primary !== 'Open PR' && (

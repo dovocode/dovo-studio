@@ -1,7 +1,7 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useAppPreferences } from '@dovo/studio-core'
 import { useRef, useState } from 'react'
-import { responses, ACCOUNT_DIRECTORY_URL } from '@dovo/protocol'
+import { responses, runtimeReachability, ACCOUNT_DIRECTORY_URL } from '@dovo/protocol'
 import { useAccount, useStudioHost, type WorkspaceContextValue } from '@dovo/studio-core'
 import { Button } from '@dovo/studio-ui'
 import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
@@ -17,6 +17,7 @@ function selectConnectSettingsWorkspace(store: WorkspaceContextValue) {
     lanOnly: store.snapshot?.relaySettings?.connectionMode === 'lan',
     request: store.request,
     connected: store.connected,
+    syncError: store.syncError,
     activeRuntimeId: store.activeRuntimeId,
     runtimeRegistry: store.runtimeRegistry,
     refreshRuntime: store.refreshRuntime,
@@ -58,6 +59,7 @@ function ConnectSettingsContent({
     lanOnly,
     request,
     connected,
+    syncError,
     activeRuntimeId,
     runtimeRegistry,
     refreshRuntime,
@@ -135,8 +137,12 @@ function ConnectSettingsContent({
           : 'Enable account access and encrypted TURN fallback on this computer. LAN / VPN pairing stays available.'}
       </p>
       {internetSetupSupported === undefined ? (
-        <p className="text-xs text-muted-foreground">
-          Update Dovo on this computer to enable Connect from a paired device.
+        <p role="status" className="text-xs text-muted-foreground">
+          {connected && hasSnapshot
+            ? 'Update Dovo on this computer to enable Connect from a paired device.'
+            : runtimeReachability({ connected, error: syncError }) === 'offline'
+              ? 'Reconnect this computer to enable Connect from a paired device.'
+              : uiText('Connecting…')}
         </p>
       ) : (
         !internet?.enabled &&

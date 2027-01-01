@@ -17,9 +17,8 @@ import {
 } from 'lucide-react'
 import type { LauncherEntry, LauncherEntryTone } from '@dovo/protocol'
 
-/** Calm top-lit selection matching Dovo Studio's sidebar rows with the 2px left accent rail. */
 export const LAUNCHER_SELECTED_ROW =
-  'relative border-transparent bg-surface-selection text-ink-primary before:pointer-events-none before:absolute before:left-[2px] before:top-1/2 before:h-4 before:w-[2px] before:-translate-y-1/2 before:rounded-[var(--radius-pill)] before:bg-ink-accent'
+  'relative border-transparent bg-surface-selection text-ink-primary before:pointer-events-none before:absolute before:start-[2px] before:top-1/2 before:h-4 before:w-[2px] before:-translate-y-1/2 before:rounded-[var(--radius-pill)] before:bg-ink-accent'
 
 export const LAUNCHER_IDLE_ROW =
   'relative border-transparent text-ink-secondary hover:bg-control-hover hover:text-ink-primary'

@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage'
 import { CryptoDigestAlgorithm, digestStringAsync } from 'expo-crypto'
 import { useMemo, useEffect, useRef, useSyncExternalStore } from 'react'
 import {
+  hasAcpLaunch,
   modelCatalogSchema,
   modelDiscoveryInput,
   modelDisplayName,
@@ -119,10 +120,7 @@ export function useModelCatalog(agent: AgentDiscovery | undefined, active = true
     connected &&
     active &&
     foreground &&
-    (agent.provider !== 'acp' ||
-      !!agent.acpInstallationId ||
-      !!agent.endpoint.trim() ||
-      requestedRefresh > 0)
+    (agent.provider !== 'acp' || hasAcpLaunch(agent) || requestedRefresh > 0)
   useEffect(() => {
     if (!canDiscover || !agent || !profile || !scope) return
     let stopped = false
@@ -167,12 +165,13 @@ export function useModelCatalog(agent: AgentDiscovery | undefined, active = true
       stopped = true
       clearTimeout(timer)
     }
-  }, [key, canDiscover, readRuntime, requestedRefresh])
+  }, [key, canDiscover, profile, readRuntime, requestedRefresh])
   return {
     catalog,
     modelName,
     canDiscover,
-    loading: canDiscover && state.key === key && state.loading,
+    // Until the effect records this key, an unread list counts as loading, not as empty.
+    loading: canDiscover && (state.key === key ? state.loading : !!scope && !cache.isFresh(scope)),
     error: state.key === key ? state.error : '',
     refresh: () => setRefresh(({ sequence }) => ({ key, sequence: sequence + 1 })),
   }

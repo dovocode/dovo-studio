@@ -2,6 +2,7 @@ import { decode } from '@dovo/protocol'
 import { expect, it } from 'vite-plus/test'
 import { defaultTaskHarness, resolveTaskAgent, taskSchema, type Agent } from '@dovo/protocol'
 import {
+  harnessHandoffSelectionTask,
   selectedTaskHarness,
   taskHarnessChanges,
   taskHarnessChoices,
@@ -96,6 +97,15 @@ it('retains a custom task agent without offering unavailable alternatives', () =
   expect(
     taskHarnessChoices({ ...task, providerLock: 'codex' }, changed, [], {}, new Set(), true),
   ).toEqual([])
+})
+it('keeps the saved agent selected while a handoff picker waits for provider availability', () => {
+  const thread = { ...sent, agentId: 'builder' }
+  const selection = taskHarnessSelection(thread)
+  const picker = harnessHandoffSelectionTask(thread, resolveTaskAgent(thread, agents)!)
+  const retained = (available: ReadonlySet<string>) =>
+    taskHarnessChoices(picker, agents, [], {}, available, true, selection).map(({ id }) => id)
+  expect(retained(new Set())).toEqual(['agent:builder'])
+  expect(retained(new Set(['harness:claude']))).toEqual(['harness:claude', 'agent:builder'])
 })
 it('offers installed ACP agents directly and saves the selected installation in the task harness', () => {
   const installations = [

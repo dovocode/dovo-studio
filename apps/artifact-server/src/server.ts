@@ -31,7 +31,7 @@ import { clientAddress } from '@dovo/protocol/client-address'
 import { createFixedWindowRateLimiter } from '@dovo/protocol/rate-limit'
 import { marked } from 'marked'
 import { ArtifactStore, ShareError } from './store.js'
-import { artifactPage } from './pages.js'
+import { artifactPage, sharingPage } from './pages.js'
 import { drainUpload } from './drain-upload.js'
 import { EncryptedShareStore } from './encrypted-store.js'
 
@@ -217,12 +217,7 @@ export function createArtifactServer(options: {
       (/^\/e\/[a-f0-9-]{36}$/.test(path) || (path === '/' && options.brokerNamespace === 'sharing'))
     ) {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
-      return res.end(
-        artifactPage
-          .replace('src="/viewer.js"', 'src="/sharing-viewer.js"')
-          .replaceAll('Dovo Artifacts', 'Dovo Share')
-          .replace('Loading artifact…', 'Loading encrypted share…'),
-      )
+      return res.end(sharingPage)
     }
     if (req.method === 'GET' && (path === '/' || /^\/(?:s|manage)\/[a-f0-9-]{36}$/.test(path))) {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })

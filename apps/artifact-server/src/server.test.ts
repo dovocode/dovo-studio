@@ -167,9 +167,24 @@ it('serves the shared, keyboard-accessible hosted artifact shell', async () => {
   expect(markup).toContain('--radius-md: var(--dovo-radius-md)')
   expect(markup).toContain('outline: var(--focus-ring-width, 2px) solid var(--border-focus)')
   expect(markup).toContain('id="app"')
+  expect(markup).toContain('aria-label="Dovo Artifacts home"')
+  expect(markup).toContain('>Dovo Studio<')
+  expect(markup).toContain('aria-hidden="true">/</span>')
+  expect(markup).toContain('>Artifacts</span>')
+  expect(markup).toContain('src="/viewer.js"')
   expect(markup).toContain('id="status" role="status" aria-live="polite"')
   expect(page.headers.get('Content-Security-Policy')).toContain("script-src 'self' 'unsafe-inline'")
   expect(page.headers.get('Content-Security-Policy')).toContain("style-src 'unsafe-inline'")
+})
+
+it('shows the Share wordmark and loads the encrypted viewer on a share link', async () => {
+  const f = await fixture()
+  const page = await f.request('/e/00000000-0000-4000-8000-000000000001')
+  expect(page.status).toBe(200)
+  const markup = await page.text()
+  expect(markup).toContain('>Dovo Studio<')
+  expect(markup).toContain('>Share</span>')
+  expect(markup).toContain('src="/sharing-viewer.js"')
 })
 
 it('publishes private, immutable, idempotent copies and grants only explicitly invited accounts', async () => {

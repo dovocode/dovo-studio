@@ -161,7 +161,7 @@ export function SecureInputCard({
       data-private="true"
       data-studio-human-only="true"
     >
-      <h3 className="text-sm font-semibold">Secure input · {input.title}</h3>
+      <h2 className="text-sm font-semibold">Secure input · {input.title}</h2>
       <p className="text-sm">{input.prompt}</p>
       <p className="text-xs text-muted-foreground">
         Only this runtime receives the value. The agent receives status only. Input is not saved.

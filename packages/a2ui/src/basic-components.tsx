@@ -1,4 +1,13 @@
-import { createContext, useContext, useId, useRef, useState, type ReactNode } from 'react'
+import {
+  createContext,
+  useContext,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
+import { createPortal } from 'react-dom'
 import { createComponentImplementation } from './component-impl'
 import { a2uiApis, a2uiDateTimeType } from '@dovo/protocol/a2ui'
 import {
@@ -64,6 +73,26 @@ import {
 import { disabledContext } from './surface-context'
 
 export const modalTriggerContext = createContext<(() => void) | undefined>(undefined)
+const activeDialogContext = createContext<(dialog: HTMLDialogElement | null) => void>(() => {})
+
+export function ActionFeedback({ error, children }: { error: string; children: ReactNode }) {
+  const [dialog, setDialog] = useState<HTMLDialogElement | null>(null)
+  const alert = useRef<HTMLParagraphElement>(null)
+  useLayoutEffect(() => {
+    if (error) alert.current?.focus()
+  }, [error])
+  const feedback = error && (
+    <p role="alert" tabIndex={-1} ref={alert}>
+      {error}
+    </p>
+  )
+  return (
+    <activeDialogContext.Provider value={setDialog}>
+      {children}
+      {dialog?.open && dialog.isConnected ? createPortal(feedback, dialog) : feedback}
+    </activeDialogContext.Provider>
+  )
+}
 
 const icons = {
   accountCircle: CircleUser,
@@ -236,12 +265,18 @@ export const basicComponents = [
   )),
   createComponentImplementation(a2uiApis.Modal, ({ props, buildChild }) => {
     const dialog = useRef<HTMLDialogElement>(null)
+    const setActiveDialog = useContext(activeDialogContext)
     const trigger = useRef<HTMLDivElement>(null)
     const titleId = useId()
     return (
       <>
         <div ref={trigger}>
-          <modalTriggerContext.Provider value={() => dialog.current?.showModal()}>
+          <modalTriggerContext.Provider
+            value={() => {
+              dialog.current?.showModal()
+              setActiveDialog(dialog.current)
+            }}
+          >
             {buildChild(props.trigger)}
           </modalTriggerContext.Provider>
         </div>
@@ -250,7 +285,10 @@ export const basicComponents = [
           ref={dialog}
           aria-labelledby={props.title ? titleId : undefined}
           aria-label={props.title ? undefined : 'Details'}
-          onClose={() => trigger.current?.querySelector('button')?.focus()}
+          onClose={(event) => {
+            setActiveDialog(event.currentTarget.parentElement?.closest('dialog[open]') ?? null)
+            trigger.current?.querySelector('button')?.focus()
+          }}
         >
           <div className="modal-header">
             {props.title && <h2 id={titleId}>{props.title}</h2>}

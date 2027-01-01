@@ -1,3 +1,4 @@
+import { projectWatchDecisionDeckCatalog } from './copilot-bridge'
 import {
   SCRATCH_PROJECT_ID,
   acpInstallationHarness,
@@ -12,18 +13,19 @@ import {
   modelDisplayName,
   modelPreferenceKey,
   modelReasoningLevels,
+  notificationQuestion,
   prefersLocalNetwork,
   projectMachineGroups,
   projectOrganization,
   providerSchema,
   resolveDefaultDictationTarget,
   runtimeComputerName,
-  sortDecisionDeckItems,
   sortProjectGroupsByUsage,
   type Agent,
   type DecisionDeckItem,
   type DictationRuntimeCandidate,
   type ModelCatalog,
+  type NotificationQuestion,
   type RuntimeConnection,
   type RuntimeOverview,
   type RuntimeProfile,
@@ -162,6 +164,7 @@ export type KeyboardMachineItem = {
   readonly threadStartSupported: boolean
   readonly autoProjectSupported: boolean
   readonly decisionDeckSupported?: boolean
+  readonly panicRelockPauseAllAgentsSupported?: boolean
   readonly runtimeDictationSupported?: boolean
   readonly dictationModelSelectionSupported?: boolean
   readonly tinyAsrSupported?: boolean
@@ -184,7 +187,7 @@ export type KeyboardRecentThreadItem = {
 
 export type KeyboardAttentionItem = {
   readonly id: string
-  readonly kind: 'approval' | 'question'
+  readonly kind: 'approval' | 'question' | 'secureInput'
   readonly taskId: string
   readonly runtimeId: string
   readonly machineName: string
@@ -192,11 +195,14 @@ export type KeyboardAttentionItem = {
   readonly title: string
   readonly detail: string
   readonly fieldId?: string
+  /** Missing when the computer accepts the answer only from the full form in the app. */
+  readonly question?: NotificationQuestion
 }
 
 export type KeyboardDecisionDeckItem = {
   readonly id: string
   readonly kind: DecisionDeckItem['kind']
+  readonly actionChoices: DecisionDeckItem['actionChoices']
   readonly runtimeId: string
   readonly machineName: string
   readonly taskId?: string
@@ -216,6 +222,7 @@ export type KeyboardRuntimeCatalog = {
   readonly theme?: KeyboardThemePalette
   readonly machines: readonly KeyboardMachineItem[]
   readonly recentThreads?: readonly KeyboardRecentThreadItem[]
+  readonly pendingCount?: number
   readonly attentionItems?: readonly KeyboardAttentionItem[]
   readonly decisionDeckItems?: readonly KeyboardDecisionDeckItem[]
   readonly panicKillSwitchSupported?: boolean
@@ -1100,6 +1107,7 @@ export function buildKeyboardRuntimeCatalog(input: {
       threadStartSupported: snapshot?.threadStartSupported === true,
       autoProjectSupported,
       decisionDeckSupported: snapshot?.decisionDeckSupported === true,
+      panicRelockPauseAllAgentsSupported: snapshot?.panicRelockPauseAllAgentsSupported === true,
       runtimeDictationSupported: snapshot?.runtimeDictationSupported === true,
       dictationModelSelectionSupported: snapshot?.dictationModelSelectionSupported === true,
       tinyAsrSupported: snapshot?.tinyAsrSupported === true,
@@ -1201,6 +1209,18 @@ export function buildKeyboardRuntimeCatalog(input: {
         },
       })
     }
+    for (const input of snapshot.secureInputs ?? []) {
+      attentionItems.push({
+        id: input.id,
+        kind: 'secureInput',
+        taskId: input.taskId,
+        runtimeId: overview.profile.id,
+        machineName,
+        threadTitle: taskTitleById.get(input.taskId) ?? 'Thread',
+        title: 'Secure input needed',
+        detail: '',
+      })
+    }
     for (const approval of snapshot.approvals ?? []) {
       const title = (approval.title || 'Approval needed').slice(0, 80)
       const detail = (approval.detail || '').slice(0, 140)
@@ -1214,6 +1234,7 @@ export function buildKeyboardRuntimeCatalog(input: {
         title,
         detail,
       })
+      if (snapshot.decisionDeckSupported !== true) continue
       rawDeckItems.push({
         id: approval.id,
         kind: 'approval',
@@ -1234,6 +1255,7 @@ export function buildKeyboardRuntimeCatalog(input: {
     for (const question of snapshot.questions ?? []) {
       if (question.routing === 'parent') continue
       const firstPrompt = question.prompt.questions[0]
+      const quickReply = notificationQuestion(question.prompt)
       const title = (question.prompt.title || firstPrompt?.header || 'Question').slice(0, 80)
       const detail = (firstPrompt?.question || '').slice(0, 140)
       attentionItems.push({
@@ -1246,7 +1268,9 @@ export function buildKeyboardRuntimeCatalog(input: {
         title,
         detail,
         ...(firstPrompt?.id ? { fieldId: firstPrompt.id } : {}),
+        ...(quickReply ? { question: quickReply } : {}),
       })
+      if (snapshot.decisionDeckSupported !== true) continue
       rawDeckItems.push({
         id: question.id,
         kind: 'question',
@@ -1271,19 +1295,7 @@ export function buildKeyboardRuntimeCatalog(input: {
     return b.sortTime - a.sortTime
   })
   const recentThreads = recentThreadsWithTime.slice(0, 15).map((entry) => entry.item)
-  const decisionDeckItems: KeyboardDecisionDeckItem[] = sortDecisionDeckItems(rawDeckItems)
-    .slice(0, 12)
-    .map((item) => ({
-      id: item.id,
-      kind: item.kind,
-      runtimeId: item.runtimeId,
-      machineName: item.runtimeName,
-      ...(item.taskId ? { taskId: item.taskId } : {}),
-      title: item.title,
-      summary: item.summary,
-      urgency: item.urgency,
-      createdAt: item.createdAt,
-    }))
+  const decisionDeckItems = projectWatchDecisionDeckCatalog(rawDeckItems)
 
   return {
     updatedAt: new Date(nowMs).toISOString(),
@@ -1295,6 +1307,7 @@ export function buildKeyboardRuntimeCatalog(input: {
     ...(input.theme ? { theme: input.theme } : {}),
     machines,
     ...(recentThreads.length > 0 ? { recentThreads } : {}),
+    pendingCount: attentionItems.length,
     ...(attentionItems.length > 0 ? { attentionItems: attentionItems.slice(0, 12) } : {}),
     ...(decisionDeckItems.length > 0 ? { decisionDeckItems } : {}),
     panicKillSwitchSupported: machines.length > 0,

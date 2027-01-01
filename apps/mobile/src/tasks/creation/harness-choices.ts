@@ -63,6 +63,7 @@ export function taskHarnessChoices(
   preferences: RuntimeDefaults['modelPreferences'] = {},
   available?: ReadonlySet<string>,
   retainCurrent = false,
+  retainedSelection = taskHarnessSelection(task),
 ) {
   const unlocked = canChangeTaskProvider(task)
   const provider = lockedTaskProvider(task, agents)
@@ -100,7 +101,7 @@ export function taskHarnessChoices(
       if (
         available &&
         !available.has(choice.id) &&
-        !(retainCurrent && choice.id === currentSelection)
+        !(retainCurrent && choice.id === retainedSelection)
       )
         return false
       if (unlocked) return true

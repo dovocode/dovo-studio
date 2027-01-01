@@ -22,6 +22,7 @@ import { createRuntimeClient, type RuntimeConnection } from '@dovo/protocol'
 import { isPermanentTerminalError, startReconnecting } from '@dovo/client-runtime'
 import { TerminalKeyBar, type TerminalChrome } from './key-bar'
 import { applyModifiers, isUserKey, noModifiers, toggleModifier } from './terminal-keys'
+import { terminalSearch, type SearchResults } from './terminal-search'
 import { terminalUrlScanner } from './terminal-urls'
 import {
   fontFallbackNotice,
@@ -118,7 +119,6 @@ export type NativeTerminalSessionProps = {
 }
 
 const ANSI_ESCAPE_RE = /\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])/g
-const MAX_NATIVE_SEARCH_LINES = 2000
 
 /** Persisted per-session in-memory default so collapsed state survives switching tabs. */
 let persistedKeyBarCollapsed = false
@@ -192,12 +192,13 @@ export function NativeTerminalSession({
   const [keyBarCollapsed, setKeyBarCollapsed] = useState(() => persistedKeyBarCollapsed)
   const [searchOpen, setSearchOpen] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
-  const [searchMatches, setSearchMatches] = useState<Array<{ lineNumber: number; text: string }>>(
-    [],
-  )
-  const [searchIndex, setSearchIndex] = useState(0)
+  const [{ matches: searchMatches, truncated }, setResults] = useState<SearchResults>({
+    matches: [],
+    truncated: false,
+  })
+  const [search] = useState(() => terminalSearch(setResults))
+  const [selectedLine, setSelectedLine] = useState<number>()
   const [showJumpPill, setShowJumpPill] = useState(false)
-  const scrollbackLinesRef = useRef<string[]>([])
   const textDecoderRef = useRef<TextDecoder | null>(null)
   const modifiers = useRef(noModifiers)
   const changeKeys = (next: typeof keys) => {
@@ -273,7 +274,9 @@ export function NativeTerminalSession({
             setInputReady(false)
             setSocketOpen(false)
             scanner.reset()
-            scrollbackLinesRef.current = []
+            search.reset()
+            textDecoderRef.current = null
+            setSelectedLine(undefined)
             clearTimeout(timeout)
             signal.removeEventListener('abort', abort)
             if (stream.current === opened) stream.current = null
@@ -315,20 +318,7 @@ export function NativeTerminalSession({
                   ? output
                   : (textDecoderRef.current ??= new TextDecoder()).decode(output, { stream: true })
               const cleaned = stripAnsiForSearch(chunkText)
-              if (cleaned) {
-                const incoming = cleaned.split(/\r\n|\n/)
-                const buf = scrollbackLinesRef.current
-                if (buf.length && incoming.length) {
-                  buf[buf.length - 1] = `${buf[buf.length - 1]}${incoming[0]}`
-                  for (let i = 1; i < incoming.length; i++) buf.push(incoming[i]!)
-                } else {
-                  buf.push(...incoming)
-                }
-                if (buf.length > MAX_NATIVE_SEARCH_LINES) {
-                  buf.splice(0, buf.length - MAX_NATIVE_SEARCH_LINES)
-                }
-                if (buf.length > 40) setShowJumpPill(true)
-              }
+              if (cleaned && search.append(cleaned) > 40) setShowJumpPill(true)
               return typeof output === 'string'
                 ? view.writeText(output)
                 : view.write(bytesToBase64(output))
@@ -368,28 +358,20 @@ export function NativeTerminalSession({
     reconnectToken,
     retry,
     scanner,
+    search,
   ])
 
   useEffect(() => {
-    const trimmed = searchQuery.trim().toLowerCase()
-    if (!searchOpen || !trimmed) {
-      setSearchMatches([])
-      setSearchIndex(0)
-      return
-    }
-    const found: Array<{ lineNumber: number; text: string }> = []
-    const lines = scrollbackLinesRef.current
-    for (let i = 0; i < lines.length; i++) {
-      const line = lines[i] ?? ''
-      if (line.toLowerCase().includes(trimmed)) {
-        found.push({ lineNumber: i + 1, text: line.trim() })
-        if (found.length >= 200) break
-      }
-    }
-    setSearchMatches(found)
-    setSearchIndex(found.length ? found.length - 1 : 0)
-  }, [searchOpen, searchQuery])
+    search.find(searchOpen ? searchQuery : '')
+    setSelectedLine(undefined)
+  }, [search, searchOpen, searchQuery])
 
+  const selectedIndex = searchMatches.findIndex((match) => match.lineNumber === selectedLine)
+  const searchIndex = selectedIndex < 0 ? Math.max(0, searchMatches.length - 1) : selectedIndex
+  const moveMatch = (direction: number) => {
+    const index = (searchIndex + direction + searchMatches.length) % searchMatches.length
+    setSelectedLine(searchMatches[index]?.lineNumber)
+  }
   const activeSearchMatch = searchMatches[searchIndex]
   const connectionStatus = offline
     ? 'Computer offline. Showing retained terminal output.'
@@ -518,7 +500,7 @@ export function NativeTerminalSession({
           <Text style={{ color: colors.muted, fontSize: 12 }}>
             {searchQuery.trim()
               ? searchMatches.length
-                ? `${searchIndex + 1}/${searchMatches.length}`
+                ? `${searchIndex + 1}/${searchMatches.length}${truncated ? '+' : ''}`
                 : '0/0'
               : ''}
           </Text>
@@ -526,12 +508,7 @@ export function NativeTerminalSession({
             accessibilityRole="button"
             accessibilityLabel="Previous match"
             disabled={!searchMatches.length}
-            onPress={() =>
-              setSearchIndex(
-                (current) =>
-                  (current - 1 + searchMatches.length) % Math.max(1, searchMatches.length),
-              )
-            }
+            onPress={() => moveMatch(-1)}
             style={{ paddingHorizontal: 8, paddingVertical: 6 }}
           >
             <Text style={{ color: colors.text, fontSize: 14 }}>↑</Text>
@@ -540,9 +517,7 @@ export function NativeTerminalSession({
             accessibilityRole="button"
             accessibilityLabel="Next match"
             disabled={!searchMatches.length}
-            onPress={() =>
-              setSearchIndex((current) => (current + 1) % Math.max(1, searchMatches.length))
-            }
+            onPress={() => moveMatch(1)}
             style={{ paddingHorizontal: 8, paddingVertical: 6 }}
           >
             <Text style={{ color: colors.text, fontSize: 14 }}>↓</Text>
@@ -571,7 +546,8 @@ export function NativeTerminalSession({
           }}
         >
           <Text numberOfLines={2} style={{ color: colors.text, fontSize: 12 }}>
-            L{activeSearchMatch.lineNumber}: {activeSearchMatch.text}
+            {truncated && `Latest ${searchMatches.length} matches · `}L
+            {activeSearchMatch.lineNumber}: {activeSearchMatch.text}
           </Text>
         </View>
       )}

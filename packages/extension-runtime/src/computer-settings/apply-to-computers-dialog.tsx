@@ -1,9 +1,9 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Badge, Button, Checkbox, Dialog, DialogContent, DialogTitle } from '@dovo/studio-ui'
 import { useState } from 'react'
+import { errorText } from '../error-text'
 import {
   applyChanges,
-  errorText,
   pendingChanges,
   undoOf,
   type ApplyReceipt,

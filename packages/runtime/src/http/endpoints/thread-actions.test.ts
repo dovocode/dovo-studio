@@ -279,7 +279,7 @@ it('sends once across lost acknowledgements, double taps, interrupted delivery a
   })
   const action = actions(t)[0].id
   const threads = t.s().store.get().tasks.length
-  const createTask = t.draft()
+  const createTask = { ...t.draft(), agentId: 'dovo:codex', harness: undefined }
   const messageId = randomUUID()
 
   // The thread, its queued first message and the sent state commit together; then starting

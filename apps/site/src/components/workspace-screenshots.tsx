@@ -1,30 +1,58 @@
 import Image from 'next/image'
 
-export function WorkspaceScreenshot({ automation = false }: { automation?: boolean }) {
-  const source = automation ? '/screenshots/automations.png' : '/screenshots/workbench.png'
-  const description = automation
-    ? 'Dovo Studio automation canvas connecting a weekday schedule, an agent task and a human review step.'
-    : 'Dovo Studio workbench showing project threads, a coding agent conversation and the follow-up composer in the graphite and blue theme.'
+export type ScreenshotVariant = 'workbench' | 'review' | 'automations'
+
+const screenshotConfig: Record<
+  ScreenshotVariant,
+  { source: string; description: string; caption: string; defaultLabel: string }
+> = {
+  workbench: {
+    source: '/screenshots/workbench.png',
+    description:
+      'Dovo Studio workbench showing project threads, a coding agent conversation and the follow-up composer in the graphite and blue theme.',
+    caption: 'The Dovo Studio workbench captured with a demo project.',
+    defaultLabel: 'View full-size workbench screenshot',
+  },
+  review: {
+    source: '/screenshots/review.png',
+    description:
+      'Dovo Studio pull request view showing changed files, a unified diff, check status and viewed-file tracking.',
+    caption: 'Diff review, branch status and pull request checks inside Dovo Studio.',
+    defaultLabel: 'View full-size code review screenshot',
+  },
+  automations: {
+    source: '/screenshots/automations.png',
+    description:
+      'Dovo Studio automation canvas connecting a weekday schedule, an agent task and a human review step.',
+    caption: 'Schedules, agent tasks and human review in the automation editor.',
+    defaultLabel: 'View full-size automation editor screenshot',
+  },
+}
+
+export function WorkspaceScreenshot({
+  automation = false,
+  variant,
+  linkLabel,
+}: {
+  automation?: boolean
+  variant?: ScreenshotVariant
+  linkLabel?: string
+}) {
+  const resolvedVariant: ScreenshotVariant = variant ?? (automation ? 'automations' : 'workbench')
+  const config = screenshotConfig[resolvedVariant]
   return (
     <figure className="product-screenshot">
-      <a
-        href={source}
-        aria-label={`View full-size ${automation ? 'automation' : 'workbench'} screenshot`}
-      >
+      <a href={config.source} aria-label={linkLabel ?? config.defaultLabel}>
         <Image
-          src={source}
+          src={config.source}
           width={1500}
           height={980}
           sizes="(max-width: 1260px) 100vw, 1180px"
-          alt={description}
-          preload={!automation}
+          alt={config.description}
+          preload={resolvedVariant === 'workbench'}
         />
       </a>
-      <figcaption>
-        {automation
-          ? 'Schedules, agent tasks and human review in the automation editor.'
-          : 'The actual Dovo Studio workbench. Captured with a demo project.'}
-      </figcaption>
+      <figcaption>{config.caption}</figcaption>
     </figure>
   )
 }

@@ -68,6 +68,23 @@ export function useWorkspaceSelector<A>(
   return select(fallback)
 }
 
+export function useOptionalWorkspaceSelector<A>(
+  select: (value: WorkspaceContextValue) => A,
+  fallbackValue: A,
+  equals: (previous: A, next: A) => boolean = Object.is,
+  fallbackRead?: () => WorkspaceContextValue | null,
+): A {
+  const atom = useContext(WorkspaceStateContext)
+  const selected = useMemo(
+    () => (atom ? Atom.withEquality(Atom.map(atom, select), equals) : emptyWorkspaceAtom),
+    [atom, select, equals],
+  )
+  const atomValue = useAtomValue(selected)
+  if (atom) return atomValue as A
+  const fallback = fallbackRead ? fallbackRead() : use(WorkspaceContext)
+  return fallback ? select(fallback) : fallbackValue
+}
+
 /** Compare selected records field by field, for action and identity slices. */
 export function sameWorkspaceFields<T extends Record<string, unknown>>(previous: T, next: T) {
   if (previous === next) return true

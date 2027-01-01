@@ -1,14 +1,76 @@
 import type { SharePayload } from 'expo-sharing'
-import { sharedMessage } from './shared-message'
+import { sharedTextForEditing, sharedTextLimit, sharedTextTooLong } from './shared-message'
+import { mutableArray, mutableStruct, minValue, maxValue, uuidSchema } from '@dovo/protocol'
+import { Schema } from 'effect'
 
 export const SHARED_DRAFT_BUDGET = 50 * 1024 * 1024
-export type ShareIntent = 'draft' | 'query_repo' | 'start_fix'
+export const shareIntentSchema = Schema.Literals(['draft', 'query_repo', 'start_fix'])
+export type ShareIntent = typeof shareIntentSchema.Type
+const identifier = minValue(Schema.String, 1)
+export const shareDestinationSchema = Schema.Union([
+  mutableStruct({ kind: Schema.Literal('new'), runtimeId: Schema.optional(identifier) }),
+  mutableStruct({
+    kind: Schema.Literal('existing'),
+    threadId: identifier,
+    runtimeId: Schema.optional(identifier),
+  }),
+])
+export type ShareDestination = typeof shareDestinationSchema.Type
+export const shareAttemptSchema = mutableStruct({
+  intent: Schema.Literals(['send', 'queue']),
+  messageId: uuidSchema,
+  uploadIds: Schema.optional(maxValue(mutableArray(uuidSchema), 5)),
+})
+export const shortcutTextSchema = maxValue(Schema.String, sharedTextLimit)
+export type ShareEdit = {
+  text: string
+  destination: ShareDestination
+  shareAttempt?: typeof shareAttemptSchema.Type
+  repositoryId?: string
+}
+
+export function editSharedDraft<
+  T extends { id: string; source?: 'share'; shareOverflow?: boolean },
+>(saved: T[], id: string, edit: ShareEdit) {
+  if (edit.text.length > sharedTextLimit) throw new Error(sharedTextTooLong)
+  const draft = saved.find((entry) => entry.id === id && entry.source === 'share')
+  if (!draft) throw new Error('This share is no longer available.')
+  return saved.map((entry) =>
+    entry === draft
+      ? {
+          ...entry,
+          ...edit,
+          shareAttempt: edit.shareAttempt,
+          targetThreadId:
+            edit.destination.kind === 'existing' ? edit.destination.threadId : undefined,
+          targetRuntimeId: edit.destination.runtimeId,
+          ...(entry.shareOverflow ? { shareError: undefined, shareOverflow: undefined } : {}),
+        }
+      : entry,
+  )
+}
+
+export function shareMessageId(
+  saved: Pick<ShareEdit, 'shareAttempt' | 'text'> & { destination?: ShareDestination },
+  target: { runtimeId: string; taskId: string },
+  intent: 'send' | 'queue',
+  text: string,
+) {
+  return saved.destination?.kind === 'existing' &&
+    saved.destination.runtimeId === target.runtimeId &&
+    saved.destination.threadId === target.taskId &&
+    saved.text.trim() === text.trim() &&
+    saved.shareAttempt?.intent === intent
+    ? saved.shareAttempt.messageId
+    : undefined
+}
 export type SharedFile = { id: string; uri: string; name: string; mimeType?: string }
 export type SharedHandoff = {
   id: string
   payloads: (SharePayload & { name?: string })[]
   targetThreadId?: string
   targetRuntimeId?: string
+  destination?: ShareDestination
   shareIntent?: ShareIntent
   note?: string
   error?: string
@@ -23,8 +85,11 @@ export type SharedDraft = {
   files: SharedFile[]
   targetThreadId?: string
   targetRuntimeId?: string
+  destination?: ShareDestination
   shareIntent?: ShareIntent
   shareError?: string
+  shareOverflow?: boolean
+  shareAttempt?: ShareEdit['shareAttempt']
   shareRetryable?: boolean
 }
 
@@ -39,6 +104,14 @@ export function formatSharedIntentText(
   if (intent === 'query_repo') return `Query repo:\n${combined}`
   if (intent === 'start_fix') return `Start fix:\n${combined}`
   return combined
+}
+
+export function sharedHandoffText(handoff: SharedHandoff) {
+  return formatSharedIntentText(
+    handoff.shareIntent,
+    handoff.note,
+    sharedTextForEditing(handoff.payloads),
+  )
 }
 
 export class InvalidSharedHandoff extends Error {}
@@ -70,7 +143,7 @@ export async function ingestSharedHandoffs<
         entry.shareRetryable !== false &&
         !handoff.error)
     ) {
-      if (!handoff.payloads.length && !handoff.error) {
+      if (!handoff.payloads.length && !handoff.note?.trim() && !handoff.error) {
         await ports.acknowledge(handoff.id)
         continue
       }
@@ -78,17 +151,22 @@ export async function ingestSharedHandoffs<
       let files: SharedFile[] = []
       let shareError = handoff.error
       let shareRetryable = false
+      let shareOverflow = false
       if (!shareError) {
+        const formatted = sharedHandoffText(handoff)
+        const tooLong = formatted.length > sharedTextLimit
+        text = tooLong ? '' : formatted
         try {
-          const baseText = sharedMessage(handoff.payloads)
-          text = formatSharedIntentText(handoff.shareIntent, handoff.note, baseText)
-          try {
+          if (
+            handoff.payloads.some((item) => item.shareType !== 'text' && item.shareType !== 'url')
+          )
             files = await ports.ownFiles(handoff)
-          } catch (error) {
-            shareRetryable = !(error instanceof InvalidSharedHandoff)
-            throw error
+          if (tooLong) {
+            shareOverflow = true
+            shareError = sharedTextTooLong
           }
         } catch (error) {
+          shareRetryable = !(error instanceof InvalidSharedHandoff)
           shareError = error instanceof Error ? error.message : String(error)
         }
       }
@@ -101,9 +179,11 @@ export async function ingestSharedHandoffs<
         source: 'share',
         ...(handoff.targetThreadId ? { targetThreadId: handoff.targetThreadId } : {}),
         ...(handoff.targetRuntimeId ? { targetRuntimeId: handoff.targetRuntimeId } : {}),
+        ...(handoff.destination ? { destination: handoff.destination } : {}),
         ...(handoff.shareIntent ? { shareIntent: handoff.shareIntent } : {}),
         ...entry,
         files,
+        shareOverflow: shareOverflow || undefined,
         shareError: shareError?.slice(0, 2000),
         shareRetryable: shareError ? shareRetryable : undefined,
       }

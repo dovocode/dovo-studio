@@ -58,6 +58,7 @@ import { TerminalLabel, useUnheardBells } from './terminal-indicators'
 import { shortDirectory, terminalSubtitle, terminalTooltip } from './terminal-liveliness'
 import { TerminalRename } from './terminal-rename'
 import { TerminalSession } from './terminal-session'
+import type { TerminalPeer } from './terminal-paste'
 import { terminalStatus } from './terminal-status'
 const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
 function scopedTerminalLayout(scope: string, previousScope: string, anchor?: string) {
@@ -198,7 +199,7 @@ export function TerminalPane({
     initialLayout.current.groups,
   )
   const [closedSessions, setClosedSessions] = useApplicationState<string[]>([])
-  const [zoomedPaneId, setZoomedPaneId] = useApplicationState<string | null>(null)
+  const [zoomed, setZoomed] = useApplicationState(false)
   const [broadcastEnabled, setBroadcastEnabled] = useApplicationState(false)
   const [broadcastTargets, setBroadcastTargets] = useApplicationState<string[]>([])
   const [splitWeights, setSplitWeights] = useApplicationState<Record<string, number[]>>(
@@ -208,7 +209,7 @@ export function TerminalPane({
   const [commandBlocksExpanded, setCommandBlocksExpanded] = useApplicationState(false)
   const [copiedExitError, setCopiedExitError] = useApplicationState(false)
   const [copiedBlockId, setCopiedBlockId] = useApplicationState('')
-  const inputSendersRef = useRef(new Map<string, (text: string, paste?: boolean) => void>())
+  const peersRef = useRef(new Map<string, TerminalPeer>())
   const splitContainerRef = useRef<HTMLDivElement>(null)
   const [find, setFind] = useApplicationState<{ id: string; request: number } | null>(null)
   const [commandBlocksOpen, setCommandBlocksOpen] = useApplicationState(false)
@@ -773,16 +774,13 @@ export function TerminalPane({
             <>
               <Button
                 size="sm"
-                variant={zoomedPaneId ? 'secondary' : 'ghost'}
+                variant={zoomed ? 'secondary' : 'ghost'}
+                aria-pressed={zoomed}
                 className="h-6 px-2 text-micro"
-                title="Zoom active pane (Cmd/Ctrl+Shift+Enter)"
-                onClick={() =>
-                  setZoomedPaneId((current) =>
-                    current && current === active?.id ? null : (active?.id ?? null),
-                  )
-                }
+                title="Show only the active pane"
+                onClick={() => setZoomed((current) => !current)}
               >
-                {zoomedPaneId ? 'Unzoom' : 'Zoom'}
+                {zoomed ? 'Unzoom' : 'Zoom'}
               </Button>
               <Button
                 size="sm"
@@ -1327,7 +1325,7 @@ export function TerminalPane({
                           }
                           className="h-5 gap-0.5 px-1 text-micro"
                           onClick={() => {
-                            inputSendersRef.current.get(active.id)?.(`${block.command}\r`, false)
+                            peersRef.current.get(active.id)?.send(`${block.command}\r`, false)
                           }}
                         >
                           <Play size={10} aria-hidden="true" />
@@ -1425,7 +1423,7 @@ export function TerminalPane({
               const paneWeight = groupIndex >= 0 ? (savedWeights[groupIndex] ?? 1) : 1
               const showSplitter =
                 inActiveGroup &&
-                !zoomedPaneId &&
+                !zoomed &&
                 groupCount > 1 &&
                 groupIndex >= 0 &&
                 groupIndex < groupCount - 1
@@ -1456,7 +1454,7 @@ export function TerminalPane({
                     data-terminal-session={session.id}
                     data-active-pane={session.id === active?.id}
                     style={
-                      inActiveGroup && !zoomedPaneId && groupCount > 1
+                      inActiveGroup && !zoomed && groupCount > 1
                         ? { flex: `${paneWeight} 1 0%` }
                         : undefined
                     }
@@ -1464,7 +1462,7 @@ export function TerminalPane({
                     onFocusCapture={() => setSelected(session.id)}
                     className={cn(
                       'group/terminal flex min-h-0 min-w-0 flex-1 flex-col',
-                      (!inActiveGroup || (zoomedPaneId && zoomedPaneId !== session.id)) && 'hidden',
+                      (!inActiveGroup || (zoomed && session.id !== active?.id)) && 'hidden',
                       group && group.sessions.length > 1 && 'border',
                       group &&
                         group.sessions.length > 1 &&
@@ -1581,18 +1579,20 @@ export function TerminalPane({
                           open ? openFind(session.id) : closeFind(session.id)
                         }
                         onBell={() => onBell?.(session.id)}
-                        registerInputSender={(sender) => {
-                          if (sender) inputSendersRef.current.set(session.id, sender)
-                          else inputSendersRef.current.delete(session.id)
+                        registerPeer={(peer) => {
+                          if (peer) peersRef.current.set(session.id, peer)
+                          else peersRef.current.delete(session.id)
                         }}
-                        onBroadcastInput={(text, paste) => {
+                        broadcastPeers={() => {
                           if (!broadcastEnabled || !group || !broadcastTargets.includes(session.id))
-                            return
-                          for (const targetId of broadcastTargets) {
-                            if (targetId === session.id || !group.sessions.includes(targetId))
-                              continue
-                            inputSendersRef.current.get(targetId)?.(text, paste)
-                          }
+                            return []
+                          return broadcastTargets.flatMap((id) =>
+                            id !== session.id &&
+                            group.sessions.includes(id) &&
+                            !sessions.find((item) => item.id === id)?.exited
+                              ? (peersRef.current.get(id) ?? [])
+                              : [],
+                          )
                         }}
                         onOpenFile={
                           onOpenFile
@@ -1620,6 +1620,7 @@ export function TerminalPane({
                         }
                         readOnly={!!session.exited}
                         active={visible && !!group?.sessions.includes(session.id)}
+                        selected={session.id === active?.id}
                         onAddSelection={
                           onAddSelection ? (text) => onAddSelection(taskId, text) : undefined
                         }

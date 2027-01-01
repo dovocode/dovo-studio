@@ -475,6 +475,7 @@ export default function ArtifactsScreen() {
           >
             {layout !== 'list' && (
               <ArtifactSnapshot
+                decorative
                 profile={item.profile}
                 artifact={item.artifact}
                 connected={item.connected}

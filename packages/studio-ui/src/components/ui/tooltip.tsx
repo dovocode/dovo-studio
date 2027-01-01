@@ -74,7 +74,8 @@ function TooltipContent({
 }: React.ComponentProps<'div'> & Omit<Primitive.TooltipContentProps, 'container'>) {
   const { open, close, hoverable } = React.useContext(OpenContext)
   const native = useNativeTooltipContainer(open, close)
-  if (!open || (native.enabled && !native.container)) return null
+  // The SDK names or describes the trigger from this element even before focus.
+  const hidden = !open || (native.enabled && !native.container)
   return (
     <Primitive.TooltipContent
       container={native.container ?? popupContainer()}
@@ -83,6 +84,7 @@ function TooltipContent({
         className,
       )}
       {...props}
+      hidden={hidden || props.hidden}
       style={hoverable ? props.style : { ...props.style, pointerEvents: 'none' }}
     />
   )

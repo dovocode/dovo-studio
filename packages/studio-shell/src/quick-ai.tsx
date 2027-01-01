@@ -540,9 +540,9 @@ export function QuickAi({
                           }
                         >
                           {direction === 'previous' ? (
-                            <ChevronLeft size={14} />
+                            <ChevronLeft size={14} className="rtl:rotate-180" />
                           ) : (
-                            <ChevronRight size={14} />
+                            <ChevronRight size={14} className="rtl:rotate-180" />
                           )}
                         </Button>
                       ))}

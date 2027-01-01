@@ -1,13 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Schema } from 'effect'
+import { useSelectedWorkspace } from './workspace-selector'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import {
-  browserMutationStorage,
-  readWorkspaceOutbox,
-  createRuntimeClient,
-  type RuntimeConnection,
-} from '@dovo/studio-core'
-import type { mutationOutboxSchema } from '@dovo/protocol'
+import { readWorkspaceOutbox, useConfirmation, type RuntimeConnection } from '@dovo/studio-core'
+import type { SavedMutationAction } from '@dovo/protocol'
 import {
   Badge,
   Button,
@@ -17,71 +12,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@dovo/studio-ui'
-
-type QueuedMutationItem = (typeof mutationOutboxSchema.Type)[number]
-type WorkspaceOutboxItem = Awaited<ReturnType<typeof readWorkspaceOutbox>>
-
-const OUTBOX_PATH_LABELS: Readonly<Record<string, string>> = {
-  '/api/tasks/message': 'Send thread message',
-  '/api/tasks/create': 'Create thread',
-  '/api/tasks/archive': 'Archive thread',
-  '/api/tasks/unarchive': 'Restore thread',
-  '/api/tasks/delete': 'Delete thread',
-  '/api/tasks/rename': 'Rename thread',
-  '/api/tasks/commit': 'Commit changes',
-  '/api/tasks/stage': 'Stage file changes',
-  '/api/tasks/feedback': 'Add diff review comment',
-  '/api/tasks/files/write': 'Save file edit',
-  '/api/tasks/approve': 'Submit approval response',
-  '/api/tasks/answer': 'Answer agent question',
-  '/api/tasks/draft-sync': 'Sync thread draft',
-  '/api/tasks/stop': 'Stop running thread',
-  '/api/scm/push': 'Push Git branch',
-  '/api/scm/pulls/comment': 'Post pull request comment',
-  '/api/scm/pulls/action': 'Run pull request action',
-  '/api/settings': 'Save computer settings',
-  '/api/repositories/add': 'Add project',
-  '/api/repositories/remove': 'Remove project',
-}
-
-export function describeOutboxMutation(entry: { method: string; path: string; input?: unknown }): {
-  label: string
-  detail?: string
-} {
-  const cleanPath = entry.path.split('?')[0] ?? entry.path
-  const mapped = OUTBOX_PATH_LABELS[cleanPath]
-  const label =
-    mapped ??
-    cleanPath
-      .replace(/^\/api\//, '')
-      .split('/')
-      .filter(Boolean)
-      .map((segment) => segment.replace(/[-_]+/g, ' '))
-      .map((segment) => segment.charAt(0).toUpperCase() + segment.slice(1))
-      .join(' · ')
-  let detail: string | undefined
-  if (entry.input && typeof entry.input === 'object') {
-    const obj = entry.input as Record<string, unknown>
-    if (typeof obj.text === 'string' && obj.text.trim()) {
-      detail = obj.text.trim().slice(0, 120)
-    } else if (typeof obj.message === 'string' && obj.message.trim()) {
-      detail = obj.message.trim().slice(0, 120)
-    } else if (typeof obj.path === 'string' && obj.path.trim()) {
-      detail = obj.path.trim()
-    } else if (typeof obj.title === 'string' && obj.title.trim()) {
-      detail = obj.title.trim().slice(0, 120)
-    }
-  }
-  return { label: label || `${entry.method} ${entry.path}`, detail }
-}
-
-function formatOutboxPayload(input: unknown): string {
-  try {
-    return JSON.stringify(input ?? null, null, 2)
-  } catch {
-    return String(input)
-  }
-}
 
 /** Inspects queued offline mutations and workspace outbox entries for the active computer (#74). */
 export function OfflineOutboxDrawer({
@@ -96,142 +26,120 @@ export function OfflineOutboxDrawer({
   connected: boolean
 }) {
   const uiText = useInterfaceText()
-  const [mutations, setMutations] = useState<QueuedMutationItem[]>([])
-  const [workspaceOutbox, setWorkspaceOutbox] = useState<WorkspaceOutboxItem>(null)
-  const [loading, setLoading] = useState(false)
-  const [busyId, setBusyId] = useState<string | null>(null)
-  const [bulkBusy, setBulkBusy] = useState<'' | 'retry' | 'discard-blocked'>('')
+  const { profile, mutationStatus, retryMutations, discardMutations } = useSelectedWorkspace(
+    (store) => {
+      const profile = store.runtimeRegistry.profiles.find(
+        (candidate) =>
+          candidate.id === store.runtimeRegistry.activeId &&
+          candidate.connection.address === connection?.address &&
+          candidate.connection.token === connection.token,
+      )
+      return {
+        profile,
+        mutationStatus: open && profile ? store.mutationStatus(profile) : undefined,
+        retryMutations: store.retryMutations,
+        discardMutations: store.discardMutations,
+      }
+    },
+  )
+  const confirm = useConfirmation(profile?.id)
+  const [outbox, setOutbox] = useState<{
+    connection: RuntimeConnection
+    patchCount: number
+    error?: string
+  }>()
+  const [revision, setRevision] = useState(0)
+  const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState('')
-
-  const refresh = useCallback(async () => {
-    if (!connection) {
-      setMutations([])
-      setWorkspaceOutbox(null)
-      return
-    }
-    setLoading(true)
-    try {
-      const [queued, ws] = await Promise.all([
-        browserMutationStorage
-          .read(connection)
-          .then((list) => (Array.isArray(list) ? (list as QueuedMutationItem[]) : []))
-          .catch(() => [] as QueuedMutationItem[]),
-        readWorkspaceOutbox(connection).catch(() => null),
-      ])
-      setMutations(queued)
-      setWorkspaceOutbox(ws)
-    } finally {
-      setLoading(false)
-    }
-  }, [connection])
+  const refresh = useCallback(() => {
+    setOutbox(undefined)
+    setRevision((value) => value + 1)
+  }, [])
 
   useEffect(() => {
-    if (open) {
+    if (!open || !connection) {
+      setOutbox(undefined)
       setStatus('')
-      void refresh()
+      return
     }
-  }, [open, refresh])
+    let current = true
+    void readWorkspaceOutbox(connection)
+      .then((workspace) => {
+        if (current) setOutbox({ connection, patchCount: workspace?.patches.length ?? 0 })
+      })
+      .catch(() => {
+        if (current)
+          setOutbox({
+            connection,
+            patchCount: 0,
+            error: 'Could not read saved workspace edits. Refresh to check your saved changes.',
+          })
+      })
+    return () => {
+      current = false
+    }
+  }, [open, connection, revision])
 
-  const retryMutation = async (entry: QueuedMutationItem) => {
-    if (!connection) return
-    setBusyId(entry.id)
+  const loaded = outbox?.connection === connection ? outbox : undefined
+  const loading = !!connection && !loaded
+  const mutations = mutationStatus?.actions ?? []
+  const uploads = (mutationStatus?.pending ?? 0) - mutations.length
+  const pendingPatchCount = loaded?.patchCount ?? 0
+  const blocked = mutations.filter((item) => item.blocked && !item.reviewRequired)
+  const act = async (run: () => Promise<void>) => {
+    setBusy(true)
     setStatus('')
     try {
-      const client = createRuntimeClient(connection)
-      await client.request(entry.path, entry.input, Schema.Unknown, { method: entry.method })
-      await browserMutationStorage.update(connection, (items) =>
-        items.filter((item) => item.id !== entry.id),
-      )
-      setStatus(`Replayed ${describeOutboxMutation(entry).label}.`)
-      await refresh()
+      await run()
     } catch (error) {
       setStatus(error instanceof Error ? error.message : String(error))
     } finally {
-      setBusyId(null)
+      refresh()
+      setBusy(false)
     }
   }
 
-  const discardMutation = async (id: string) => {
-    if (!connection) return
-    setBusyId(id)
-    setStatus('')
-    try {
-      await browserMutationStorage.update(connection, (items) =>
-        items.filter((item) => item.id !== id),
-      )
-      setStatus('Discarded queued mutation.')
-      await refresh()
-    } catch (error) {
-      setStatus(error instanceof Error ? error.message : String(error))
-    } finally {
-      setBusyId(null)
-    }
+  const retryMutation = async (entry: SavedMutationAction) => {
+    if (!profile || !connected) return
+    if (
+      entry.reviewRequired &&
+      !(await confirm({
+        title: uiText('Retry this saved action?'),
+        description: uiText(
+          'Computer access changed. This action may already have run. Check its current state before retrying.',
+        ),
+        confirmLabel: uiText('Retry action'),
+      }))
+    )
+      return
+    await act(() => retryMutations(profile, entry.reviewRequired, entry.id))
   }
 
-  const retryAll = async () => {
-    if (!connection || !connected || bulkBusy || mutations.length === 0) return
-    setBulkBusy('retry')
-    setStatus('')
-    const client = createRuntimeClient(connection)
-    const succeededIds = new Set<string>()
-    let failed = 0
-    try {
-      for (const entry of mutations) {
-        try {
-          await client.request(entry.path, entry.input, Schema.Unknown, { method: entry.method })
-          succeededIds.add(entry.id)
-        } catch {
-          failed += 1
-        }
-      }
-      if (succeededIds.size > 0) {
-        await browserMutationStorage.update(connection, (items) =>
-          items.filter((item) => !succeededIds.has(item.id)),
-        )
-      }
-      setStatus(
-        failed === 0
-          ? `Replayed all ${succeededIds.size} queued ${succeededIds.size === 1 ? 'action' : 'actions'}.`
-          : `Replayed ${succeededIds.size}; ${failed} ${failed === 1 ? 'action' : 'actions'} still failed.`,
-      )
-      await refresh()
-    } finally {
-      setBulkBusy('')
-    }
+  const discard = async (actions: readonly SavedMutationAction[]) => {
+    if (!profile) return
+    const single = actions.length === 1
+    const accepted = await confirm({
+      title: single ? uiText('Discard this saved action?') : uiText('Discard saved actions?'),
+      description: uiText(
+        'Unsent work will be removed from this device. Work already applied on the computer remains applied.',
+      ),
+      details: actions.map((action) => action.label).join('\n'),
+      confirmLabel: single ? uiText('Discard action') : uiText('Discard saved actions'),
+      destructive: true,
+    })
+    if (!accepted) return
+    await act(async () => {
+      for (const action of actions) await discardMutations(profile, action.id)
+    })
   }
-
-  const discardBlocked = async () => {
-    if (!connection || bulkBusy) return
-    const blockedCount = mutations.filter((item) => item.blocked).length
-    if (!blockedCount) return
-    setBulkBusy('discard-blocked')
-    setStatus('')
-    try {
-      await browserMutationStorage.update(connection, (items) =>
-        items.filter((item) => !item.blocked),
-      )
-      setStatus(`Discarded ${blockedCount} blocked ${blockedCount === 1 ? 'action' : 'actions'}.`)
-      await refresh()
-    } catch (error) {
-      setStatus(error instanceof Error ? error.message : String(error))
-    } finally {
-      setBulkBusy('')
-    }
-  }
-
-  const pendingPatchCount = workspaceOutbox?.patches?.length ?? 0
-  const blockedCount = mutations.filter((item) => item.blocked).length
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="flex max-h-[80dvh] max-w-xl flex-col gap-3 overflow-hidden p-4">
-        <DialogHeader>
-          <div className="flex items-center justify-between gap-2">
-            <DialogTitle className="text-sm">Offline Outbox Inspector</DialogTitle>
-            <Badge variant={connected ? 'secondary' : 'destructive'}>
-              {connected ? 'Connected' : 'Offline'}
-            </Badge>
-          </div>
+        <DialogHeader className="text-start sm:text-start">
+          <DialogTitle className="flex min-h-12 items-center pr-14 text-sm max-sm:pr-14">
+            Offline Outbox Inspector
+          </DialogTitle>
           <DialogDescription className="text-xs text-muted-foreground">
             Review queued edits and actions waiting to sync to the active computer. Retry or discard
             stuck items individually without losing drafts or pairings.
@@ -239,115 +147,112 @@ export function OfflineOutboxDrawer({
         </DialogHeader>
 
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-          <span className="text-muted-foreground">
-            {mutations.length} queued action{mutations.length === 1 ? '' : 's'}
-            {pendingPatchCount > 0
-              ? ` · ${pendingPatchCount} workspace patch${pendingPatchCount === 1 ? '' : 'es'}`
-              : ''}
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge variant={connected ? 'secondary' : 'destructive'}>
+              {connected ? 'Connected' : 'Offline'}
+            </Badge>
+            <span className="text-muted-foreground">
+              {mutations.length} queued action{mutations.length === 1 ? '' : 's'}
+              {pendingPatchCount > 0
+                ? ` · ${pendingPatchCount} workspace patch${pendingPatchCount === 1 ? '' : 'es'}`
+                : ''}
+            </span>
+          </div>
           <div className="flex flex-wrap items-center gap-1.5">
-            {mutations.length > 0 && (
+            {profile && mutations.some((item) => !item.reviewRequired) && (
               <Button
                 variant="outline"
                 size="sm"
-                disabled={!connected || !!bulkBusy || loading}
-                onClick={() => void retryAll()}
+                disabled={!connected || busy}
+                onClick={() => void act(() => retryMutations(profile))}
               >
-                {bulkBusy === 'retry' ? 'Retrying all…' : 'Retry all'}
+                Retry all
               </Button>
             )}
-            {blockedCount > 0 && (
+            {profile && blocked.length > 0 && (
               <Button
                 variant="ghost"
                 size="sm"
                 className="text-destructive hover:text-destructive"
-                disabled={!!bulkBusy || loading}
-                onClick={() => void discardBlocked()}
+                disabled={busy}
+                onClick={() => void discard(blocked)}
               >
-                {bulkBusy === 'discard-blocked'
-                  ? 'Discarding…'
-                  : `Discard blocked (${blockedCount})`}
+                Discard blocked ({blocked.length})
               </Button>
             )}
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={loading || !!bulkBusy}
-              onClick={() => void refresh()}
-            >
+            <Button variant="outline" size="sm" disabled={loading || busy} onClick={refresh}>
               {loading ? 'Refreshing…' : 'Refresh'}
             </Button>
           </div>
         </div>
 
-        <div className="min-h-0 flex-1 space-y-2 overflow-y-auto pr-1">
+        <div className="min-h-0 flex-1 space-y-2 overflow-y-auto pe-1">
           {!connection ? (
             <p className="rounded-md border p-3 text-xs text-muted-foreground">
               Connect to a computer to inspect its offline outbox.
             </p>
-          ) : mutations.length === 0 && pendingPatchCount === 0 ? (
-            <p className="rounded-md border p-3 text-xs text-muted-foreground">
-              All changes are synced. No mutations are waiting in the offline outbox.
-            </p>
+          ) : !profile ? (
+            <p role="alert">Reconnect to this computer to manage saved actions.</p>
           ) : (
             <>
+              {loading && <p role="status">Reading saved changes…</p>}
+              {loaded?.error && <p role="alert">{loaded.error}</p>}
+              {mutationStatus?.error && <p role="alert">{mutationStatus.error}</p>}
+              {uploads > 0 && (
+                <p className="text-xs">
+                  {uploads} saved upload{uploads === 1 ? '' : 's'}
+                </p>
+              )}
+              {!loading &&
+                !loaded?.error &&
+                !mutationStatus?.error &&
+                !mutationStatus?.pending &&
+                pendingPatchCount === 0 && (
+                  <p className="rounded-md border p-3 text-xs text-muted-foreground">
+                    All changes are synced. No mutations are waiting in the offline outbox.
+                  </p>
+                )}
               {mutations.map((item) => {
-                const summary = describeOutboxMutation(item)
-                const blockReason = item.blocked
-                  ? 'Blocked because a previous sync attempt failed or conflicted. Inspect the payload before retrying or discarding.'
-                  : item.reviewAfterRenewal
-                    ? 'Paused after session renewal. Confirm this action should still run before retrying.'
+                const blockReason = item.reviewRequired
+                  ? 'Paused after session renewal. Confirm this action should still run before retrying.'
+                  : item.blocked
+                    ? 'A previous sync attempt failed or conflicted.'
                     : undefined
                 return (
                   <div
                     key={item.id}
                     className="space-y-1.5 rounded-md border border-border-hairline bg-surface-l2/60 p-3 text-xs"
                   >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0 flex-1 space-y-0.5">
-                        <p className="truncate font-medium text-ink-primary">{summary.label}</p>
-                        <p className="truncate font-mono text-micro text-muted-foreground">
-                          {item.method} {item.path}
-                        </p>
-                        {summary.detail && (
-                          <p className="line-clamp-2 text-micro text-ink-secondary">
-                            {summary.detail}
-                          </p>
-                        )}
-                      </div>
-                      <div className="flex shrink-0 items-center gap-1">
-                        {item.blocked && <Badge variant="destructive">Blocked</Badge>}
-                        {item.reviewAfterRenewal && <Badge variant="secondary">Needs review</Badge>}
-                      </div>
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <p className="font-medium text-ink-primary">{item.label}</p>
+                      {item.blocked && <Badge variant="destructive">Blocked</Badge>}
+                      {item.reviewRequired && <Badge variant="secondary">Needs review</Badge>}
                     </div>
+                    {item.preview && (
+                      <p className="whitespace-pre-wrap break-words text-ink-secondary">
+                        {item.preview}
+                      </p>
+                    )}
                     {blockReason && (
                       <p className="rounded border border-status-warning/30 bg-status-warning/10 px-2 py-1 text-micro text-status-warning">
                         {blockReason}
                       </p>
                     )}
-                    <details className="rounded border border-border-hairline bg-surface-l1/70 px-2 py-1">
-                      <summary className="cursor-pointer select-none text-micro text-muted-foreground hover:text-foreground">
-                        Inspect payload
-                      </summary>
-                      <pre className="mt-1.5 max-h-40 overflow-auto whitespace-pre-wrap break-words font-mono text-micro text-ink-secondary">
-                        {formatOutboxPayload(item.input)}
-                      </pre>
-                    </details>
-                    <div className="flex items-center gap-2 pt-1">
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
                       <Button
                         size="sm"
                         variant="outline"
-                        disabled={!connected || busyId === item.id || !!bulkBusy}
+                        disabled={!connected || busy}
                         onClick={() => void retryMutation(item)}
                       >
-                        {busyId === item.id ? 'Retrying…' : 'Retry now'}
+                        Retry now
                       </Button>
                       <Button
                         size="sm"
                         variant="ghost"
                         className="text-destructive hover:text-destructive"
-                        disabled={busyId === item.id || !!bulkBusy}
-                        onClick={() => void discardMutation(item.id)}
+                        disabled={busy}
+                        onClick={() => void discard([item])}
                       >
                         {uiText('Discard')}
                       </Button>

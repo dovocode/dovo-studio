@@ -98,7 +98,9 @@ it('validates direct harnesses without predefined agents and checks provider per
   expect(automationIssues(automation, workspace)).toContain(
     'Choose an installed ACP agent or executable for Review.',
   )
-  data.harness = { ...data.harness, acpInstallationId: 'installed-agent' }
+  data.harness = { ...data.harness, executablePath: '/opt/acp' }
+  expect(automationIssues(automation, workspace)).toEqual([])
+  data.harness = { ...defaultTaskHarness('acp'), acpInstallationId: 'installed-agent' }
   expect(automationIssues(automation, workspace)).toEqual([])
 })
 
@@ -182,4 +184,19 @@ it('allows only selected preceding task results, including through a review gate
       'Choose connected preceding tasks as inputs for Review.',
     )
   }
+})
+
+it('validates built-ins and uses the project of each step to resolve named presets', () => {
+  const workflow = flow()
+  const data = workflow.nodes[1].data
+  data.agentId = 'dovo:claude'
+  expect(automationIssues(workflow, { ...workspace, agents: [] })).toEqual([])
+  data.agentId = 'agent'
+  const scoped = {
+    ...workspace,
+    agentsFor: (id: string) => (id === 'repo' ? workspace.agents : []),
+  }
+  expect(automationIssues(workflow, scoped)).toEqual([])
+  data.repositoryId = 'other'
+  expect(automationIssues(workflow, scoped)).toContain('Choose an agent for Review.')
 })

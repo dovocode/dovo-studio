@@ -1,5 +1,5 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import type { ReactNode } from 'react'
+import { useLayoutEffect, useRef, type ReactNode } from 'react'
 import type { TaskSource } from '../../list/task-collection'
 import type { Repository } from '@dovo/studio-core'
 import { ComposerProject } from './composer-project'
@@ -105,7 +105,37 @@ export function ComposerWorkspace({
   const [linkingProjects, setLinkingProjects] = useApplicationState(false)
   const [worktrees, setWorktrees] = useApplicationState<WorktreeChoices | null>(null)
   const [worktreeError, setWorktreeError] = useApplicationState('')
+  // These choices belong to the thread, project and computer that loaded them.
+  const checkoutGeneration = useRef(0)
+  useLayoutEffect(() => {
+    setBranches(null)
+    setOpen(false)
+    setBusy(false)
+    setError('')
+    setWorktreePicker(false)
+    setWorktrees(null)
+    setWorktreeError('')
+    return () => {
+      checkoutGeneration.current++
+    }
+  }, [
+    task.id,
+    task.repositoryId,
+    request,
+    setBranches,
+    setOpen,
+    setBusy,
+    setError,
+    setWorktreePicker,
+    setWorktrees,
+    setWorktreeError,
+  ])
+  const checkoutUnchanged = () => {
+    const started = checkoutGeneration.current
+    return () => started === checkoutGeneration.current
+  }
   const showWorktrees = () => {
+    const isCurrent = checkoutUnchanged()
     setWorktreePicker(true)
     setWorktreeError('')
     void request(
@@ -113,22 +143,31 @@ export function ComposerWorkspace({
       { repositoryId: task.repositoryId },
       worktreeChoicesSchema,
     )
-      .then(setWorktrees)
-      .catch((cause: unknown) =>
-        setWorktreeError(cause instanceof Error ? cause.message : String(cause)),
-      )
+      .then((choices) => {
+        if (isCurrent()) setWorktrees(choices)
+      })
+      .catch((cause: unknown) => {
+        if (isCurrent()) setWorktreeError(cause instanceof Error ? cause.message : String(cause))
+      })
   }
   const itemClass =
     'flex cursor-default items-center gap-2 rounded-[var(--radius-control)] px-2 py-1.5 text-xs outline-none focus:bg-control-hover data-[checked]:bg-surface-selection'
-  const act = async (operation: () => Promise<Schema.Schema.Type<typeof branchesSchema>>) => {
+  const act = async (
+    operation: () => Promise<Schema.Schema.Type<typeof branchesSchema>>,
+    onDone?: () => void,
+  ) => {
+    const isCurrent = checkoutUnchanged()
     setBusy(true)
     setError('')
     try {
-      setBranches(await operation())
+      const next = await operation()
+      if (!isCurrent()) return
+      setBranches(next)
+      onDone?.()
     } catch (error) {
-      setError(String(error))
+      if (isCurrent()) setError(String(error))
     } finally {
-      setBusy(false)
+      if (isCurrent()) setBusy(false)
     }
   }
   const isPickerLayout = layout === 'picker'
@@ -529,32 +568,32 @@ export function ComposerWorkspace({
               (!choosingBase && (branch.name === branches.current || branch.checkedOut))
             }
             className="h-8 w-full justify-between text-xs font-normal"
-            onClick={() =>
-              void act(async () => {
-                if (choosingBase) {
-                  setWorkspace((w) =>
-                    updateTask(w, task.id, (t) =>
-                      canChangeTaskCheckout(t) ? { ...t, worktreeBaseBranch: branch.ref } : t,
-                    ),
-                  )
-                  setOpen(false)
-                  return branches
-                }
-                const next = await request(
-                  '/api/scm/branch',
-                  {
-                    repositoryId: task.repositoryId,
-                    taskId: task.id,
-                    action: 'switch',
-                    name: branch.ref,
-                    revision: branches.revision,
-                  },
-                  branchesSchema,
+            onClick={() => {
+              if (choosingBase) {
+                setWorkspace((w) =>
+                  updateTask(w, task.id, (t) =>
+                    canChangeTaskCheckout(t) ? { ...t, worktreeBaseBranch: branch.ref } : t,
+                  ),
                 )
                 setOpen(false)
-                return next
-              })
-            }
+                return
+              }
+              void act(
+                () =>
+                  request(
+                    '/api/scm/branch',
+                    {
+                      repositoryId: task.repositoryId,
+                      taskId: task.id,
+                      action: 'switch',
+                      name: branch.ref,
+                      revision: branches.revision,
+                    },
+                    branchesSchema,
+                  ),
+                () => setOpen(false),
+              )
+            }}
           >
             {branch.name}
             {(choosingBase

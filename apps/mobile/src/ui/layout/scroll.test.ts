@@ -525,8 +525,6 @@ describe('mobile scrollbar regression guards', () => {
       'ui/controls/choice.tsx',
       'ui/content/sharing-panel.tsx',
       'scm/review/review-guide.tsx',
-      'scm/review-annotation-tray.tsx',
-      'browser/design-annotation-tray.tsx',
       'tasks/detail/race-comparison.tsx',
       'tasks/composer/draft-sync-notice.tsx',
       'tasks/preview/remote-browser.tsx',

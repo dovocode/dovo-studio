@@ -8,6 +8,7 @@ import {
   type RuntimeOverview,
 } from '@dovo/protocol'
 import * as runtimeProvider from '../runtime/connection/provider'
+import { unsupportedFeatureText } from '../runtime/connection/runtime-support'
 import { sameArrayBy, useSelectedRuntime } from '../runtime/connection/selector'
 import { copyText } from '../ui/content/clipboard'
 import { Text } from '../ui/content/text'
@@ -28,6 +29,8 @@ export function UsageStorage({ computer }: { computer: string }) {
         (left, right) =>
           left.profile === right.profile &&
           left.connected === right.connected &&
+          left.error === right.error &&
+          !!left.snapshot === !!right.snapshot &&
           left.snapshot?.runtimeHost === right.snapshot?.runtimeHost &&
           left.snapshot?.usageRetentionSupported === right.snapshot?.usageRetentionSupported,
       ),
@@ -95,7 +98,11 @@ function StorageRow({ entry }: { entry: RuntimeOverview }) {
       <Text style={styles.text}>{runtimeComputerName(entry)}</Text>
       {!supported ? (
         <Text style={styles.muted}>
-          {uiText('Update this computer to manage stored usage history.')}
+          {unsupportedFeatureText(
+            entry,
+            uiText('Update this computer to manage stored usage history.'),
+            uiText,
+          )}
         </Text>
       ) : (
         <>

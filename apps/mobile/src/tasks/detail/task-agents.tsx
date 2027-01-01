@@ -3,6 +3,7 @@ import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-lan
 import { TaskWorkflows } from './task-workflows'
 import {
   buildThreadTree,
+  containerSandboxEnabled,
   defaultTaskHarness,
   mutableStruct,
   nativeFailureKey,
@@ -12,6 +13,7 @@ import {
   threadFailureKey,
   taskFailureVersion,
   subagentVisible,
+  taskContainerSandbox,
   taskFamilyIds,
   taskThreadInputSummary,
   threadDescendants,
@@ -173,7 +175,7 @@ export function TaskAgents({
   const availability = useHarnessAvailability(
     task.repositoryId,
     scopedAgents,
-    Boolean(task.containerSandbox),
+    containerSandboxEnabled(taskContainerSandbox(task, snapshot?.defaults, taskRepo)),
     undefined,
     spawnOpen && canManualSpawn,
   )

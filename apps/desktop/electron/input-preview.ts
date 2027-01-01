@@ -1,3 +1,4 @@
+import { registerEditMenu } from './edit-menu.js'
 import { Schema } from 'effect'
 import { studioContents } from './studio-window.js'
 import {
@@ -87,6 +88,7 @@ export function registerInputPreview(rendererPath: string, preload: string) {
         backgroundColor: popupBackground(),
         webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, preload },
       })
+      registerEditMenu(popup)
       popup.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
       popup.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
       const guardNavigation = (event: Electron.Event, url: string) => {

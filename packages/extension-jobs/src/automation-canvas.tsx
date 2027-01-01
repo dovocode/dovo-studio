@@ -78,6 +78,7 @@ export function AutomationCanvas({
         }))}
         isValidConnection={(connection) => canConnect(flow, connection.source, connection.target)}
         nodeTypes={nodeTypes}
+        className="[&_[class*=attribution]]:!bg-transparent [&_[class*=attribution]_a]:!text-muted-foreground"
         fitViewOptions={fitViewOptions}
         onNodesChange={(changeset) => {
           const changes = changeset.toArray()

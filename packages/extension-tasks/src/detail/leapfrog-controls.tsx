@@ -257,6 +257,7 @@ export function LeapfrogControls({
             type="text"
             value={visualNote}
             onChange={(e) => setVisualNote(e.target.value)}
+            aria-label="What looks wrong"
             placeholder="What looks wrong? (e.g., button clipped on iPhone SE)"
             className="h-6 min-w-[200px] flex-1 px-2 py-0.5 text-micro"
           />
@@ -264,6 +265,7 @@ export function LeapfrogControls({
             type="text"
             value={visualSelector}
             onChange={(e) => setVisualSelector(e.target.value)}
+            aria-label="Element label or selector (optional)"
             placeholder="Optional label / selector"
             className="h-6 w-40 px-2 py-0.5 text-micro"
           />

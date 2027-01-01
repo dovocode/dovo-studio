@@ -7,7 +7,7 @@ import UIKit
 import UniformTypeIdentifiers
 
 @available(iOS 16.4, *)
-private enum DovoShortcutURLRouter {
+enum DovoShortcutURLRouter {
   static let maxQuickAiTextLength = 16_000
   static let maxSearchQueryLength = 500
 
@@ -65,6 +65,7 @@ private enum DovoShortcutURLRouter {
     }
     if let cleanedMessage = clamped(message, limit: maxQuickAiTextLength) {
       items.append(URLQueryItem(name: "draft", value: cleanedMessage))
+      items.append(URLQueryItem(name: "receipt", value: UUID().uuidString))
     }
     components.queryItems = items
     return launcherURL(components)
@@ -309,19 +310,23 @@ private struct ShortcutCatalogFile: Decodable {
     let id: String
     let title: String
   }
+  let updatedAt: String?
   let recentThreads: [ThreadItem]?
   let machines: [MachineItem]?
   let attentionItems: [AttentionItem]?
+  let pendingCount: Int?
 }
 
 @available(iOS 16.4, *)
 enum DovoSpotlightIndexer {
   static let domainIdentifier = "com.dovo.studio.threads"
 
-  /// Index recent threads into iOS Spotlight (`CSSearchableIndex`) (#49).
+  /// Index recent threads into iOS Spotlight (`CSSearchableIndex`) (#49). Replaces the whole domain,
+  /// so a deleted thread or a removed computer leaves no result that opens nothing.
   static func indexRecentThreads() {
+    // Without a readable catalog, the current entries are the best ones available.
+    guard DovoShortcutThreadCache.loadCatalog() != nil else { return }
     let threads = DovoShortcutThreadCache.loadRecentThreads()
-    guard !threads.isEmpty else { return }
     let items: [CSSearchableItem] = threads.prefix(50).map { thread in
       let attrs = CSSearchableItemAttributeSet(contentType: UTType.text)
       attrs.title = thread.title
@@ -333,7 +338,11 @@ enum DovoSpotlightIndexer {
         attributeSet: attrs
       )
     }
-    CSSearchableIndex.default().indexSearchableItems(items, completionHandler: nil)
+    let index = CSSearchableIndex.default()
+    index.deleteSearchableItems(withDomainIdentifiers: [domainIdentifier]) { error in
+      guard error == nil, !items.isEmpty else { return }
+      index.indexSearchableItems(items, completionHandler: nil)
+    }
   }
 }
 
@@ -378,12 +387,20 @@ struct CheckAgentsHeadlessIntent: AppIntent {
   func perform() async throws -> some IntentResult & ProvidesDialog {
     DovoSpotlightIndexer.indexRecentThreads()
     let catalog = DovoShortcutThreadCache.loadCatalog()
-    let waiting = catalog?.attentionItems?.count ?? 0
     let online = (catalog?.machines ?? []).filter { $0.online }.count
-    let dialog =
-      waiting > 0
-      ? "\(waiting) agent \(waiting == 1 ? "item needs" : "items need") you across \(online) online \(online == 1 ? "computer" : "computers")."
-      : "All clear across \(online) online \(online == 1 ? "computer" : "computers")."
+    let status = WatchAttentionStatus(
+      waiting: catalog?.pendingCount ?? catalog?.attentionItems?.count ?? 0, online: online,
+      updatedAt: catalog?.updatedAt, now: Date())
+    let dialog: String
+    switch status {
+    case .waiting(let waiting):
+      dialog =
+        "\(waiting) agent \(waiting == 1 ? "item needs" : "items need") you across \(online) online \(online == 1 ? "computer" : "computers")."
+    case .clear:
+      dialog = "All clear across \(online) online \(online == 1 ? "computer" : "computers")."
+    case .unconfirmed:
+      dialog = "No recent status from your computers. Open Dovo Studio to check."
+    }
     return .result(dialog: IntentDialog(stringLiteral: dialog))
   }
 }
@@ -535,12 +552,16 @@ struct DovoLiveActivityActionIntent: LiveActivityIntent {
     guard !runtimeId.isEmpty, !targetId.isEmpty else { return .result() }
     let normalized = action == "deny" ? "deny" : action == "stop" ? "stop" : "allow"
     if normalized != "stop" {
-      try? await DovoWatchStore.respondToApproval(
-        machineId: runtimeId,
-        requestId: targetId,
-        allow: normalized == "allow"
-      )
-      return .result()
+      do {
+        try await DovoWatchStore.respondToApproval(
+          machineId: runtimeId,
+          requestId: targetId,
+          allow: normalized == "allow"
+        )
+        return .result()
+      } catch {
+        // The app sends the saved reply when it opens, and shows why if the computer refuses it.
+      }
     }
     let groupId =
       (Bundle.main.object(forInfoDictionaryKey: "DovoKeyboardAppGroupId") as? String)

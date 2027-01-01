@@ -163,14 +163,19 @@ class ShareIntoViewController: SLComposeServiceViewController {
           ? destinations[selectedDestinationIndex]
           : nil
         if let chosen, !chosen.id.isEmpty {
+          var destination = ["kind": "existing", "threadId": chosen.id]
+          destination["runtimeId"] = chosen.runtimeId
+          manifest["destination"] = destination
           manifest["targetThreadId"] = chosen.id
           if let runtimeId = chosen.runtimeId, !runtimeId.isEmpty {
             manifest["targetRuntimeId"] = runtimeId
           }
+        } else {
+          manifest["destination"] = ["kind": "new"]
         }
         let note = contentText.trimmingCharacters(in: .whitespacesAndNewlines)
         if !note.isEmpty {
-          manifest["note"] = String(note.prefix(4000))
+          manifest["note"] = note
         }
         if let issue {
           manifest["error"] = issue

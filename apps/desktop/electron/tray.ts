@@ -1,4 +1,5 @@
 import { Menu, Tray, nativeImage, type MenuItemConstructorOptions } from 'electron'
+import trayTemplate from './trayTemplate.png?inline'
 
 export type TrayWaitingThread = {
   id: string
@@ -95,11 +96,16 @@ export function studioTray(
       if (tray && summary === next && waitingKey === nextKey) return
       try {
         if (!tray) {
-          const image = nativeImage.createFromPath(iconPath)
+          const mac = process.platform === 'darwin'
+          const image = mac
+            ? nativeImage.createFromDataURL(trayTemplate)
+            : nativeImage.createFromPath(iconPath)
           if (image.isEmpty()) throw new Error('Missing Studio tray icon')
-          const resized = image.resize({ width: process.platform === 'darwin' ? 18 : 24 })
-          if (process.platform === 'darwin' && typeof resized.setTemplateImage === 'function')
+          const resized = image.resize({ width: mac ? 18 : 24 })
+          if (mac) {
+            resized.addRepresentation({ scaleFactor: 2, dataURL: trayTemplate })
             resized.setTemplateImage(true)
+          }
           tray = new Tray(resized)
           tray.on('click', show)
         }

@@ -15,7 +15,9 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react'
+import { errorText } from '../error-text'
 import { base64ToUint8Array, buildPdfFromJpegPages, uint8ArrayToBase64 } from './pdf-export'
+import { drawPdfPage, type OpenPdf, type PdfDocument } from './pdf-source'
 
 type AnnotationTool = 'highlight' | 'ink' | 'note'
 type StrokeAnnotation = {
@@ -85,29 +87,22 @@ function drawAnnotations(ctx: CanvasRenderingContext2D, annotations: readonly Pa
   }
 }
 
-type PdfJsDoc = {
-  numPages: number
-  getPage: (pageNumber: number) => Promise<{
-    getViewport: (opts: { scale: number }) => { width: number; height: number }
-    render: (opts: {
-      canvasContext: CanvasRenderingContext2D
-      viewport: { width: number; height: number }
-    }) => { promise: Promise<void> }
-  }>
-}
+type PdfSource =
+  | { status: 'loading' }
+  | { status: 'ready'; pdf: PdfDocument }
+  | { status: 'unavailable'; reason: string }
 
 export function BrowserPdfAnnotator({
   filename,
   dataBase64,
-  pdfJsMainUrl,
-  pdfJsWorkerUrl,
+  openPdf,
   onSave,
   onClose,
 }: {
   filename: string
   dataBase64: string
-  pdfJsMainUrl?: string
-  pdfJsWorkerUrl?: string
+  /** Rejects when the source pages cannot be drawn. Annotation and export then stay off. */
+  openPdf: OpenPdf
   onSave: (annotatedBase64: string, suggestedName: string) => Promise<void>
   onClose: () => void
 }) {
@@ -117,22 +112,24 @@ export function BrowserPdfAnnotator({
   const [color, setColor] = useState<string>(HIGHLIGHT_COLORS[0].value)
   const [pageNumber, setPageNumber] = useState(1)
   const [pageInput, setPageInput] = useState('1')
-  const [numPages, setNumPages] = useState(1)
+  const [source, setSource] = useState<PdfSource>({ status: 'loading' })
+  const [drawnPage, setDrawnPage] = useState<number>()
   const [zoom, setZoom] = useState(1)
   const [fitWidth, setFitWidth] = useState(true)
   const [annotationsByPage, setAnnotationsByPage] = useState<Record<number, PageAnnotation[]>>({})
   const [redoByPage, setRedoByPage] = useState<Record<number, PageAnnotation[]>>({})
   const [noteDraft, setNoteDraft] = useState<{ x: number; y: number; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
-  const [status, setStatus] = useState('Loading PDF…')
   const [error, setError] = useState('')
   const [fallbackBlobUrl, setFallbackBlobUrl] = useState('')
 
   const baseCanvasRef = useRef<HTMLCanvasElement>(null)
   const overlayCanvasRef = useRef<HTMLCanvasElement>(null)
-  const pdfDocRef = useRef<PdfJsDoc | null>(null)
   const drawingRef = useRef<StrokeAnnotation | null>(null)
 
+  const pdf = source.status === 'ready' ? source.pdf : undefined
+  const numPages = pdf?.numPages ?? 1
+  const canAnnotate = drawnPage === pageNumber
   const currentAnnotations = annotationsByPage[pageNumber] ?? []
   const currentRedo = redoByPage[pageNumber] ?? []
 
@@ -144,97 +141,57 @@ export function BrowserPdfAnnotator({
     setColor(tool === 'highlight' ? HIGHLIGHT_COLORS[0].value : INK_COLORS[0].value)
   }, [tool])
 
-  // Load the PDF with runtime-served pdf.js when available, falling back to a single-page canvas sheet.
   useEffect(() => {
     let cancelled = false
     const bytes = base64ToUint8Array(dataBase64)
     const blob = new Blob([bytes.buffer as ArrayBuffer], { type: 'application/pdf' })
     const blobUrl = URL.createObjectURL(blob)
     setFallbackBlobUrl(blobUrl)
-
-    const load = async () => {
-      if (!pdfJsMainUrl || !pdfJsWorkerUrl) {
-        if (!cancelled) {
-          setNumPages(1)
-          setStatus('Annotate overlay ready (previewing PDF below)')
-        }
-        return
-      }
-      try {
-        const mod = (await import(/* @vite-ignore */ pdfJsMainUrl)) as {
-          getDocument: (src: { data: Uint8Array }) => { promise: Promise<PdfJsDoc> }
-          GlobalWorkerOptions: { workerSrc: string }
-        }
-        mod.GlobalWorkerOptions.workerSrc = pdfJsWorkerUrl
-        const doc = await mod.getDocument({ data: bytes }).promise
+    setSource({ status: 'loading' })
+    setDrawnPage(undefined)
+    openPdf(bytes).then(
+      (opened) => {
         if (cancelled) return
-        pdfDocRef.current = doc
-        setNumPages(doc.numPages)
         setPageNumber(1)
-        setStatus('')
-      } catch (cause) {
-        if (!cancelled) {
-          setNumPages(1)
-          setStatus(
-            `PDF.js unavailable (${cause instanceof Error ? cause.message : String(cause)}); using overlay canvas`,
-          )
-        }
-      }
-    }
-    void load()
+        setSource({ status: 'ready', pdf: opened })
+      },
+      (cause: unknown) => {
+        if (!cancelled) setSource({ status: 'unavailable', reason: errorText(cause) })
+      },
+    )
     return () => {
       cancelled = true
       URL.revokeObjectURL(blobUrl)
     }
-  }, [dataBase64, pdfJsMainUrl, pdfJsWorkerUrl])
+  }, [dataBase64, openPdf])
 
-  // Render active PDF page onto baseCanvas.
   useEffect(() => {
+    if (!pdf) return
     let cancelled = false
-    const renderPage = async () => {
-      const base = baseCanvasRef.current
-      const overlay = overlayCanvasRef.current
-      if (!base || !overlay) return
-      const doc = pdfDocRef.current
-      if (!doc) {
-        base.width = 900
-        base.height = 1160
-        overlay.width = 900
-        overlay.height = 1160
-        const ctx = base.getContext('2d')
-        if (ctx) {
-          ctx.fillStyle = '#ffffff'
-          ctx.fillRect(0, 0, base.width, base.height)
-        }
-        return
-      }
-      try {
-        const page = await doc.getPage(pageNumber)
-        if (cancelled) return
-        const natural = page.getViewport({ scale: 1 })
-        const scale = Math.min(1.5, 1100 / Math.max(1, natural.width))
-        const viewport = page.getViewport({ scale })
-        base.width = Math.round(viewport.width)
-        base.height = Math.round(viewport.height)
-        overlay.width = base.width
-        overlay.height = base.height
-        const ctx = base.getContext('2d')
-        if (ctx) {
-          ctx.fillStyle = '#ffffff'
-          ctx.fillRect(0, 0, base.width, base.height)
-          await page.render({ canvasContext: ctx, viewport }).promise
-        }
-      } catch (cause) {
-        if (!cancelled) setError(cause instanceof Error ? cause.message : String(cause))
-      }
-    }
-    void renderPage()
+    setDrawnPage(undefined)
+    setError('')
+    drawPdfPage(pdf, pageNumber).then(
+      ({ canvas }) => {
+        const base = baseCanvasRef.current
+        const overlay = overlayCanvasRef.current
+        const context = base?.getContext('2d')
+        if (cancelled || !base || !overlay || !context) return
+        base.width = overlay.width = canvas.width
+        base.height = overlay.height = canvas.height
+        context.drawImage(canvas, 0, 0)
+        setDrawnPage(pageNumber)
+      },
+      (cause: unknown) => {
+        if (!cancelled)
+          setError(`Page ${pageNumber} could not be drawn, so you cannot save: ${errorText(cause)}`)
+      },
+    )
     return () => {
       cancelled = true
     }
-  }, [pageNumber, numPages])
+  }, [pdf, pageNumber])
 
-  // Redraw overlay whenever annotations change.
+  // Drawing a page resizes the overlay, which clears it, so redraw after that too.
   useEffect(() => {
     const overlay = overlayCanvasRef.current
     if (!overlay) return
@@ -242,7 +199,7 @@ export function BrowserPdfAnnotator({
     if (!ctx) return
     ctx.clearRect(0, 0, overlay.width, overlay.height)
     drawAnnotations(ctx, currentAnnotations)
-  }, [currentAnnotations, pageNumber])
+  }, [currentAnnotations, drawnPage])
 
   const canvasPoint = (event: ReactPointerEvent<HTMLCanvasElement>) => {
     const canvas = overlayCanvasRef.current
@@ -257,6 +214,7 @@ export function BrowserPdfAnnotator({
   }
 
   const handlePointerDown = (event: ReactPointerEvent<HTMLCanvasElement>) => {
+    if (!canAnnotate) return
     const pt = canvasPoint(event)
     if (tool === 'note') {
       setNoteDraft({ x: pt.x, y: pt.y, text: '' })
@@ -368,6 +326,7 @@ export function BrowserPdfAnnotator({
   )
 
   const exportAnnotatedPdf = async () => {
+    if (!pdf || !canAnnotate || busy) return
     setBusy(true)
     setError('')
     try {
@@ -378,39 +337,20 @@ export function BrowserPdfAnnotator({
         return
       }
       const pages: { jpegBytes: Uint8Array; width: number; height: number }[] = []
-      const doc = pdfDocRef.current
-      const temp = document.createElement('canvas')
-      const tempCtx = temp.getContext('2d')
-      if (!tempCtx) throw new Error('Canvas export is unavailable.')
-
-      const total = doc ? doc.numPages : 1
-      for (let p = 1; p <= total; p++) {
-        if (doc) {
-          const page = await doc.getPage(p)
-          const natural = page.getViewport({ scale: 1 })
-          const scale = Math.min(1.5, 1100 / Math.max(1, natural.width))
-          const viewport = page.getViewport({ scale })
-          temp.width = Math.round(viewport.width)
-          temp.height = Math.round(viewport.height)
-          tempCtx.fillStyle = '#ffffff'
-          tempCtx.fillRect(0, 0, temp.width, temp.height)
-          await page.render({ canvasContext: tempCtx, viewport }).promise
-        } else if (baseCanvasRef.current) {
-          temp.width = baseCanvasRef.current.width
-          temp.height = baseCanvasRef.current.height
-          tempCtx.drawImage(baseCanvasRef.current, 0, 0)
-        }
-        drawAnnotations(tempCtx, annotationsByPage[p] ?? [])
-        const dataUrl = temp.toDataURL('image/jpeg', 0.9)
-        const jpegBytes = base64ToUint8Array(dataUrl.split(',')[1] ?? '')
-        pages.push({ jpegBytes, width: temp.width, height: temp.height })
+      for (let page = 1; page <= pdf.numPages; page++) {
+        const { canvas, context } = await drawPdfPage(pdf, page)
+        drawAnnotations(context, annotationsByPage[page] ?? [])
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.9)
+        pages.push({
+          jpegBytes: base64ToUint8Array(dataUrl.split(',')[1] ?? ''),
+          width: canvas.width,
+          height: canvas.height,
+        })
       }
-
-      const pdfBytes = buildPdfFromJpegPages(pages)
       const suggested = filename.replace(/\.pdf$/i, '') + '-annotated.pdf'
-      await onSave(uint8ArrayToBase64(pdfBytes), suggested)
+      await onSave(uint8ArrayToBase64(buildPdfFromJpegPages(pages)), suggested)
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause))
+      setError(`Nothing was saved: ${errorText(cause)}`)
     } finally {
       setBusy(false)
     }
@@ -581,7 +521,7 @@ export function BrowserPdfAnnotator({
             size="sm"
             variant="default"
             className="h-7"
-            disabled={busy}
+            disabled={busy || !canAnnotate}
             onClick={() => void exportAnnotatedPdf()}
           >
             <Download size={13} />
@@ -597,10 +537,21 @@ export function BrowserPdfAnnotator({
           </IconButton>
         </div>
       </div>
-      {(error || status) && (
-        <div className="border-b px-3 py-1.5 text-xs text-muted-foreground">
-          {error ? <span className="text-destructive">{error}</span> : status}
-        </div>
+      {source.status === 'unavailable' ? (
+        <p role="alert" className="border-b px-3 py-1.5 text-xs text-destructive">
+          Dovo cannot draw these pages, so you cannot add or save annotations. {source.reason} The
+          original PDF is unchanged.
+        </p>
+      ) : error ? (
+        <p role="alert" className="border-b px-3 py-1.5 text-xs text-destructive">
+          {error}
+        </p>
+      ) : (
+        !canAnnotate && (
+          <p role="status" className="border-b px-3 py-1.5 text-xs text-muted-foreground">
+            {pdf ? `Drawing page ${pageNumber}…` : 'Loading PDF…'}
+          </p>
+        )
       )}
       {noteDraft && (
         <div className="flex items-center gap-2 border-b bg-status-warning/10 px-3 py-2 text-xs">
@@ -613,6 +564,7 @@ export function BrowserPdfAnnotator({
               if (event.key === 'Enter') commitNote()
               if (event.key === 'Escape') setNoteDraft(null)
             }}
+            aria-label="Note text"
             placeholder="Type note text and press Enter…"
             className="h-7 flex-1 text-xs"
           />
@@ -639,22 +591,23 @@ export function BrowserPdfAnnotator({
           }
           style={fitWidth ? undefined : { width: `${Math.round(900 * zoom)}px` }}
         >
-          {!pdfDocRef.current && fallbackBlobUrl && (
-            <iframe
-              title={filename}
-              src={fallbackBlobUrl}
-              className="pointer-events-none absolute inset-0 h-full w-full border-0 opacity-90"
-            />
+          {source.status === 'unavailable' ? (
+            fallbackBlobUrl && (
+              <iframe title={filename} src={fallbackBlobUrl} className="h-dvh w-full border-0" />
+            )
+          ) : (
+            <>
+              <canvas ref={baseCanvasRef} className="block w-full bg-white" />
+              <canvas
+                ref={overlayCanvasRef}
+                onPointerDown={handlePointerDown}
+                onPointerMove={handlePointerMove}
+                onPointerUp={handlePointerUp}
+                onPointerCancel={handlePointerUp}
+                className="absolute inset-0 h-full w-full cursor-crosshair touch-none"
+              />
+            </>
           )}
-          <canvas ref={baseCanvasRef} className="block w-full bg-white" />
-          <canvas
-            ref={overlayCanvasRef}
-            onPointerDown={handlePointerDown}
-            onPointerMove={handlePointerMove}
-            onPointerUp={handlePointerUp}
-            onPointerCancel={handlePointerUp}
-            className="absolute inset-0 h-full w-full cursor-crosshair touch-none"
-          />
         </div>
       </div>
     </div>

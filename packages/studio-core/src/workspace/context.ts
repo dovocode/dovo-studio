@@ -98,6 +98,10 @@ export type WorkspaceContextValue = {
 }
 export const WorkspaceContext = createContext<WorkspaceContextValue | null>(null)
 
+export function useOptionalWorkspace() {
+  return useContext(WorkspaceContext)
+}
+
 export function useWorkspace() {
   const value = useContext(WorkspaceContext)
   if (!value) throw new Error('WorkspaceProvider is required')

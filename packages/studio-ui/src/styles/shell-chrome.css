@@ -1,5 +1,5 @@
 /* Shell Chrome, Titlebar, Activity Rail, Detail Transitions, ReactFlow & Transfer Dialog.
- * Strictly layered in @layer layouts & @layer patterns — zero #hex, zero !important, closed --z-*. */
+ * Shell layout and interaction styles use the shared design tokens. */
 
 @layer layouts {
   :root:has(.studio:is([data-platform='win32'], [data-platform='linux'])) {
@@ -25,6 +25,7 @@
   .studio-titlebar[data-platform] {
     -webkit-app-region: drag;
   }
+  /* Native caption controls keep their physical positions in both text directions. */
   .studio-titlebar[data-platform='darwin'] {
     padding-left: 96px;
   }
@@ -49,7 +50,7 @@
     box-shadow: none;
   }
   .studio-sidebar-brand-row:has(.studio-sidebar-toggle) > .studio-titlebar {
-    padding-right: 52px;
+    padding-inline-end: 52px;
   }
   .studio-sidebar-brand-row .studio-titlebar-brand {
     min-width: 0;
@@ -58,24 +59,24 @@
   .studio-header-layout[data-compact='false']
     .studio:has(.studio-navigation[aria-label='Main navigation'])
     > .studio-titlebar {
-    padding-left: calc(var(--studio-navigation-width) + var(--studio-brand-inset, 16px));
+    padding-inline-start: calc(var(--studio-navigation-width) + var(--studio-brand-inset, 16px));
   }
   /* Keep after the navigation inset: both match while the sidebar is collapsed. */
   .studio-header-layout[data-compact='false']
     .studio:has(> .studio-sidebar-toggle[data-fallback])
     > .studio-titlebar {
-    padding-left: calc(
+    padding-inline-start: calc(
       var(--studio-navigation-width, 0px) + var(--studio-brand-inset, 16px) + var(--touch-target)
     );
   }
   @media (pointer: coarse) {
     .studio-sidebar-brand-row:has(.studio-sidebar-toggle) > .studio-titlebar {
-      padding-right: 64px;
+      padding-inline-end: 64px;
     }
     .studio-header-layout[data-compact='false']
       .studio:has(> .studio-sidebar-toggle[data-fallback])
       > .studio-titlebar {
-      padding-left: calc(
+      padding-inline-start: calc(
         var(--studio-navigation-width, 0px) + var(--studio-brand-inset, 16px) + 56px
       );
     }
@@ -142,7 +143,7 @@
     background-color: var(--surface-l0-canvas);
   }
   .studio[data-platform='darwin'] .studio-titlebar[data-sidebar-brand='true'] {
-    padding-left: var(--studio-brand-inset);
+    padding-inline-start: var(--studio-brand-inset);
   }
   .studio-header-layout[data-inline-header='true']
     .studio-navigation[aria-label='Main navigation'] {
@@ -160,7 +161,7 @@
     display: block;
     position: absolute;
     top: 0;
-    left: 0;
+    inset-inline-start: 0;
     width: var(--studio-navigation-width);
     height: var(--studio-header-height);
     border-bottom: 1px solid var(--border-hairline);
@@ -211,11 +212,13 @@
     .studio-media-sharing-banner {
     padding-left: calc(var(--studio-brand-inset, 52px) + var(--space-2));
   }
-  /* Also clear the collapsed sidebar toggle when it floats in the top-left titlebar corner. */
+  /* Also clear the collapsed sidebar toggle at the start of the titlebar. */
   .studio-header-layout[data-inline-header='true'][data-compact='false']
     .studio:has(> .studio-sidebar-toggle[data-fallback]):not(:has(> .studio-titlebar))
     .studio-media-sharing-banner {
-    padding-left: calc(var(--studio-brand-inset, 16px) + var(--touch-target) + var(--space-2));
+    padding-inline-start: calc(
+      var(--studio-brand-inset, 16px) + var(--touch-target) + var(--space-2)
+    );
   }
   /* Clear Windows/Linux caption controls on the top-right when inline headers are active. */
   .studio-header-layout[data-inline-header='true']
@@ -235,7 +238,7 @@
     align-items: center;
     gap: var(--space-1);
     padding: var(--space-2) var(--space-1);
-    border-right: 1px solid var(--border-default);
+    border-inline-end: 1px solid var(--border-default);
     background-color: var(--surface-shell-effective);
     -webkit-backdrop-filter: var(--skin-backdrop-filter);
     backdrop-filter: var(--skin-backdrop-filter);
@@ -247,7 +250,7 @@
     margin: 0;
     padding: var(--space-2) var(--space-1);
     border: 0;
-    border-right: 1px solid var(--border-default);
+    border-inline-end: 1px solid var(--border-default);
     border-radius: 0;
     background-color: var(--surface-shell-effective);
     background-image: var(--skin-surface-gradient);
@@ -284,10 +287,6 @@
     border-radius: var(--radius-control);
     color: var(--ink-secondary);
   }
-  .studio-navigation .studio-navigation-item:hover {
-    background-color: var(--control-bg-hover);
-    color: var(--ink-primary);
-  }
 
   .studio-task-thread-header {
     display: flex;
@@ -296,7 +295,8 @@
     height: var(--studio-header-height, 52px);
     min-height: var(--studio-header-height, 52px);
     min-width: 0;
-    padding: 0 var(--space-3) 0 var(--space-4);
+    padding-block: 0;
+    padding-inline: var(--space-4) var(--space-3);
     border-bottom: 1px solid var(--border-hairline);
     background-color: var(--surface-module-effective);
     container-type: inline-size;
@@ -316,11 +316,16 @@
 }
 
 @layer patterns {
+  .studio-navigation .studio-navigation-item:is(:hover, :focus-visible) {
+    background-color: var(--control-bg-hover);
+    color: var(--ink-primary);
+  }
+
   /* Sidebar collapse/expand overlay button (patterns > primitives so absolute positioning wins) */
   .studio-sidebar-toggle[data-slot='button'] {
     position: absolute;
     top: calc((var(--studio-header-height, 52px) - var(--control-h-md)) / 2);
-    right: calc((var(--studio-header-height, 52px) - var(--control-h-md)) / 2);
+    inset-inline-end: calc((var(--studio-header-height, 52px) - var(--control-h-md)) / 2);
     z-index: var(--z-shell);
     width: var(--control-h-md);
     height: var(--control-h-md);
@@ -334,14 +339,14 @@
     box-shadow: none;
     -webkit-app-region: no-drag;
   }
-  .studio-sidebar-toggle[data-slot='button']:hover {
+  .studio-sidebar-toggle[data-slot='button']:is(:hover, :focus-visible) {
     background-color: var(--control-bg-hover);
     color: var(--ink-primary);
   }
   .studio-sidebar-toggle[data-fallback] {
     position: fixed;
-    left: calc(var(--studio-navigation-width, 0px) + var(--studio-brand-inset, 16px));
-    right: auto;
+    inset-inline-start: calc(var(--studio-navigation-width, 0px) + var(--studio-brand-inset, 16px));
+    inset-inline-end: auto;
   }
   @media (pointer: coarse) {
     .studio-sidebar-toggle[data-slot='button'] {
@@ -490,7 +495,7 @@
     color: var(--ink-secondary);
     white-space: nowrap;
   }
-  .studio-titlebar-parent:hover {
+  .studio-titlebar-parent:is(:hover, :focus-visible) {
     color: var(--ink-primary);
   }
   .studio-titlebar-parent-start {
@@ -511,9 +516,9 @@
   }
   .studio-titlebar-section {
     overflow: hidden;
-    margin-left: var(--space-1);
-    border-left: 1px solid var(--border-default);
-    padding-left: var(--space-3);
+    margin-inline-start: var(--space-1);
+    border-inline-start: 1px solid var(--border-default);
+    padding-inline-start: var(--space-3);
     color: var(--ink-secondary);
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -533,7 +538,7 @@
     font-size: var(--type-caption-meta-size);
     -webkit-app-region: no-drag;
   }
-  .studio-titlebar .studio-titlebar-button:hover {
+  .studio-titlebar .studio-titlebar-button:is(:hover, :focus-visible) {
     background-color: var(--control-bg-hover);
     color: var(--ink-primary);
   }
@@ -577,7 +582,7 @@
   .studio-update-dot {
     position: absolute;
     top: var(--space-1);
-    right: var(--space-1);
+    inset-inline-end: var(--space-1);
     width: 6px;
     height: 6px;
     border-radius: var(--radius-pill);
@@ -586,7 +591,7 @@
   .studio-navigation-notification {
     position: absolute;
     top: var(--space-1);
-    right: var(--space-1);
+    inset-inline-end: var(--space-1);
     width: 8px;
     height: 8px;
     border-radius: var(--radius-pill);
@@ -600,7 +605,7 @@
   .studio-update-progress {
     position: absolute;
     bottom: 0;
-    left: 0;
+    inset-inline-start: 0;
     height: 2px;
     background-color: var(--ink-accent);
   }
@@ -663,16 +668,41 @@
       }
     }
   }
-  @media (max-width: 480px) {
+  @media (max-width: 1023px) {
     .studio-titlebar {
-      gap: var(--space-2);
+      height: auto;
+      flex-wrap: wrap;
+      gap: var(--space-1);
+      padding-block: var(--space-0_5);
     }
-    .studio-titlebar-section {
+    .studio-titlebar-brand {
+      flex-shrink: 1;
+      overflow: hidden;
+    }
+    .studio-titlebar-identity:not(:has(.studio-window-header-content)) {
+      display: none;
+    }
+    .studio-titlebar-actions {
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      max-inline-size: 100%;
+      margin-inline-start: auto;
+    }
+    .studio-titlebar-button {
+      max-inline-size: 100%;
+    }
+  }
+  @media (max-width: 480px) {
+    .studio-titlebar:not([data-platform]) {
+      padding-inline: var(--space-2);
+    }
+    .studio-titlebar-section,
+    .studio-titlebar-button kbd {
       display: none;
     }
   }
 
-  /* ReactFlow Automation Canvas — tokenized (zero hardcoded hex, zero !important) */
+  /* ReactFlow automation canvas */
   .react-flow__node.selected .automation-node {
     border-color: var(--ink-accent);
     box-shadow: 0 0 0 2px color-mix(in oklch, var(--ink-accent) 22%, transparent);
@@ -692,7 +722,7 @@
     border-color: var(--border-default);
     color: var(--ink-primary);
   }
-  .react-flow .react-flow__controls button:hover {
+  .react-flow .react-flow__controls button:is(:hover, :focus-visible) {
     background-color: var(--control-bg-hover);
   }
   .react-flow .react-flow__controls button svg {

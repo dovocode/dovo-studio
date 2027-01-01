@@ -72,6 +72,7 @@ export function AutomationBuilderChat({
               void generate()
             }
           }}
+          aria-label="Describe the workflow"
           placeholder="e.g. Every weekday at 8am check open PRs and ask approval before posting"
           className="h-8 flex-1 text-xs"
         />

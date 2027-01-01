@@ -10,7 +10,10 @@ export function redirectSystemPath({ path }: { path: string; initial: boolean })
     const { runtimeId, threadId } = thread
     const params = new URLSearchParams({ runtimeId, threadId })
     try {
-      const draft = new URL(normalizedUrl).searchParams.get('draft')
+      const search = new URL(normalizedUrl).searchParams
+      const draft = search.get('draft')
+      const receipt = search.get('receipt')
+      if (draft && receipt) params.set('receipt', receipt)
       if (draft) params.set('draft', draft)
     } catch {
       // Keep base thread params when URL parsing fails.
@@ -25,6 +28,8 @@ export function redirectSystemPath({ path }: { path: string; initial: boolean })
         const params = new URLSearchParams({ threadId })
         const runtimeId = url.searchParams.get('runtimeId')
         const draft = url.searchParams.get('draft')
+        const receipt = url.searchParams.get('receipt')
+        if (draft && receipt) params.set('receipt', receipt)
         if (runtimeId) params.set('runtimeId', runtimeId)
         if (draft) params.set('draft', draft)
         return `/open-thread?${params}`

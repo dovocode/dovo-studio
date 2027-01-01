@@ -1,12 +1,13 @@
 import { DesktopNetwork } from './desktop-network'
 import { PairingGuide } from './pairing-guide'
 import { ConnectSettings } from './connect-settings'
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useApplicationState } from '@dovo/studio-core/state'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { responses, type WorkspaceContextValue } from '@dovo/studio-core'
 import { useSelectedWorkspace } from './workspace-selector'
 import { Badge, Button, Checkbox, Input } from '@dovo/studio-ui'
-import { type PeerConfig } from '@dovo/protocol'
+import { runtimeReachability, type PeerConfig } from '@dovo/protocol'
 import { filterPairedDevices, otherActiveDevices } from './runtime-refinements'
 function selectDeviceManagerWorkspace(store: WorkspaceContextValue) {
   return {
@@ -17,6 +18,7 @@ function selectDeviceManagerWorkspace(store: WorkspaceContextValue) {
     devices: store.snapshot?.devices,
     request: store.request,
     connected: store.connected,
+    syncError: store.syncError,
     connection: store.connection,
     activeRuntimeId: store.activeRuntimeId,
     runtimeRegistry: store.runtimeRegistry,
@@ -26,6 +28,7 @@ function selectDeviceManagerWorkspace(store: WorkspaceContextValue) {
 
 /** `connectPhone` starts pairing immediately, for entry points that exist only to pair. */
 export function DeviceManager({ connectPhone = false }: { connectPhone?: boolean }) {
+  const uiText = useInterfaceText()
   const {
     owner,
     runtimeHost,
@@ -34,6 +37,7 @@ export function DeviceManager({ connectPhone = false }: { connectPhone?: boolean
     devices,
     request,
     connected,
+    syncError,
     connection,
     activeRuntimeId,
     runtimeRegistry,
@@ -370,7 +374,14 @@ export function DeviceManager({ connectPhone = false }: { connectPhone?: boolean
       {!!devices?.length && !visibleDevices.length && (
         <p className="text-xs text-muted-foreground">No paired devices match the current filter.</p>
       )}
-      {!devices?.length && (
+      {!devices && (
+        <p role="status" className="text-xs text-muted-foreground">
+          {runtimeReachability({ connected, error: syncError }) === 'offline'
+            ? 'Reconnect this computer to see its paired devices.'
+            : uiText('Connecting…')}
+        </p>
+      )}
+      {devices?.length === 0 && (
         <p className="text-xs text-muted-foreground">
           No paired devices yet. Generate a code on the desktop host, then enter it on the
           connecting device.

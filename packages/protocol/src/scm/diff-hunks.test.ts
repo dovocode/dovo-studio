@@ -1,7 +1,43 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { discardUnifiedHunk, formatHunkRevisePrompt, parseUnifiedHunks } from './diff-hunks.js'
+import {
+  buildUnifiedHunksFromTexts,
+  discardUnifiedHunk,
+  formatHunkRevisePrompt,
+  parseUnifiedHunks,
+} from './diff-hunks.js'
 
 describe('diff-hunks', () => {
+  it('discards either edit independently across 100 unchanged lines and a shifted offset', () => {
+    const gap = Array.from({ length: 100 }, (_, i) => 'line ' + i + '\n').join('')
+    const before = 'first\n' + gap + 'last\n'
+    const after = 'one\ntwo\n' + gap + 'end\n'
+    const hunks = buildUnifiedHunksFromTexts(before, after)
+    expect(hunks).toHaveLength(2)
+    expect(hunks[0]?.lines).toEqual(['-first', '+one', '+two', ' line 0', ' line 1', ' line 2'])
+    expect(hunks[1]?.header).toBe('@@ -99,4 +100,4 @@')
+    expect(discardUnifiedHunk(after, hunks[0]!)).toBe('first\n' + gap + 'end\n')
+    expect(discardUnifiedHunk(after, hunks[1]!)).toBe('one\ntwo\n' + gap + 'last\n')
+  })
+
+  it.each([
+    ['end\n', 'end', 1],
+    ['end', 'end\n', 1],
+    ['a\nend', 'b\nend', 1],
+    ['a\r\nend\r\n', 'a\r\nend', 1],
+    ['before', 'after', 2],
+    ['removed\n', '', 0],
+    ['', 'added\n', 0],
+  ] as const)(
+    'restores the original ending when discarding %j changed to %j',
+    (before, after, markers) => {
+      const [hunk] = buildUnifiedHunksFromTexts(before, after)
+      expect(hunk?.lines.filter((line) => line === '\\ No newline at end of file')).toHaveLength(
+        markers,
+      )
+      expect(discardUnifiedHunk(after, hunk!)).toBe(before)
+    },
+  )
+
   it('parses hunks and discards a single hunk while keeping other hunks intact', () => {
     const patch = [
       'diff --git a/demo.ts b/demo.ts',

@@ -5,6 +5,7 @@ import { Alert, View, type ViewProps } from 'react-native'
 import { useTheme } from '../../ui/theme'
 import { Text } from '../../ui/content/text'
 import type { AttachmentAsset } from './attachment-picker'
+import { userErrorMessage } from '../../runtime/diagnostics/error-message'
 
 type DropProps = ViewProps & {
   enabled: boolean
@@ -48,10 +49,7 @@ export function FileDropTarget({
             if (!enabled) throw new Error('Wait until the composer is ready to attach files.')
             await upload(nativeEvent.files)
           } catch (error) {
-            Alert.alert(
-              uiText('Could not attach dropped files'),
-              error instanceof Error ? error.message : String(error),
-            )
+            Alert.alert(uiText('Could not attach dropped files'), userErrorMessage(error, uiText))
           } finally {
             try {
               await module?.releaseFiles(nativeEvent.files.map((file) => file.uri))

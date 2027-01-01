@@ -15,7 +15,6 @@ import {
 } from '@dovo/protocol'
 import { useFileReview } from '../../scm/review/use-file-review'
 import { MobileOrganizeReview } from '../../scm/review/organize-review'
-import { Schema } from 'effect'
 import { MobileFileReview } from '../../scm/review/file-review'
 import {
   MobileIntentDiffPanel,
@@ -23,8 +22,6 @@ import {
   type MobileDiffOrderMode,
 } from '../../scm/review/intent-diff-mobile'
 import { MobileProofLedgerBadge } from '../../scm/review/proof-ledger-badge'
-import { MobileReviewAnnotationTray } from '../../scm/review-annotation-tray'
-import type { LineAttributionSpan, ReviewAnnotation } from '@dovo/protocol'
 import { useConversationSelector } from '../conversation/state/provider'
 import { SavedFilePreview } from '../files/saved-file-preview'
 import { checkpointFiles, checkpointRestoreNotice, filePreviewLabel } from '@dovo/protocol'
@@ -98,8 +95,6 @@ export function TaskReview({
     codeReviewsEnabled,
     lazyCheckout,
     selectedWorkingChangeSupported,
-    batchedReviewAnnotationsSupported,
-    diffAttributionSupported,
     hunkStagingSupported,
     frontierWorkflowsSupported,
   } = useSelectedRuntime(runtimeProvider, (runtime) => ({
@@ -112,8 +107,6 @@ export function TaskReview({
     codeReviewsEnabled: !!runtime.snapshot?.codeReviewsEnabled,
     lazyCheckout: runtime.snapshot?.selectedCheckoutDiffSupported === true,
     selectedWorkingChangeSupported: !!runtime.snapshot?.selectedWorkingChangeSupported,
-    batchedReviewAnnotationsSupported: !!runtime.snapshot?.batchedReviewAnnotationsSupported,
-    diffAttributionSupported: !!runtime.snapshot?.diffAttributionSupported,
     hunkStagingSupported: runtime.snapshot?.hunkStagingSupported === true,
     frontierWorkflowsSupported: runtime.snapshot?.frontierWorkflowsSupported === true,
   }))
@@ -126,9 +119,6 @@ export function TaskReview({
   const tools = useRef<SheetHandle>(null)
   const [commitPickerOpen, setCommitPickerOpen] = useState(false)
   const [checkpoint, setCheckpoint] = useApplicationState(initialCheckpoint)
-  const [batchedAnnotations, setBatchedAnnotations] = useState<ReviewAnnotation[]>([])
-  const [showAiAttribution, setShowAiAttribution] = useState(false)
-  const [attributionSpans, setAttributionSpans] = useState<LineAttributionSpan[]>([])
   const [checkoutId, setCheckoutId] = useState(initialCheckoutId)
   const [commit, setCommit] = useState<{ sha: string; subject: string } | null>(null)
   const commitKey = JSON.stringify([
@@ -1034,42 +1024,6 @@ export function TaskReview({
               paddingBottom: 2,
             }}
           >
-            {batchedReviewAnnotationsSupported &&
-              (batchedAnnotations.length > 0 || showAiAttribution) && (
-                <MobileReviewAnnotationTray
-                  annotations={batchedAnnotations}
-                  showAiAttribution={showAiAttribution}
-                  attributionSpans={attributionSpans}
-                  onToggleAiAttribution={
-                    diffAttributionSupported
-                      ? (next) => {
-                          setShowAiAttribution(next)
-                          if (next && connected && file) {
-                            void call(
-                              '/api/review/attribution/get',
-                              { checkoutId: task.id, filePath: file.path },
-                              Schema.Unknown,
-                            )
-                              .then((res) => {
-                                const spans =
-                                  (
-                                    res as {
-                                      attribution?: { spans?: LineAttributionSpan[] }
-                                    }
-                                  )?.attribution?.spans ?? []
-                                setAttributionSpans(spans)
-                              })
-                              .catch(() => {})
-                          }
-                        }
-                      : undefined
-                  }
-                  onRemove={(id) =>
-                    setBatchedAnnotations((prev) => prev.filter((item) => item.id !== id))
-                  }
-                  onSendBatch={() => setBatchedAnnotations([])}
-                />
-              )}
             <MobileIntentDiffPanel
               hideToggle
               supported={frontierWorkflowsSupported}

@@ -138,6 +138,38 @@ function workbenchComponents(id: string, properties: Record<string, unknown>) {
   ]
 }
 
+it('rejects impossible required choices but accepts empty optional tables', () => {
+  const table = (selection: Record<string, unknown>) => [
+    {
+      version: '1.0',
+      createSurface: {
+        ...workbench.messages[0].createSurface,
+        components: [
+          {
+            id: 'root',
+            component: 'DataTable',
+            label: 'Files',
+            columns: [{ key: 'name', label: 'Name' }],
+            rows: [],
+            ...selection,
+          },
+        ],
+      },
+    },
+  ]
+  const value = { '@path': '/selected' }
+  expect(() => a2uiProcessor(table({ value, required: true }))).toThrow('at least one row')
+  a2uiProcessor(table({ value, required: false })).dispose()
+  a2uiProcessor(table({})).dispose()
+})
+
+it('rejects blank static button labels and accepts data bindings', () => {
+  for (const label of ['', ' \t ']) {
+    expect(() => a2uiProcessor(workbenchComponents('send', { label }))).toThrow('label')
+  }
+  a2uiProcessor(workbenchComponents('send', { label: { '@path': '/status' } })).dispose()
+})
+
 it('restores a complete workbench with typed table selections, numbers and resolved event context', () => {
   const processor = a2uiProcessor(workbench.messages)
   try {

@@ -187,7 +187,7 @@ export function CreateGithub({
             onChange={(value) => setVisibility(value === 'public' ? 'public' : 'private')}
             items={[
               { id: 'private', name: uiText('Private') },
-              { id: 'public', name: uiText('Public — visible to everyone') },
+              { id: 'public', name: uiText('Public: visible to everyone') },
             ]}
           />
           {enhanced && (

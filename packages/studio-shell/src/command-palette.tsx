@@ -148,7 +148,7 @@ const CommandOption = memo(function CommandOption({
         role="option"
         aria-selected={selected}
         variant="ghost"
-        className={`relative min-w-0 flex-1 justify-between gap-2 rounded-[var(--radius-control)] border border-transparent px-2.5 text-xs ${selected ? 'bg-surface-selection text-ink-primary before:pointer-events-none before:absolute before:left-[2px] before:top-1/2 before:h-4 before:w-[2px] before:-translate-y-1/2 before:rounded-[var(--radius-pill)] before:bg-ink-accent' : 'text-ink-secondary hover:bg-control-hover hover:text-ink-primary'}`}
+        className={`relative min-w-0 flex-1 justify-between gap-2 rounded-[var(--radius-control)] border border-transparent px-2.5 text-xs ${selected ? 'bg-surface-selection text-ink-primary before:pointer-events-none before:absolute before:start-[2px] before:top-1/2 before:h-4 before:w-[2px] before:-translate-y-1/2 before:rounded-[var(--radius-pill)] before:bg-ink-accent' : 'text-ink-secondary hover:bg-control-hover hover:text-ink-primary'}`}
         onClick={() => run(command)}
       >
         <span className="flex min-w-0 items-center gap-2 truncate">
@@ -466,13 +466,13 @@ export function CommandPalette({
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-2">
-          <div className="relative flex items-center rounded-[var(--radius-control)] border border-border-default bg-surface-l2 focus-within:ring-2 focus-within:ring-ring">
+          <div className="relative flex items-center rounded-[var(--radius-control)] border border-border-default bg-surface-l2 has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-border-focus">
             <Search
               aria-hidden="true"
-              className="pointer-events-none ml-3 size-3.5 shrink-0 text-ink-tertiary"
+              className="pointer-events-none ms-3 size-3.5 shrink-0 text-ink-tertiary"
             />
             {activeScopeChip && (
-              <span className="ml-1.5 inline-flex shrink-0 items-center gap-1 rounded-full border border-primary/40 bg-primary/15 px-2 py-0.5 text-micro font-medium text-ink-primary">
+              <span className="ms-1.5 inline-flex shrink-0 items-center gap-1 rounded-full border border-primary/40 bg-primary/15 px-2 py-0.5 text-micro font-medium text-ink-primary">
                 <span>{activeScopeChip.label}</span>
                 <button
                   type="button"
@@ -485,7 +485,7 @@ export function CommandPalette({
               </span>
             )}
             <Input
-              className="border-0 bg-transparent pl-2 shadow-none focus-visible:ring-0"
+              className="border-0 bg-transparent ps-2 shadow-none focus-visible:shadow-none focus-visible:outline-none"
               aria-label="Search commands"
               placeholder={
                 activeScopeChip
@@ -544,7 +544,7 @@ export function CommandPalette({
             />
           </div>
           <div
-            className="flex flex-wrap items-center gap-1"
+            className="grid grid-cols-2 gap-1 min-[400px]:grid-cols-4"
             role="group"
             aria-label="Search scopes"
           >
@@ -668,7 +668,7 @@ export function CommandPalette({
           <span className="hidden sm:inline">
             # Threads · @ Projects · pr: · issue: · auto: · setting:
           </span>
-          <span className="ml-auto">Esc Close</span>
+          <span className="ms-auto">Esc Close</span>
         </div>
       </DialogContent>
     </Dialog>

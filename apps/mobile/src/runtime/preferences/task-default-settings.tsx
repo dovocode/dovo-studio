@@ -46,6 +46,7 @@ import {
 } from '@dovo/protocol'
 import { useApplicationState } from '../state/application-state'
 import { useRuntime } from '../connection/provider'
+import { connectionStatusText } from '../connection/runtime-support'
 import { useAction } from '../../ui/controls/use-action'
 import { Text } from '../../ui/content/text'
 import { SettingsChoice as Choice } from '../../screens/settings-controls'
@@ -110,7 +111,8 @@ function TaskDefaultSettingsForm({
 
   const { styles } = useTheme()
 
-  const { connected, call, snapshot, overviews } = useRuntime()
+  const runtime = useRuntime()
+  const { connected, call, snapshot, overviews } = runtime
   const { busy, error, act } = useAction()
   const [settings, setSettings] = useApplicationState<
     typeof scopedSettingsResultSchema.Type | null
@@ -238,9 +240,11 @@ function TaskDefaultSettingsForm({
           </Text>
           {!connected && (
             <Text accessibilityRole="alert" style={styles.muted}>
-              <InterfaceText>
-                {'This computer is offline. Reconnect to load and save defaults.'}
-              </InterfaceText>
+              {connectionStatusText(
+                runtime,
+                uiText,
+                uiText('This computer is offline. Reconnect to load and save defaults.'),
+              )}
             </Text>
           )}
           {connected && !settings && !loadError && (

@@ -86,7 +86,8 @@ function LocalModelScorecard() {
   const [sortKey, setSortKey] = useState<ScorecardSortKey>('runs')
   const [sortDir, setSortDir] = useState<SortDirection>('desc')
   const [loading, setLoading] = useState(false)
-  const [error, setError] = useState('')
+  const [failed, setFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
   const sortedRows = useMemo(
     () => sortScorecardRows(rows, sortKey, sortDir),
     [rows, sortKey, sortDir],
@@ -104,13 +105,13 @@ function LocalModelScorecard() {
     if (!connected) return
     let active = true
     setLoading(true)
-    setError('')
+    setFailed(false)
     void request('/api/analytics/model-scorecard', undefined, modelScorecardSchema, 'GET')
       .then((res) => {
         if (active) setRows(res.scorecard)
       })
-      .catch((cause: unknown) => {
-        if (active) setError(cause instanceof Error ? cause.message : String(cause))
+      .catch(() => {
+        if (active) setFailed(true)
       })
       .finally(() => {
         if (active) setLoading(false)
@@ -118,14 +119,17 @@ function LocalModelScorecard() {
     return () => {
       active = false
     }
-  }, [connected, request])
-  if (!connected || (!rows.length && !loading && !error)) return null
+  }, [connected, request, attempt])
+  if (!connected || (!rows.length && !loading && !failed)) return null
   return (
     <SettingsGroup title={uiText('Local model scorecard')}>
-      {error ? (
-        <p role="alert" className="p-4 text-xs text-destructive">
-          {error}
-        </p>
+      {failed ? (
+        <div className="flex items-center justify-between gap-2 p-4 text-xs">
+          <p role="alert">Couldn’t load model usage from this computer.</p>
+          <Button size="sm" variant="outline" onClick={() => setAttempt((value) => value + 1)}>
+            {uiText('Retry')}
+          </Button>
+        </div>
       ) : loading && !rows.length ? (
         <p className="p-4 text-xs text-muted-foreground">Loading scorecard…</p>
       ) : (
@@ -439,7 +443,10 @@ export default function UsageSettings() {
     setPaceAlertThreshold(next)
     savePaceAlertThreshold(next)
   }
-  const startable = useStartableProviders(hosts, showTotals)
+  const { providers: startable, refresh: refreshProviders } = useStartableProviders(
+    hosts,
+    showTotals,
+  )
   const disabledRows = useMemo(
     () =>
       new Set(
@@ -530,7 +537,10 @@ export default function UsageSettings() {
           <Button
             variant="outline"
             disabled={busy || !hosts.some((entry) => entry.connected)}
-            onClick={refresh}
+            onClick={() => {
+              refresh()
+              if (showTotals) refreshProviders()
+            }}
           >
             {busy ? uiText('Refreshing…') : uiText('Refresh')}
           </Button>
@@ -824,8 +834,8 @@ export default function UsageSettings() {
                                 className="relative mt-2 h-2 overflow-hidden rounded-full bg-muted"
                               >
                                 <div
-                                  className={`h-full rounded-full transition-[width] duration-150 motion-reduce:transition-none ${remaining <= 10 ? 'bg-destructive' : remaining <= 25 ? 'bg-status-warning' : 'bg-primary'}`}
-                                  style={{ width: `${remaining}%` }}
+                                  className={`h-full w-full origin-left rounded-full transition-transform duration-150 motion-reduce:transition-none ${remaining <= 10 ? 'bg-destructive' : remaining <= 25 ? 'bg-status-warning' : 'bg-primary'}`}
+                                  style={{ transform: `scaleX(${remaining / 100})` }}
                                 />
                                 {pace && (
                                   <Tooltip>

@@ -254,6 +254,7 @@ export function WorkspacePowerToolsSettings() {
                   type="text"
                   value={offloadTargetId}
                   onChange={(e) => setOffloadTargetId(e.target.value)}
+                  aria-label="Peer runtime ID"
                   placeholder="Peer runtime ID"
                   className="h-7 w-36 px-2 text-xs"
                 />
@@ -261,6 +262,7 @@ export function WorkspacePowerToolsSettings() {
                   type="text"
                   value={offloadTargetLabel}
                   onChange={(e) => setOffloadTargetLabel(e.target.value)}
+                  aria-label="Computer label"
                   placeholder="Label (e.g., Mac Studio)"
                   className="h-7 flex-1 px-2 text-xs"
                 />
@@ -364,6 +366,7 @@ export function WorkspacePowerToolsSettings() {
                   type="text"
                   value={customLspId}
                   onChange={(e) => setCustomLspId(e.target.value)}
+                  aria-label="Language ID"
                   placeholder="Language ID (e.g. lua)"
                   className="h-7 w-32 px-2 text-xs"
                 />
@@ -371,6 +374,7 @@ export function WorkspacePowerToolsSettings() {
                   type="text"
                   value={customLspExt}
                   onChange={(e) => setCustomLspExt(e.target.value)}
+                  aria-label="File extension"
                   placeholder=".lua"
                   className="h-7 w-20 px-2 text-xs"
                 />
@@ -378,6 +382,7 @@ export function WorkspacePowerToolsSettings() {
                   type="text"
                   value={customLspCmd}
                   onChange={(e) => setCustomLspCmd(e.target.value)}
+                  aria-label="Language server command"
                   placeholder="Command (e.g. lua-language-server)"
                   className="h-7 flex-1 px-2 text-xs"
                 />

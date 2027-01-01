@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test'
 import type { Task } from '@dovo/protocol'
-import { dashboardActiveThreads, pipelineStatusDot } from './view'
+import { dashboardActiveThreads, pipelineStatusDot, taskStatusSignal } from './view'
 
 function makeTask(id: string, overrides: Partial<Task> = {}): Task {
   return {
@@ -28,6 +28,28 @@ describe('pipelineStatusDot (078-b2)', () => {
     expect(pipelineStatusDot('success')).toBe('bg-status-success')
     expect(pipelineStatusDot('failure')).toBe('bg-status-error')
     expect(pipelineStatusDot('cancelled')).toBe('bg-ink-tertiary')
+  })
+
+  it('keeps the warning color for pipelines that need attention, not ones that are running', () => {
+    for (const status of ['in_progress', 'queued', 'pending'])
+      expect(pipelineStatusDot(status)).toBe('bg-status-info')
+    expect(pipelineStatusDot('waiting')).toBe('bg-status-warning')
+  })
+})
+
+describe('taskStatusSignal', () => {
+  it('names every state the dot shows, with pending input first', () => {
+    const running = makeTask('t', { status: 'review', activeRunId: 'run' })
+    expect(taskStatusSignal(running, true)).toEqual({
+      dot: 'bg-status-warning',
+      label: 'Needs input',
+    })
+    expect(taskStatusSignal(running, false).label).toBe('Working')
+    expect(taskStatusSignal(makeTask('t', { status: 'failed' }), false)).toEqual({
+      dot: 'bg-status-error',
+      label: 'Failed',
+    })
+    expect(taskStatusSignal(makeTask('t', { status: 'cancelled' }), false).label).toBe('Stopped')
   })
 })
 

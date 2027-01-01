@@ -3,7 +3,7 @@ import { responses, runtimeComputerName, type RuntimeOverview } from '@dovo/prot
 import { useConfirmation } from '@dovo/studio-core'
 import { Button, Checkbox, SettingsGroup } from '@dovo/studio-ui'
 import { useState } from 'react'
-import { errorText } from '../computer-settings/apply-to-computers'
+import { errorText } from '../error-text'
 import { useSelectedWorkspace } from '../workspace-selector'
 import {
   formatExpiryCountdown,

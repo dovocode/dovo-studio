@@ -26,6 +26,7 @@ import {
   useSettingsDraft,
   type Agent,
 } from '@dovo/studio-core'
+import { errorText } from '@dovo/extension-tasks/error-text'
 import { useSelectedWorkspace } from './workspace-selector'
 import { useApplicationState } from '@dovo/studio-core/state'
 import {
@@ -179,7 +180,7 @@ export function AgentEditor({
           try {
             env = parseAgentEnvironment(environment)
           } catch (cause) {
-            setError(cause instanceof Error ? cause.message : String(cause))
+            setError(errorText(cause))
             return
           }
           const result = decodeResult(agentSchema, {
@@ -211,9 +212,7 @@ export function AgentEditor({
               setEnvironment(formatAgentEnvironment(result.data.env))
               onClose()
             })
-            .catch((cause: unknown) =>
-              setError(cause instanceof Error ? cause.message : String(cause)),
-            )
+            .catch((cause: unknown) => setError(errorText(cause)))
             .finally(() => {
               pending.current = false
               setBusy(false)

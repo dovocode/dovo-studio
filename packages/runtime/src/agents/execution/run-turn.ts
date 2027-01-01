@@ -95,7 +95,6 @@ import {
   permissionPolicyIssue,
   permissionPolicyWithinCeiling,
   effectivePermissionPolicy,
-  resolveTaskAgent,
   applyTurnSettings,
   turnSettingsMatchHarness,
   lockedTaskProvider,
@@ -526,21 +525,21 @@ export class TaskTurnRunner {
           pullRequestWatchingEnabled && this.pullRequestBabysittingEnabled()
         const pipelineWatchingEnabled = this.pipelineWatchingEnabled()
         const linkedProjectsEnabled = this.linkedProjectsEnabled()
-        const defaultAgent = resolveTaskAgent(task, this.store.get().agents)
+        const defaultAgent = this.store.taskAgent(task)
+        if (!defaultAgent) throw new HttpError(400, 'Choose a harness or agent first')
         const settings = task.runAttempt?.turnSettings
-        if (settings && defaultAgent && !turnSettingsMatchHarness(settings, defaultAgent))
+        if (settings && !turnSettingsMatchHarness(settings, defaultAgent))
           throw new HttpError(
             409,
             'The queued model belongs to a different harness. Restore the original harness before continuing.',
           )
-        const selectedAgent = defaultAgent && applyTurnSettings(defaultAgent, settings)
-        if (!selectedAgent) throw new HttpError(400, 'Choose a harness or agent first')
+        const selectedAgent = applyTurnSettings(defaultAgent, settings)
         this.registry.authorize(selectedAgent)
         if (task.sideThread) {
           const parent = this.store
             .get()
             .tasks.find((item) => item.id === task.sideThread?.parentTaskId)
-          const parentAgent = parent && resolveTaskAgent(parent, this.store.get().agents)
+          const parentAgent = parent && this.store.taskAgent(parent)
           if (
             !permissionPolicyWithinCeiling(task.sideThread.permissionCeiling, selectedAgent) ||
             !parentAgent ||
@@ -568,7 +567,7 @@ export class TaskTurnRunner {
           : turnAgent
         const captureChanges = !task.delegation || configured.permission !== 'read-only'
         const captureGit = hasGit && captureChanges
-        const providerLock = lockedTaskProvider(task, this.store.get().agents)
+        const providerLock = lockedTaskProvider(task, [defaultAgent])
         if (providerLock && configured.provider !== providerLock)
           throw new HttpError(
             409,
@@ -1590,6 +1589,7 @@ export class TaskTurnRunner {
         let nativeSessionId = sessionId
         const acceptsNativeInteractions = () => {
           const current = this.store.get().tasks.find((task) => task.id === id)
+          const currentAgent = current && this.store.taskAgent(current)
           return (
             nativeSessionOpen &&
             !controller.signal.aborted &&
@@ -1609,12 +1609,9 @@ export class TaskTurnRunner {
               (awaitingHandoverAccept &&
                 current.activeRunId === turnId &&
                 pendingHandoverSessionId === nativeSessionId)) &&
-            resolveTaskAgent(current, this.store.get().agents)?.permission ===
-              selectedAgent.permission &&
-            resolveTaskAgent(current, this.store.get().agents)?.approvalPolicy ===
-              selectedAgent.approvalPolicy &&
-            resolveTaskAgent(current, this.store.get().agents)?.sandboxMode ===
-              selectedAgent.sandboxMode
+            currentAgent?.permission === selectedAgent.permission &&
+            currentAgent?.approvalPolicy === selectedAgent.approvalPolicy &&
+            currentAgent?.sandboxMode === selectedAgent.sandboxMode
           )
         }
         const activeSessionId = () => nativeSessionId ?? this.store.taskSummary(id).sessionId

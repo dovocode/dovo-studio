@@ -5,6 +5,7 @@ import type {
   TerminalRenderer,
 } from '../render-types'
 import { drawCell, drawCursor } from './scene'
+import { FAINT, faintOpacity } from '../contrast'
 
 export type Canvas2DLifecycle = {
   onSuspend?: () => void
@@ -19,8 +20,7 @@ const BOLD = 1,
   ITALIC = 2,
   UNDERLINE = 4,
   STRIKETHROUGH = 8,
-  INVISIBLE = 32,
-  FAINT = 128
+  INVISIBLE = 32
 
 const OPAQUE_COLOR = /^(#[0-9a-f]{3}|#[0-9a-f]{6}|rgb\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*\))$/i
 
@@ -325,7 +325,7 @@ export class Canvas2DPainter {
       if (this.font !== font) ctx.font = this.font = font
       if (this.unclipped(this.bounds(font, text), x, width, options.devicePixelRatio)) {
         if (this.fill !== cell.foreground) ctx.fillStyle = this.fill = cell.foreground
-        const alpha = flags & FAINT ? 0.5 : 1
+        const alpha = flags & FAINT ? faintOpacity(text, cell.foreground, cell.background) : 1
         if (this.alpha !== alpha) ctx.globalAlpha = this.alpha = alpha
         ctx.fillText(text, x, y + options.baseline)
         return

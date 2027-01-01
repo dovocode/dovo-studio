@@ -1,6 +1,7 @@
 import { surfaceCatalog } from './catalog'
 import { SurfaceErrorBoundary, SurfaceView } from './surface-view'
-import { actionErrorContext, disabledContext } from './surface-context'
+import { actionErrorContext, disabledContext, downloadContext } from './surface-context'
+import { ActionFeedback } from './basic-components'
 import { createRoot } from 'react-dom/client'
 import { App } from '@dovo/studio-ui/mcp-app-sdk'
 import type { MessageProcessor, ActionPayload } from '@a2ui/web_core'
@@ -54,21 +55,25 @@ function render() {
   root.render(
     <main>
       <p className="caption">Interactive workspace</p>
-      <actionErrorContext.Provider value={fail}>
-        <disabledContext.Provider
-          value={busy || loading || !!state?.submitted || !!state?.readOnly}
-        >
-          {processor &&
-            [...processor.model.surfacesMap.values()].map((surface) => (
-              <SurfaceErrorBoundary
-                key={surface.id}
-                resetKey={`${surface.id}:${state?.revision ?? 0}:${state?.draftVersion ?? 0}`}
-              >
-                <SurfaceView surface={surface} />
-              </SurfaceErrorBoundary>
-            ))}
-        </disabledContext.Provider>
-      </actionErrorContext.Provider>
+      <ActionFeedback error={error}>
+        <downloadContext.Provider value={app}>
+          <actionErrorContext.Provider value={fail}>
+            <disabledContext.Provider
+              value={busy || loading || !!state?.submitted || !!state?.readOnly}
+            >
+              {processor &&
+                [...processor.model.surfacesMap.values()].map((surface) => (
+                  <SurfaceErrorBoundary
+                    key={surface.id}
+                    resetKey={`${surface.id}:${state?.revision ?? 0}:${state?.draftVersion ?? 0}`}
+                  >
+                    <SurfaceView surface={surface} />
+                  </SurfaceErrorBoundary>
+                ))}
+            </disabledContext.Provider>
+          </actionErrorContext.Provider>
+        </downloadContext.Provider>
+      </ActionFeedback>
       {busy && <p role="status">Waiting for approval…</p>}
       {state?.submitted && (
         <p role="status">
@@ -83,7 +88,6 @@ function render() {
         </p>
       )}
       {state?.readOnly && <p className="caption">This thread is read-only.</p>}
-      {error && <p role="alert">{error}</p>}
       <div className="footer">
         <button
           className="secondary"

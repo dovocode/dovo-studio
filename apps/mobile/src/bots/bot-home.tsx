@@ -23,6 +23,7 @@ import {
 } from '@dovo/protocol'
 import { MobileBotAsksLedger } from './bot-asks-ledger'
 import { useRuntime } from '../runtime/connection/provider'
+import { unsupportedFeatureText } from '../runtime/connection/runtime-support'
 import { detailDraftStorage } from '../runtime/state/detail-draft-storage'
 import {
   computerDraftKey,
@@ -129,7 +130,8 @@ export function MobileBotHome({
   onOpenTask?: (taskId: string) => void
 }) {
   const uiText = useInterfaceText()
-  const { profile, snapshot, connected, call } = useRuntime()
+  const runtime = useRuntime()
+  const { profile, snapshot, connected, call } = runtime
   const { colors, styles } = useTheme()
   const newItem = useDetailDraft(
     newItemDrafts,
@@ -251,7 +253,11 @@ export function MobileBotHome({
     return (
       <View style={{ padding: 16 }}>
         <Text style={styles.muted}>
-          {uiText('Update this computer’s Dovo runtime to use Bot Home Work Items.')}
+          {unsupportedFeatureText(
+            runtime,
+            uiText('Update this computer’s Dovo runtime to use Bot Home Work Items.'),
+            uiText,
+          )}
         </Text>
       </View>
     )

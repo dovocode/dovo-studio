@@ -25,6 +25,7 @@ import {
 } from '@dovo/protocol'
 import { updateAppPreferences, useAppPreferences, useStudioHost } from '@dovo/studio-core'
 import { Button, Textarea } from '@dovo/studio-ui'
+import { usePairingKey } from '../runtime-pairing'
 import { useSelectedWorkspace } from '../workspace-selector'
 import { SettingRow, SettingsGroup, Toggle } from './layout'
 import { SettingsSelect } from './settings-select'
@@ -95,6 +96,11 @@ export function SpeechSettings() {
           entry.candidate.profileId === selectedRuntimeId,
       ) ?? null)
     : null
+  const remoteKey = usePairingKey(
+    selectedRemote?.profile ??
+      (connection && selectedRuntimeId ? { id: selectedRuntimeId, connection } : null),
+    selectedRemote?.candidate.runtimeId,
+  )
   const usingRemote = selectedRuntimeId !== null
 
   const [status, setStatus] = useState<DictationStatus | null>(null)
@@ -278,6 +284,7 @@ export function SpeechSettings() {
           )}
           {usingRemote ? (
             <RemoteDictationModelSettings
+              key={remoteKey}
               candidate={selectedRemote?.candidate ?? null}
               profile={selectedRemote?.profile ?? null}
               readRuntime={readRuntime}
@@ -514,8 +521,8 @@ export function SpeechSettings() {
                         className="h-2 overflow-hidden rounded-full bg-muted"
                       >
                         <div
-                          className="h-full rounded-full bg-primary transition-[width] duration-75"
-                          style={{ width: `${micLevel}%` }}
+                          className="h-full origin-left rounded-full bg-primary motion-safe:transition-transform motion-safe:duration-75 rtl:origin-right"
+                          style={{ transform: `scaleX(${micLevel / 100})` }}
                         />
                       </div>
                     </div>

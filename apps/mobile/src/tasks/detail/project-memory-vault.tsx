@@ -11,6 +11,7 @@ import {
 } from '@dovo/protocol'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useRuntime } from '../../runtime/connection/provider'
+import { connectionStatusText } from '../../runtime/connection/runtime-support'
 import { Text } from '../../ui/content/text'
 import { Action } from '../../ui/controls/action'
 import { SearchField } from '../../ui/controls/field'
@@ -29,6 +30,14 @@ const reindexResponseSchema = mutableStruct({
   indexed: Schema.Number,
 })
 
+type Assignment =
+  | { status: 'loading' }
+  | { status: 'loaded'; vault?: ClientVault }
+  | { status: 'failed'; message: string }
+type Search = { query: string; hits: KnowledgeSearchHit[]; error?: string }
+
+const failureMessage = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause))
+
 export function ProjectMemoryVault({
   repositoryId,
   showWhenQuiet = false,
@@ -37,7 +46,8 @@ export function ProjectMemoryVault({
   showWhenQuiet?: boolean
 }) {
   const uiText = useInterfaceText()
-  const { connected, call, snapshot } = useRuntime()
+  const runtime = useRuntime()
+  const { connected, call, snapshot } = runtime
   const { colors, styles, highContrast } = useTheme()
   const hairline = highContrast ? 1 : 0.5
 
@@ -45,40 +55,43 @@ export function ProjectMemoryVault({
   const searchSupported = snapshot?.knowledgeBrainGlobalSearchSupported === true
 
   const [expanded, setExpanded] = useState(false)
-  const [vault, setVault] = useState<ClientVault | null>(null)
+  const [assignment, setAssignment] = useState<Assignment>({ status: 'loading' })
+  const [retry, setRetry] = useState(0)
   const [query, setQuery] = useState('')
-  const [hits, setHits] = useState<KnowledgeSearchHit[]>([])
+  const [search, setSearch] = useState<Search>({ query: '', hits: [] })
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState('')
   const [error, setError] = useState('')
 
+  // Results of one project must never appear under another.
   useEffect(() => {
-    setVault(null)
-    setHits([])
     setQuery('')
+    setSearch({ query: '', hits: [] })
     setStatus('')
     setError('')
+  }, [call, repositoryId])
+
+  useEffect(() => {
+    setAssignment({ status: 'loading' })
     if (!connected || !vaultsSupported || !repositoryId) return
     let active = true
     void call('/api/client-vault', { command: { action: 'list' } }, clientVaultsListSchema)
       .then((res) => {
         if (!active) return
         const matched = res.vaults.find((entry) => entry.repositoryIds.includes(repositoryId))
-        setVault(matched ?? null)
+        setAssignment({ status: 'loaded', vault: matched })
       })
-      .catch(() => {})
+      .catch((cause: unknown) => {
+        if (active) setAssignment({ status: 'failed', message: failureMessage(cause) })
+      })
     return () => {
       active = false
     }
-  }, [call, connected, repositoryId, vaultsSupported])
+  }, [call, connected, repositoryId, vaultsSupported, retry])
 
+  const trimmed = query.trim()
   useEffect(() => {
-    const trimmed = query.trim()
-    if (!expanded || !connected || !searchSupported || !repositoryId || trimmed.length < 2) {
-      setHits([])
-      return
-    }
-    setHits([])
+    if (!expanded || !connected || !searchSupported || !repositoryId || trimmed.length < 2) return
     let active = true
     const timer = setTimeout(() => {
       void call(
@@ -88,17 +101,17 @@ export function ProjectMemoryVault({
         'GET',
       )
         .then((res) => {
-          if (active) setHits(res.hits)
+          if (active) setSearch({ query: trimmed, hits: res.hits })
         })
-        .catch(() => {
-          if (active) setHits([])
+        .catch((cause: unknown) => {
+          if (active) setSearch({ query: trimmed, hits: [], error: failureMessage(cause) })
         })
     }, 220)
     return () => {
       active = false
       clearTimeout(timer)
     }
-  }, [call, connected, expanded, query, repositoryId, searchSupported])
+  }, [call, connected, expanded, trimmed, repositoryId, searchSupported])
 
   const handleReindex = useCallback(async () => {
     if (!connected || !searchSupported || !repositoryId) return
@@ -113,7 +126,7 @@ export function ProjectMemoryVault({
       )
       setStatus(uiText('Indexed {value0} items.', { value0: String(res.indexed) }))
     } catch (cause: unknown) {
-      setError(cause instanceof Error ? cause.message : String(cause))
+      setError(failureMessage(cause))
     } finally {
       setBusy(false)
     }
@@ -121,6 +134,9 @@ export function ProjectMemoryVault({
 
   if (!repositoryId || (!vaultsSupported && !searchSupported)) return null
 
+  const vault = assignment.status === 'loaded' ? assignment.vault : undefined
+  const results = trimmed.length >= 2 && search.query === trimmed ? search : undefined
+  const hits = results?.hits ?? []
   const isStrictVault = Boolean(vault?.strictIsolation)
   if (!showWhenQuiet && !isStrictVault) return null
 
@@ -190,7 +206,25 @@ export function ProjectMemoryVault({
             gap: 8,
           }}
         >
-          {vaultsSupported && (
+          {vaultsSupported && assignment.status === 'loading' && (
+            <Text style={[styles.muted, { fontSize: 12 }]}>
+              {connected ? uiText('Loading…') : connectionStatusText(runtime, uiText)}
+            </Text>
+          )}
+          {vaultsSupported && assignment.status === 'failed' && (
+            <>
+              <Text accessibilityRole="alert" style={{ color: colors.error, fontSize: 12 }}>
+                {assignment.message}
+              </Text>
+              <Action
+                secondary
+                disabled={!connected}
+                label={uiText('Retry')}
+                onPress={() => setRetry((value) => value + 1)}
+              />
+            </>
+          )}
+          {vaultsSupported && assignment.status === 'loaded' && (
             <View style={{ gap: 2 }}>
               <Text style={[styles.text, { fontSize: 13, fontWeight: '600' }]}>
                 {vault ? vault.name : uiText('No client vault assigned')}
@@ -240,10 +274,21 @@ export function ProjectMemoryVault({
                   ))}
                 </View>
               )}
-              {query.trim().length >= 2 && hits.length === 0 && (
-                <Text style={[styles.muted, { fontSize: 12 }]}>
-                  {uiText('No matching memory entries yet.')}
+              {results?.error ? (
+                <Text accessibilityRole="alert" style={{ color: colors.error, fontSize: 12 }}>
+                  {results.error}
                 </Text>
+              ) : (
+                trimmed.length >= 2 &&
+                !hits.length && (
+                  <Text style={[styles.muted, { fontSize: 12 }]}>
+                    {results
+                      ? uiText('No matching memory entries yet.')
+                      : connected
+                        ? uiText('Searching…')
+                        : connectionStatusText(runtime, uiText)}
+                  </Text>
+                )
               )}
               <Action
                 secondary

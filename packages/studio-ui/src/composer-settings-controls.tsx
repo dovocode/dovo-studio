@@ -117,7 +117,8 @@ export function ComposerSettingsControls({
     value.provider === 'claude'
       ? claudeAutoLimits.get(agentId ? `agent:${agentId}` : 'harness:claude')
       : undefined
-  const { catalog, loading, error: catalogError } = useHarnessCatalog(value, !disabled)
+  const { catalog, liveCatalog, loading, error: catalogError } = useHarnessCatalog(value, !disabled)
+  const options = loading || catalogError ? null : liveCatalog
   const selected =
     catalog?.models.find((model) => model.id === value.model) ??
     (!value.model ? catalog?.models.find((model) => model.isDefault) : undefined)
@@ -125,7 +126,7 @@ export function ComposerSettingsControls({
   const AccessIcon = accessIcon[value.permission]
   const locked = disabled
   const itemClass =
-    'relative flex cursor-default select-none items-center rounded-[var(--radius-inner)] py-1.5 pl-3 pr-8 text-[length:var(--type-label-control-size)] text-ink-primary outline-none transition-colors duration-[var(--motion-instant)] focus:bg-control-active/65 data-[checked]:bg-surface-selection data-[disabled]:pointer-events-none data-[disabled]:text-ink-disabled'
+    'relative flex cursor-default select-none items-center rounded-[var(--radius-inner)] py-1.5 ps-3 pe-8 text-[length:var(--type-label-control-size)] text-ink-primary outline-none transition-colors duration-[var(--motion-instant)] focus:bg-control-active/65 data-[checked]:bg-surface-selection data-[disabled]:pointer-events-none data-[disabled]:text-ink-disabled'
   const availableAccessModes = selectableAccessModes(
     value.permission,
     value.provider,
@@ -219,7 +220,7 @@ export function ComposerSettingsControls({
                           : mode.description}
                     </span>
                   </span>
-                  <DropdownMenu.ItemIndicator className="absolute right-3">
+                  <DropdownMenu.ItemIndicator className="absolute end-3">
                     <Check className="size-3.5" />
                   </DropdownMenu.ItemIndicator>
                 </DropdownMenu.RadioItem>
@@ -249,12 +250,12 @@ export function ComposerSettingsControls({
               className={itemClass}
             >
               {uiText('Approval policy')}
-              <span className="ml-auto pl-3 text-xs text-muted-foreground">
+              <span className="ms-auto ps-3 text-xs text-muted-foreground">
                 {value.approvalPolicy
                   ? approvalPolicyNames[value.approvalPolicy]
                   : uiText('Inherit')}
               </span>
-              <ChevronRight className="absolute right-2 size-3" />
+              <ChevronRight className="absolute end-2 size-3 rtl:rotate-180" />
             </DropdownMenu.SubTrigger>
             <DropdownMenu.SubContent
               sideOffset={8}
@@ -279,7 +280,7 @@ export function ComposerSettingsControls({
                   className={itemClass}
                 >
                   Inherit from access mode
-                  <DropdownMenu.ItemIndicator className="absolute right-3">
+                  <DropdownMenu.ItemIndicator className="absolute end-3">
                     <Check size={14} />
                   </DropdownMenu.ItemIndicator>
                 </DropdownMenu.RadioItem>
@@ -299,7 +300,7 @@ export function ComposerSettingsControls({
                       : aboveParent({ ...value, approvalPolicy: id })
                         ? ' · Above parent access'
                         : ''}
-                    <DropdownMenu.ItemIndicator className="absolute right-3">
+                    <DropdownMenu.ItemIndicator className="absolute end-3">
                       <Check size={14} />
                     </DropdownMenu.ItemIndicator>
                   </DropdownMenu.RadioItem>
@@ -317,10 +318,10 @@ export function ComposerSettingsControls({
               className={itemClass}
             >
               {uiText('Sandbox')}
-              <span className="ml-auto pl-3 text-xs text-muted-foreground">
+              <span className="ms-auto ps-3 text-xs text-muted-foreground">
                 {value.sandboxMode ? sandboxModeNames[value.sandboxMode] : uiText('Inherit')}
               </span>
-              <ChevronRight className="absolute right-2 size-3" />
+              <ChevronRight className="absolute end-2 size-3 rtl:rotate-180" />
             </DropdownMenu.SubTrigger>
             <DropdownMenu.SubContent
               sideOffset={8}
@@ -343,7 +344,7 @@ export function ComposerSettingsControls({
                   className={itemClass}
                 >
                   Inherit from access mode
-                  <DropdownMenu.ItemIndicator className="absolute right-3">
+                  <DropdownMenu.ItemIndicator className="absolute end-3">
                     <Check size={14} />
                   </DropdownMenu.ItemIndicator>
                 </DropdownMenu.RadioItem>
@@ -363,7 +364,7 @@ export function ComposerSettingsControls({
                       : aboveParent({ ...value, sandboxMode: id })
                         ? ' · Above parent access'
                         : ''}
-                    <DropdownMenu.ItemIndicator className="absolute right-3">
+                    <DropdownMenu.ItemIndicator className="absolute end-3">
                       <Check size={14} />
                     </DropdownMenu.ItemIndicator>
                   </DropdownMenu.RadioItem>
@@ -404,7 +405,7 @@ export function ComposerSettingsControls({
         settings={
           <ComposerEffortColumn
             value={value}
-            catalog={catalog}
+            catalog={options}
             automatic={automatic}
             modes={!modelOnly}
             difficulty={modelSelectionDifficulty}
@@ -421,7 +422,7 @@ export function ComposerSettingsControls({
               {!automatic && (
                 <ComposerPickerSpeed
                   value={value}
-                  catalog={catalog}
+                  catalog={options}
                   onChange={onChange}
                   disabled={disabled}
                 />
@@ -432,7 +433,7 @@ export function ComposerSettingsControls({
               {!automatic && (
                 <ComposerPickerDaybreak
                   value={value}
-                  catalog={catalog}
+                  catalog={options}
                   onChange={onChange}
                   disabled={disabled}
                 />

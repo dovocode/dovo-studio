@@ -802,7 +802,7 @@ window.hosts=[
   host('studio','Mac Studio'),
   host('laptop','Travel laptop with a long computer name'),
   host('old','Build server',{snapshot:snapshot(false)}),
-  host('away','Home NAS',{connected:false}),
+  host('away','Home NAS',{connected:false,error:'Timed out'}),
 ];
 window.hosts[0].snapshot=snapshot(true,{scopedSettings:{shared:[],environment:{taskDefaults:{modelSelection:'smart'}}}});
 window.setHost=(id,update)=>{window.hosts=window.hosts.map(entry=>entry.profile.id===id?update(entry):entry);window.publish()};
@@ -1119,7 +1119,9 @@ try {
   assert.match(await runsOn.getAttribute('aria-label'), /^Runs on Travel laptop/)
 
   // Offline: retry waits and the request is kept.
-  await page.evaluate(() => window.setHost('laptop', (entry) => ({ ...entry, connected: false })))
+  await page.evaluate(() =>
+    window.setHost('laptop', (entry) => ({ ...entry, connected: false, error: 'Timed out' })),
+  )
   await page
     .getByText(
       'Reconnect Travel laptop with a long computer name to retry. Your request is kept.',
@@ -1233,7 +1235,7 @@ try {
     .getByRole('button', { name: 'New Bot', exact: true })
     .waitFor({ state: 'detached' })
   await page.evaluate(() => {
-    window.setHost('studio', (entry) => ({ ...entry, connected: false }))
+    window.setHost('studio', (entry) => ({ ...entry, connected: false, error: 'Timed out' }))
     window.showScreen(true)
   })
   await page.getByRole('banner').getByRole('button', { name: 'New Bot', exact: true }).click()
@@ -1268,7 +1270,9 @@ try {
 
   // A selected computer that stops being ready shows why. Nothing switches or sends silently.
   const sent = all.length
-  await page.evaluate(() => window.setHost('studio', (entry) => ({ ...entry, connected: true })))
+  await page.evaluate(() =>
+    window.setHost('studio', (entry) => ({ ...entry, connected: true, error: null })),
+  )
   await page.getByRole('banner').getByRole('button', { name: 'New Bot', exact: true }).click()
   await page.getByLabel('Bot name', { exact: true }).fill('Waiting Bot')
   await page.getByLabel('Role', { exact: true }).fill('Assistant')
@@ -1357,12 +1361,12 @@ try {
       .click()
     assert.match(await scoped.getAttribute('aria-label'), /^Runs on Mac Studio, Online/)
     await view.page.evaluate(() =>
-      window.setHost('studio', (entry) => ({ ...entry, connected: false })),
+      window.setHost('studio', (entry) => ({ ...entry, connected: false, error: 'Timed out' })),
     )
     await view.page.getByText('Reconnect this computer to create a Bot.', { exact: true }).waitFor()
     assert.match(await scoped.getAttribute('aria-label'), /^Runs on Mac Studio, Offline/)
     await view.page.evaluate(() =>
-      window.setHost('studio', (entry) => ({ ...entry, connected: true })),
+      window.setHost('studio', (entry) => ({ ...entry, connected: true, error: null })),
     )
 
     // A late success after the computer was paired again cannot route through the new pairing.
@@ -1504,7 +1508,7 @@ try {
     await view.page.evaluate(() => window.showScreen(false))
     await view.page.locator('[data-modal]').waitFor({ state: 'detached' })
     await view.page.evaluate(() => {
-      window.setHost('studio', (entry) => ({ ...entry, connected: false }))
+      window.setHost('studio', (entry) => ({ ...entry, connected: false, error: 'Timed out' }))
       window.showScreen(true)
     })
     await view.page
@@ -1516,7 +1520,7 @@ try {
       .getByRole('button', { name: 'Discard and allow a new request', exact: true })
       .click()
     await view.page.evaluate(() =>
-      window.setHost('studio', (entry) => ({ ...entry, connected: true })),
+      window.setHost('studio', (entry) => ({ ...entry, connected: true, error: null })),
     )
     await view.page.getByLabel('Bot name', { exact: true }).fill('New Bot')
     await view.page.getByRole('button', { name: 'Create Bot', exact: true }).click()

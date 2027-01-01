@@ -2,7 +2,7 @@ import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useConfirmation } from '@dovo/studio-core'
 import { Checkbox, MessageResponse, SearchField } from '@dovo/studio-ui'
 import { Download, Eye, FolderTree, Trash2, Upload } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import {
   groupMemoryEntriesByPrefix,
   inspectMemoryNoteSize,
@@ -85,6 +85,7 @@ function MemorySettings() {
   const importInputRef = useRef<HTMLInputElement>(null)
   const loadGeneration = useRef(0)
   const noteRef = useRef<HTMLTextAreaElement>(null)
+  const noteId = useId()
   const dirty = editing ? content !== editing.content : !!key || !!content
   useSettingsDraft(dirty, busy)
   const confirm = useConfirmation(JSON.stringify([selection, editing?.key, key, content, busy]))
@@ -792,42 +793,41 @@ function MemorySettings() {
             placeholder="e.g. testing-conventions"
           />
         </FormField>
-        <FormField label="Note">
-          <div className="space-y-2">
-            <div className="flex justify-end">
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                className="h-6.5 gap-1 px-2 text-xs"
-                aria-pressed={previewMarkdown}
-                onClick={() => setPreviewMarkdown((value) => !value)}
-              >
-                <Eye aria-hidden="true" className="size-3" />
-                {previewMarkdown ? 'Edit Markdown' : 'Preview Markdown'}
-              </Button>
-            </div>
-            {previewMarkdown ? (
-              <div className="min-h-28 rounded-md border border-border-hairline bg-background p-3 text-xs">
-                {content.trim() ? (
-                  <MessageResponse>{content}</MessageResponse>
-                ) : (
-                  <p className="italic text-muted-foreground">Nothing to preview yet.</p>
-                )}
-              </div>
-            ) : (
-              <Textarea
-                aria-label="Note"
-                ref={noteRef}
-                value={content}
-                disabled={disabled || (!target.registered && !editing)}
-                onChange={(event) => setContent(event.currentTarget.value)}
-                maxLength={16000}
-                rows={5}
-              />
-            )}
+        <div className="space-y-2 text-xs font-medium text-muted-foreground">
+          <div className="flex items-center justify-between gap-2">
+            <label htmlFor={previewMarkdown ? undefined : noteId}>Note</label>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="h-6.5 gap-1 px-2 text-xs"
+              aria-pressed={previewMarkdown}
+              onClick={() => setPreviewMarkdown((value) => !value)}
+            >
+              <Eye aria-hidden="true" className="size-3" />
+              {previewMarkdown ? 'Edit Markdown' : 'Preview Markdown'}
+            </Button>
           </div>
-        </FormField>
+          {previewMarkdown ? (
+            <div className="min-h-28 rounded-md border border-border-hairline bg-background p-3 text-xs">
+              {content.trim() ? (
+                <MessageResponse>{content}</MessageResponse>
+              ) : (
+                <p className="italic text-muted-foreground">Nothing to preview yet.</p>
+              )}
+            </div>
+          ) : (
+            <Textarea
+              id={noteId}
+              ref={noteRef}
+              value={content}
+              disabled={disabled || (!target.registered && !editing)}
+              onChange={(event) => setContent(event.currentTarget.value)}
+              maxLength={16000}
+              rows={5}
+            />
+          )}
+        </div>
         <p className="text-xs text-muted-foreground">
           Save durable preferences, decisions and useful facts. Avoid credentials, secrets and
           temporary progress. Notes remain after threads are deleted.

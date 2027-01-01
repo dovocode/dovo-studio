@@ -64,12 +64,15 @@ export function settingCopyTargets(
   setting: SettingSourceSetting,
 ): SettingCopyTarget[] {
   return computers.flatMap(({ id, name, connected, snapshot }) => {
+    // Without a live workspace, a project or agent is unknown rather than missing.
+    const online = connected && !!snapshot
     const repository = matchingRepository(snapshot?.workspace.repositories, setting.repository)
-    if (setting.repository && !repository) return []
+    if (setting.repository && !repository && (online || !setting.repository.gitIdentity)) return []
     const rows = settingLayers(snapshot?.defaults, repository, setting.field)
     const stored = rows.find((row) => row.scope === setting.scope)?.value
     const portable = portableValue(setting, stored)
     const missingAgent =
+      online &&
       agentIdFields.includes(setting.field.key) &&
       !!setting.value &&
       !snapshot?.workspace.agents.some((agent) => agent.id === setting.value)
@@ -78,7 +81,7 @@ export function settingCopyTargets(
         computerId: id,
         computerName: name,
         repositoryId: repository?.id,
-        connected,
+        connected: online,
         supported: snapshot?.settingsScopesSupported === true,
         managedByPolicy:
           missingAgent || !!managedSettingReason(snapshot?.managedPolicy, setting.field),

@@ -180,7 +180,7 @@ export function AutomationActionCard({ task, action }: { task: Task; action: Thr
       className="my-3 grid min-w-0 gap-3 rounded-xl border bg-card p-4 text-sm"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="font-semibold">{current.title}</h3>
+        <h2 className="font-semibold">{current.title}</h2>
         <span className="text-xs text-muted-foreground">
           {sent ? 'Started' : `Automation · ${snapshot.workflow.name}`}
         </span>

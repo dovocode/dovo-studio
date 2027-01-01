@@ -1,3 +1,4 @@
+import { errorText } from '@dovo/extension-tasks/error-text'
 import { SecretReferenceCheck as ReferenceCheck } from '@dovo/studio-ui'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useState } from 'react'
@@ -289,9 +290,7 @@ export function SecretEnvironmentEditor({
               setStatus('')
               void onRefresh()
                 .then(() => setStatus('References will be read again on the next launch.'))
-                .catch((cause: unknown) =>
-                  setError(cause instanceof Error ? cause.message : String(cause)),
-                )
+                .catch((cause: unknown) => setError(errorText(cause)))
                 .finally(() => setRefreshing(false))
             }}
           >

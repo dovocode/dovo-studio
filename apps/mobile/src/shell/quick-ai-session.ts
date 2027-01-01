@@ -5,6 +5,7 @@ import {
   quickAiHistoryLimit,
   quickAiRequestSchema,
   quickAiTextLimit,
+  runtimeReachability,
   type QuickAiModel,
   type QuickAiRequest,
   type RuntimeOverview,
@@ -159,6 +160,7 @@ export type QuickAiSeed = {
 
 export type QuickAiRuntimeAvailability =
   | { readonly status: 'no-runtime' }
+  | { readonly status: 'connecting'; readonly runtimeName: string }
   | { readonly status: 'offline'; readonly runtimeName: string }
   | { readonly status: 'unsupported'; readonly runtimeName: string }
   | { readonly status: 'supported'; readonly runtimeName: string }
@@ -364,11 +366,16 @@ export function quickAiRuntimeAvailability(
 ): QuickAiRuntimeAvailability {
   if (!overview) return { status: 'no-runtime' }
   const runtimeName = overview.profile.name
+  const reachability = runtimeReachability(overview)
+  // A saved workspace can predate an update, so only a connected computer is known to be too old.
+  if (reachability === 'connecting') {
+    return { status: 'connecting', runtimeName }
+  }
+  if (reachability === 'offline') {
+    return { status: 'offline', runtimeName }
+  }
   if (overview.snapshot && overview.snapshot.quickAiSupported !== true) {
     return { status: 'unsupported', runtimeName }
-  }
-  if (!overview.connected) {
-    return { status: 'offline', runtimeName }
   }
   return { status: 'supported', runtimeName }
 }

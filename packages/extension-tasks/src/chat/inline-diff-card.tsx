@@ -32,8 +32,8 @@ export function InlineDiffCard({
         {onAddToChat && (
           <Button
             type="button"
-            size="sm"
-            variant="ghost"
+            size="xs"
+            variant="outline"
             onClick={() =>
               onAddToChat(`Regarding ${fileName}:\n\`\`\`diff\n${diffText.slice(0, 2000)}\n\`\`\``)
             }

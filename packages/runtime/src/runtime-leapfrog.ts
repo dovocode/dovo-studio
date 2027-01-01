@@ -15,6 +15,11 @@ import {
   distillThreadToSkillMarkdown,
   harnessSwitchRequestSchema,
   parseVoiceTriageCommand,
+  narrowerPermissionLimits,
+  permissionPolicyWithinCeiling,
+  resolveDefaultPermissionPolicy,
+  resolveDelegatedPermission,
+  type PermissionPolicy,
   resolveSnoozePreset,
   selectComputeOffloadTarget,
   shouldBubbleBotThreadToInbox,
@@ -22,10 +27,13 @@ import {
   visualFixAnnotationSchema,
   type ComputeOffloadRule,
   type HarnessSwitchRecord,
+  type HarnessSwitchRequest,
+  type Agent,
   type LocalEvalCase,
   type MergeTrainRecord,
   type MergeTrainStep,
   type ThreadResumeRecap,
+  type Task,
   type TaskHarness,
   type TriageDeckItem,
   type TriageSnoozePreset,
@@ -41,11 +49,50 @@ import {
 import { refreshTaskChanges } from './scm/git/task-changes.js'
 import { studioPeers } from './studio/peers.js'
 
-type StoredSwitch = HarnessSwitchRecord & { previousHarness?: TaskHarness }
+function switchTarget(
+  task: Task,
+  agents: Agent[],
+  input: HarnessSwitchRequest,
+  harness?: TaskHarness,
+) {
+  const { targetAgentId, targetProvider, targetModel } = input
+  if (targetAgentId) {
+    const preset = agents.find((agent) => agent.id === targetAgentId)
+    if (!preset) throw new HttpError(404, `Target agent "${targetAgentId}" not found.`)
+    if (!harness) return preset
+    if (harness.provider !== preset.provider)
+      throw new HttpError(400, 'The selected configuration uses another harness')
+    return { ...harness, id: preset.id, name: preset.name }
+  }
+  if (harness) return { ...harness, id: '', name: harness.provider }
+  if (targetProvider) {
+    const matching = agents.filter((agent) => agent.provider === targetProvider)
+    const target = matching.find((agent) => agent.model === targetModel) ?? matching[0]
+    if (!target)
+      throw new HttpError(404, `No configured agent matches provider "${targetProvider}".`)
+    return target
+  }
+  const alternate = agents.find((agent) =>
+    task.agentId ? agent.id !== task.agentId : agent.provider !== task.harness?.provider,
+  )
+  if (!alternate)
+    throw new HttpError(400, 'No alternate target agent/harness is configured to switch to.')
+  return alternate
+}
+
+function withoutModelOverride(overrides: Task['agentOverrides']) {
+  const { model: _model, ...rest } = overrides ?? {}
+  return Object.keys(rest).length ? rest : undefined
+}
+
+type StoredSwitch = HarnessSwitchRecord & {
+  previousHarness?: TaskHarness
+  previousOverrides?: Task['agentOverrides'] | null
+}
 
 function readSwitch(payload: string) {
-  const { previousHarness, ...record } = JSON.parse(payload) as StoredSwitch
-  return { previousHarness, record }
+  const { previousHarness, previousOverrides, ...record } = JSON.parse(payload) as StoredSwitch
+  return { previousHarness, previousOverrides, record }
 }
 
 type MergeBackup = { before: string | null; mergedHash: string | null }
@@ -128,43 +175,19 @@ export class LeapfrogStore {
   switchThreadHarness(
     s: Services,
     raw: unknown,
+    explicitHarness?: TaskHarness,
+    ceiling?: PermissionPolicy,
   ): { record: HarnessSwitchRecord; handoffPrompt: string } {
     const input = decode(harnessSwitchRequestSchema, unwrapCommand(raw))
     const task = s.store.task(input.taskId)
-    const workspace = s.store.get()
-
-    let targetAgentId = input.targetAgentId
-    if (!targetAgentId && input.targetProvider) {
-      const exactMatch = input.targetModel
-        ? workspace.agents.find(
-            (agent) => agent.provider === input.targetProvider && agent.model === input.targetModel,
-          )
-        : undefined
-      const providerMatch =
-        exactMatch ?? workspace.agents.find((agent) => agent.provider === input.targetProvider)
-      if (!providerMatch) {
-        throw new HttpError(404, `No configured agent matches provider "${input.targetProvider}".`)
-      }
-      targetAgentId = providerMatch.id
-    }
-    if (!targetAgentId) {
-      const fallback = workspace.agents.find((agent) => agent.id !== task.agentId)
-      targetAgentId = fallback?.id
-    }
-    if (!targetAgentId) {
-      throw new HttpError(400, 'No alternate target agent/harness is configured to switch to.')
-    }
-
-    const targetAgent = workspace.agents.find((agent) => agent.id === targetAgentId)
-    if (!targetAgent) {
-      throw new HttpError(404, `Target agent "${targetAgentId}" not found.`)
-    }
-
+    const agents = s.store.agentsFor(task.repositoryId)
+    const targetAgent = switchTarget(task, agents, input, explicitHarness)
+    const targetAgentId = targetAgent.id
     const packet = buildHarnessHandoffPacket({
       taskId: task.id,
       title: task.title,
-      fromAgentId: task.agentId,
-      toAgentId: targetAgentId,
+      fromAgentId: task.agentId || task.harness?.provider || 'previous harness',
+      toAgentId: targetAgentId || targetAgent.provider,
       reason: input.reason,
       changedFiles: task.files.map((f) => f.path),
       recentMessages: task.messages,
@@ -174,6 +197,34 @@ export class LeapfrogStore {
     const now = new Date().toISOString()
     const hadModelOverride = task.agentOverrides?.model !== undefined
     const applyModelOverride = Boolean(input.targetModel) && input.targetModel !== targetAgent.model
+    const resetModel =
+      hadModelOverride &&
+      !applyModelOverride &&
+      (task.agentId !== targetAgentId || input.targetModel !== undefined)
+    let agentOverrides = task.agentOverrides
+    if (explicitHarness) agentOverrides = undefined
+    else if (applyModelOverride) agentOverrides = { ...agentOverrides, model: input.targetModel }
+    else if (resetModel) agentOverrides = withoutModelOverride(agentOverrides)
+
+    const access = resolveDefaultPermissionPolicy(targetAgent, agentOverrides)
+    const restrictAccess = ceiling && !permissionPolicyWithinCeiling(ceiling, access)
+    if (restrictAccess) {
+      if (explicitHarness)
+        throw new HttpError(403, 'Target harness exceeds this agent’s permissions')
+      const resolved = resolveDelegatedPermission(
+        ceiling,
+        targetAgent.provider,
+        narrowerPermissionLimits(ceiling, access),
+        access.permission,
+      )
+      if (!resolved.policy) throw new HttpError(resolved.status, resolved.error)
+      agentOverrides = {
+        ...agentOverrides,
+        permission: resolved.policy.permission,
+        approvalPolicy: resolved.policy.approvalPolicy ?? null,
+        sandboxMode: resolved.policy.sandboxMode ?? null,
+      }
+    }
     const record: HarnessSwitchRecord = {
       id: randomUUID(),
       taskId: task.id,
@@ -194,15 +245,8 @@ export class LeapfrogStore {
       s.store.updateTaskHistory(task.id, (current) => ({
         ...current,
         agentId: targetAgent.id,
-        harness: undefined,
-        ...(applyModelOverride
-          ? {
-              agentOverrides: {
-                ...current.agentOverrides,
-                model: input.targetModel,
-              },
-            }
-          : {}),
+        harness: explicitHarness,
+        agentOverrides,
         sessionId: undefined,
         providerLock: targetAgent.provider,
         harnessHandoff: {
@@ -229,7 +273,19 @@ export class LeapfrogStore {
           `INSERT INTO leapfrog_harness_switches (id, task_id, payload, created_at)
          VALUES (?, ?, ?, ?)`,
         )
-        .run(record.id, task.id, JSON.stringify({ ...record, previousHarness: task.harness }), now)
+        .run(
+          record.id,
+          task.id,
+          JSON.stringify({
+            ...record,
+            previousHarness: task.harness,
+            previousOverrides:
+              explicitHarness || resetModel || restrictAccess
+                ? (task.agentOverrides ?? null)
+                : undefined,
+          }),
+          now,
+        )
     })
     return { record, handoffPrompt: packet.handoffPrompt }
   }
@@ -243,7 +299,7 @@ export class LeapfrogStore {
       .prepare('SELECT payload FROM leapfrog_harness_switches WHERE id = ?')
       .get(switchId) as { payload: string } | undefined
     if (!row) throw new HttpError(404, 'Harness switch record not found.')
-    const { record, previousHarness } = readSwitch(row.payload)
+    const { record, previousHarness, previousOverrides } = readSwitch(row.payload)
     if (expectedTaskId && record.taskId !== expectedTaskId) {
       throw new HttpError(403, '[OUTSIDE_SCOPE] Harness switch record belongs to another thread.')
     }
@@ -261,7 +317,9 @@ export class LeapfrogStore {
     if (latest?.id !== switchId || s.store.task(record.taskId).agentId !== record.toAgentId)
       throw new HttpError(409, 'Only the latest active harness switch can be reverted.')
     s.store.transaction(() => {
-      const preset = s.store.get().agents.find((agent) => agent.id === record.fromAgentId)
+      const preset = s.store
+        .agentsFor(s.store.taskSummary(record.taskId).repositoryId)
+        .find((agent) => agent.id === record.fromAgentId)
       const fromAgent = previousHarness
         ? { provider: previousHarness.provider, name: preset?.name ?? previousHarness.provider }
         : preset
@@ -270,16 +328,14 @@ export class LeapfrogStore {
         if (record.targetModel !== undefined) {
           if (record.hadModelOverride) {
             nextOverrides = { ...current.agentOverrides, model: record.previousModelOverride }
-          } else if (current.agentOverrides) {
-            const { model: _removed, ...rest } = current.agentOverrides
-            nextOverrides = Object.keys(rest).length > 0 ? rest : undefined
-          }
+          } else nextOverrides = withoutModelOverride(current.agentOverrides)
         }
         return {
           ...current,
           agentId: record.fromAgentId,
           harness: previousHarness,
-          agentOverrides: nextOverrides,
+          agentOverrides:
+            previousOverrides === undefined ? nextOverrides : (previousOverrides ?? undefined),
           sessionId: record.previousSessionId,
           providerLock:
             (record.previousProviderLock as typeof current.providerLock) ?? fromAgent?.provider,
@@ -807,7 +863,7 @@ export class LeapfrogStore {
       workspace.repositories[0]
     if (!repo) throw new HttpError(400, 'No repository or scratch workspace available.')
 
-    const agent = workspace.agents[0]
+    const defaults = s.store.taskDefaults(repo.id)
     const now = new Date().toISOString()
     const id = `park-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
     const title = input.title?.trim() || note.replace(/\s+/g, ' ').slice(0, 72).trim()
@@ -823,8 +879,8 @@ export class LeapfrogStore {
           id,
           title,
           repositoryId: repo.id,
-          agentId: agent?.id ?? '',
-          execution: repo.kind === 'scratch' ? 'main' : 'worktree',
+          ...defaults,
+          agentId: '',
           status: 'draft',
           example: false,
           draft: input.autoStart ? '' : note,

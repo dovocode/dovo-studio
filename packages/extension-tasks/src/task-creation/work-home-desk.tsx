@@ -551,7 +551,7 @@ export function WorkHomeDesk({
             {showNeedsSection && (
               <div data-work-home-section="needs-you">
                 <div className="flex items-center justify-between px-2 pt-2">
-                  <h2 className="text-micro font-medium uppercase tracking-wide text-muted-foreground">
+                  <h2 className="text-xs font-medium text-muted-foreground">
                     {uiText('Needs you')}
                   </h2>
                   {needsYou.length > 3 && sectionTab === 'all' && (
@@ -773,7 +773,7 @@ export function WorkHomeDesk({
             {showWorkingSection && (
               <div data-work-home-section="working">
                 <div className="flex items-center justify-between px-2 pt-2">
-                  <h2 className="text-micro font-medium uppercase tracking-wide text-muted-foreground">
+                  <h2 className="text-xs font-medium text-muted-foreground">
                     {pulse.workingAgentCount > pulse.workingThreadsCount
                       ? uiText('Working now · {agents} agents across {threads} threads', {
                           agents: pulse.workingAgentCount,
@@ -884,7 +884,7 @@ export function WorkHomeDesk({
 
             {showWaitingSection && (
               <div data-work-home-section="waiting">
-                <h2 className="px-2 pt-2 text-micro font-medium uppercase tracking-wide text-muted-foreground">
+                <h2 className="px-2 pt-2 text-xs font-medium text-muted-foreground">
                   {uiText('Waiting')}
                 </h2>
                 <div className="divide-y divide-border-hairline">
@@ -927,7 +927,7 @@ export function WorkHomeDesk({
             {showReadySection && (
               <div data-work-home-section="ready">
                 <div className="flex items-center justify-between px-2 pt-2">
-                  <h2 className="text-micro font-medium uppercase tracking-wide text-muted-foreground">
+                  <h2 className="text-xs font-medium text-muted-foreground">
                     {uiText('Ready to review')}
                   </h2>
                   {readyToReview.length > 4 && sectionTab === 'all' && (

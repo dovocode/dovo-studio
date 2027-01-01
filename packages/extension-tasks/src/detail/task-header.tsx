@@ -24,7 +24,6 @@ import {
   acpHarnessName,
   resolveTaskAgent,
   resolveScopedAgents,
-  responses,
   type Task,
   type StudioThreadReference,
   type WorkspaceContextValue,
@@ -36,7 +35,6 @@ import {
   Files,
   FileCode2,
   Shapes,
-  ShieldCheck,
   GitPullRequest,
   MessageSquare,
   MessagesSquare,
@@ -69,6 +67,7 @@ import {
   cn,
 } from '@dovo/studio-ui'
 import { retainTaskOwner } from '../list/task-collection'
+import { SessionGrantsMenu } from './session-grants-menu'
 import { TaskContextMenu } from './task-context-menu'
 import { TaskBranchMenu } from './task-branch-menu'
 import { TaskPullStatus } from './task-pull-status'
@@ -273,85 +272,13 @@ export function TaskHeader({
   const childThreads = useThreadChildren(task.id)
   const host = useStudioHost()
   const threadInfo = useThreadInfoContext()
-  const [revokingGrantId, setRevokingGrantId] = useState<string | null>(null)
-  const revokeGrant = (grantId: string) => {
-    if (!connected || revokingGrantId) return
-    setRevokingGrantId(grantId)
-    void request('/api/approvals/session-grants/revoke', { grantId }, responses.ok)
-      .catch(() => {})
-      .finally(() => setRevokingGrantId(null))
-  }
   const activeGrantsPill = activeGrants.length > 0 && (
-    <Popover.Root>
-      <Popover.Trigger asChild>
-        <button
-          type="button"
-          data-header-active-grants=""
-          className="inline-flex h-6 shrink-0 items-center gap-1 rounded-full border border-status-warning/35 bg-status-warning/10 px-2 text-micro font-medium text-status-warning transition-colors hover:bg-status-warning/20"
-          aria-label={`Active session grants (${activeGrants.length})`}
-        >
-          <ShieldCheck size={12} aria-hidden="true" />
-          <span className="tabular-nums">
-            {activeGrants.length === 1 ? '1 grant' : `${activeGrants.length} grants`}
-          </span>
-        </button>
-      </Popover.Trigger>
-      <Popover.Content
-        side="bottom"
-        align="end"
-        sideOffset={6}
-        className="studio-menu-surface z-50 w-72 max-w-[calc(100vw-1rem)] space-y-2 rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-3 text-xs"
-      >
-        <div className="flex items-center justify-between gap-2">
-          <span className="font-medium text-foreground">Active session grants</span>
-          {activeGrants.length > 1 && (
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              className="h-5 px-1.5 text-micro text-destructive hover:text-destructive"
-              disabled={!connected || Boolean(revokingGrantId)}
-              onClick={() => {
-                for (const grant of activeGrants) {
-                  void request(
-                    '/api/approvals/session-grants/revoke',
-                    { grantId: grant.id },
-                    responses.ok,
-                  ).catch(() => {})
-                }
-              }}
-            >
-              Revoke all
-            </Button>
-          )}
-        </div>
-        <ul className="space-y-1.5">
-          {activeGrants.map((grant) => (
-            <li
-              key={grant.id}
-              className="flex items-center justify-between gap-2 rounded-md border border-border-hairline bg-surface-inset/50 px-2 py-1"
-            >
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <span className="min-w-0 truncate text-foreground">{grant.label}</span>
-                </TooltipTrigger>
-                <TooltipContent>{grant.label}</TooltipContent>
-              </Tooltip>
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                className="h-5 shrink-0 px-1.5 text-micro text-muted-foreground hover:text-foreground"
-                disabled={!connected || revokingGrantId === grant.id}
-                onClick={() => revokeGrant(grant.id)}
-              >
-                Turn off
-              </Button>
-            </li>
-          ))}
-        </ul>
-      </Popover.Content>
-    </Popover.Root>
+    <SessionGrantsMenu
+      key={task.id}
+      grants={activeGrants}
+      connected={connected}
+      request={request}
+    />
   )
   const parent: StudioThreadReference | undefined =
     parentThread ??
@@ -717,7 +644,10 @@ export function TaskHeader({
                     aria-label={uiText('{count} running workers', { count: runningSubagents })}
                     onClick={() => onSurface('agents')}
                   >
-                    <span className="size-1.5 animate-pulse rounded-full bg-primary" aria-hidden />
+                    <span
+                      className="size-1.5 rounded-full bg-primary motion-safe:animate-pulse"
+                      aria-hidden
+                    />
                     <span className="tabular-nums">
                       {runningSubagents === 1
                         ? uiText('1 worker')
@@ -786,7 +716,10 @@ export function TaskHeader({
                     aria-label={uiText('{count} running workers', { count: runningSubagents })}
                     onClick={() => onSurface('agents')}
                   >
-                    <span className="size-1.5 animate-pulse rounded-full bg-primary" aria-hidden />
+                    <span
+                      className="size-1.5 rounded-full bg-primary motion-safe:animate-pulse"
+                      aria-hidden
+                    />
                     {runningSubagents} {runningSubagents === 1 ? 'worker' : 'workers'}
                   </button>
                 </TooltipTrigger>

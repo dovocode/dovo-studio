@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vite-plus/test'
 import type { RuntimeOverview, RuntimeSnapshot, Task } from '@dovo/protocol'
 import {
+  defaultShareThread,
   parseOpenThreadRoute,
   resolveShareThreadSubmit,
   selectShareThreads,
+  type ShareThreadCandidate,
 } from './share-to-thread'
 
 function makeTask(overrides: Partial<Task> = {}): Task {
@@ -114,6 +116,25 @@ describe('selectShareThreads', () => {
       'build',
     )
     expect(filtered.map((r) => r.taskId)).toEqual(['running-1'])
+  })
+})
+
+describe('defaultShareThread', () => {
+  const candidate = (runtimeId: string, taskId: string) =>
+    ({ key: `${runtimeId}:${taskId}`, runtimeId, taskId }) as ShareThreadCandidate
+  const candidates = [candidate('mac', 'recent'), candidate('linux', 'chosen')]
+
+  it('starts on the chosen share target instead of the first thread', () => {
+    expect(defaultShareThread(candidates, { threadId: 'chosen' })?.key).toBe('linux:chosen')
+    expect(defaultShareThread(candidates, { threadId: 'chosen', runtimeId: 'linux' })?.key).toBe(
+      'linux:chosen',
+    )
+    expect(defaultShareThread(candidates, {})?.key).toBe('mac:recent')
+  })
+
+  it('selects nothing when the chosen thread or its computer is missing', () => {
+    expect(defaultShareThread(candidates, { threadId: 'archived' })).toBeUndefined()
+    expect(defaultShareThread(candidates, { threadId: 'chosen', runtimeId: 'mac' })).toBeUndefined()
   })
 })
 

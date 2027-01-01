@@ -137,7 +137,7 @@ function SidebarToggle({ fallback = false }: { fallback?: boolean }) {
         context.setCollapsed?.((value) => !value)
       }}
     >
-      <Icon size={16} aria-hidden="true" />
+      <Icon size={16} className="rtl:scale-x-[-1]" aria-hidden="true" />
     </Button>
   )
 }

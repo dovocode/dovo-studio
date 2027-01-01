@@ -3,6 +3,7 @@ import { Alert, View } from 'react-native'
 import { useHarnessInstructions } from '@dovo/studio-core/harness-instructions'
 import { providerDisplayName } from '@dovo/protocol'
 import { useRuntime } from '../runtime/connection/provider'
+import { unsupportedFeatureText } from '../runtime/connection/runtime-support'
 import { useSettingsDraft } from '../runtime/preferences/settings-target'
 import {
   SettingsAction as Action,
@@ -16,7 +17,8 @@ import { useState } from 'react'
 export function HarnessInstructions() {
   const uiText = useInterfaceText()
 
-  const { call, connected, snapshot, profile } = useRuntime()
+  const runtime = useRuntime()
+  const { call, connected, snapshot, profile } = runtime
   const { styles } = useSettingsTheme()
   const [opened, setOpened] = useState(false)
   const editor = useHarnessInstructions({
@@ -42,9 +44,11 @@ export function HarnessInstructions() {
       </Text>
       {snapshot?.harnessInstructionsSupported !== true ? (
         <Text style={styles.muted}>
-          <InterfaceText>
-            {'Update Dovo on this computer to edit harness instruction files.'}
-          </InterfaceText>
+          {unsupportedFeatureText(
+            runtime,
+            uiText('Update Dovo on this computer to edit harness instruction files.'),
+            uiText,
+          )}
         </Text>
       ) : !opened ? (
         <Action

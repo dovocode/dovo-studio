@@ -142,6 +142,7 @@ export function BotSecurityTransparencyPanel({
               disabled={connectorBusy}
               value={label}
               onChange={(e) => setLabel(e.target.value)}
+              aria-label={uiText('Connector label')}
               placeholder={uiText('Connector label…')}
               className="h-7.5 min-w-36 flex-1 text-xs"
             />
@@ -150,6 +151,7 @@ export function BotSecurityTransparencyPanel({
                 disabled={connectorBusy}
                 value={target}
                 onChange={(e) => setTarget(e.target.value)}
+                aria-label={uiText('Address to poll')}
                 placeholder={
                   kind === 'github-poll'
                     ? 'https://api.github.com/repos/owner/repo/issues'

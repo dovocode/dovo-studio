@@ -1,3 +1,4 @@
+import { registerEditMenu } from './edit-menu.js'
 import { join } from 'node:path'
 import { LauncherLayouts } from './launcher-layouts.js'
 import type { registerThreadWindows } from './thread-window.js'
@@ -220,6 +221,7 @@ export function registerTaskLauncher(
         autoHideMenuBar: true,
         webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, preload },
       })
+      registerEditMenu(popup)
       popup.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
       popup.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
       const guardNavigation = (event: Electron.Event, url: string) => {

@@ -2475,7 +2475,7 @@ export function DesktopPaletteView({
                 onClick={toggleSearchDictation}
               >
                 {searchDictationRecording ? (
-                  <Square size={13} className="animate-pulse" />
+                  <Square size={13} className="motion-safe:animate-pulse" />
                 ) : (
                   <Mic size={14} />
                 )}
@@ -2936,7 +2936,7 @@ export function DesktopPaletteView({
               <button
                 type="button"
                 onClick={() => activate(heroRow)}
-                className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-control-hover/40"
+                className="flex w-full items-center justify-between gap-3 px-4 py-3 text-start hover:bg-control-hover/40"
               >
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-micro font-medium text-ink-tertiary">
@@ -3037,7 +3037,7 @@ export function DesktopPaletteView({
                 const hasInlineOptions = inlineOptions.length > 0
                 const needsInputRail =
                   isThreadRow && entryTone === 'attention' && !isSelected
-                    ? ' before:pointer-events-none before:absolute before:left-[2px] before:top-1/2 before:h-4 before:w-[2px] before:-translate-y-1/2 before:rounded-[var(--radius-pill)] before:bg-status-warning'
+                    ? ' before:pointer-events-none before:absolute before:start-[2px] before:top-1/2 before:h-4 before:w-[2px] before:-translate-y-1/2 before:rounded-[var(--radius-pill)] before:bg-status-warning'
                     : ''
                 const hoverSelect = (e: React.MouseEvent) => {
                   if (lastPointer.current.x === e.clientX && lastPointer.current.y === e.clientY)
@@ -3177,13 +3177,13 @@ export function DesktopPaletteView({
                           <div
                             className={
                               hasInlineOptions
-                                ? 'relative flex w-full items-center gap-1.5 px-2.5 before:pointer-events-none before:absolute before:left-[2px] before:top-1/2 before:h-4 before:w-[2px] before:-translate-y-1/2 before:rounded-[var(--radius-pill)] before:bg-ink-accent'
+                                ? 'relative flex w-full items-center gap-1.5 px-2.5 before:pointer-events-none before:absolute before:start-[2px] before:top-1/2 before:h-4 before:w-[2px] before:-translate-y-1/2 before:rounded-[var(--radius-pill)] before:bg-ink-accent'
                                 : 'flex w-full items-center gap-1.5'
                             }
                           >
                             <button
                               type="button"
-                              className="flex min-w-0 flex-1 items-center gap-2.5 py-2 text-left outline-none"
+                              className="flex min-w-0 flex-1 items-center gap-2.5 py-2 text-start outline-none"
                               onMouseMove={hoverSelect}
                               onClick={() => activate(row)}
                               onFocus={(e) => {
@@ -3245,15 +3245,7 @@ export function DesktopPaletteView({
                                   </span>
                                 )}
                               </span>
-                            </button>
-                            <div
-                              className="flex shrink-0 items-center gap-1.5"
-                              onMouseMove={hoverSelect}
-                            >
-                              <span
-                                className="flex shrink-0 cursor-pointer items-center gap-1.5 py-2"
-                                onClick={() => activate(row)}
-                              >
+                              <span className="flex shrink-0 items-center gap-1.5">
                                 {page === 'search' && q && i < 9 && (
                                   <Kbd className="hidden shrink-0 opacity-60 sm:inline-flex">
                                     {mac ? `⌘${i + 1}` : `^${i + 1}`}
@@ -3299,6 +3291,11 @@ export function DesktopPaletteView({
                                   </>
                                 )}
                               </span>
+                            </button>
+                            <div
+                              className="flex shrink-0 items-center gap-1.5"
+                              onMouseMove={hoverSelect}
+                            >
                               {page === 'search' && !q && row.entry?.reason && (
                                 <Button
                                   aria-label={'Dismiss ' + row.title}

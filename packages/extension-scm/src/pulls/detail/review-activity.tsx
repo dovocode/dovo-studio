@@ -139,8 +139,8 @@ export function ReviewActivity({
         aria-valuenow={batches ? completed : undefined}
       >
         <div
-          className="h-full rounded-full bg-status-success-solid transition-all duration-500 motion-reduce:transition-none"
-          style={{ width: `${percent}%` }}
+          className="h-full origin-left bg-status-success-solid transition-transform duration-500 motion-reduce:transition-none"
+          style={{ transform: `scaleX(${percent / 100})` }}
         />
       </div>
     </div>

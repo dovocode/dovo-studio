@@ -126,7 +126,7 @@ export function AccountSwitchShimmerDivider({
       <span
         className={
           phase === 'switching'
-            ? 'animate-pulse rounded-full border border-border/80 bg-muted/60 px-2.5 py-0.5 font-medium text-foreground'
+            ? 'rounded-full border border-border/80 bg-muted/60 px-2.5 py-0.5 font-medium text-foreground motion-safe:animate-pulse'
             : 'rounded-full border border-border/60 bg-muted/30 px-2.5 py-0.5'
         }
       >
@@ -317,9 +317,9 @@ export function UnifiedVoiceDictationPill({
           <span
             className={
               mode === 'recording'
-                ? 'size-2 animate-pulse rounded-full bg-status-error'
+                ? 'size-2 rounded-full bg-status-error motion-safe:animate-pulse'
                 : mode === 'transcribing'
-                  ? 'size-2 animate-pulse rounded-full bg-status-warning'
+                  ? 'size-2 rounded-full bg-status-warning motion-safe:animate-pulse'
                   : 'size-2 rounded-full bg-muted-foreground/50'
             }
           />
@@ -337,8 +337,8 @@ export function UnifiedVoiceDictationPill({
             {bars.map((weight, idx) => (
               <span
                 key={idx}
-                className="w-0.5 rounded-full bg-status-error transition-all"
-                style={{ height: `${Math.max(20, Math.round(clampedLevel * weight * 100))}%` }}
+                className="h-full w-0.5 origin-bottom bg-status-error transition-transform motion-reduce:transition-none"
+                style={{ transform: `scaleY(${Math.max(0.2, clampedLevel * weight)})` }}
               />
             ))}
           </div>

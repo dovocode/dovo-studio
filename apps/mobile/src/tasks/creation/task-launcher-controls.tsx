@@ -32,6 +32,7 @@ import {
 import { PermissionPolicyControls } from '../../agents/permission-policy-controls'
 import { HarnessModelPicker } from '../../agents/harness-model-picker'
 import { ModelSettings } from '../../agents/model-settings'
+import { harnessAvailabilityText } from '../../agents/harness-availability-text'
 import { useHarnessAvailability } from '../../agents/use-harness-availability'
 import { Text } from '../../ui/content/text'
 import { useTheme } from '../../ui/theme'
@@ -172,6 +173,7 @@ export function TaskLauncherControls({
   const agents = resolveScopedAgents(snapshot.defaults, repository, snapshot.workspace.agents)
   const agent = { ...harness, id: selection.agentId ?? 'launcher', name: selection.name }
   const availability = useHarnessAvailability(repository.id, agents, false, {})
+  const availabilityText = harnessAvailabilityText(availability, uiText)
   const autoLimit =
     agent.provider === 'claude'
       ? availability.claudeAutoLimits.get(
@@ -222,6 +224,7 @@ export function TaskLauncherControls({
               snapshot.acpInstallations,
               snapshot.defaults?.modelPreferences,
               availability.available,
+              true,
             )}
             disabled={disabled}
             options={
@@ -253,17 +256,7 @@ export function TaskLauncherControls({
                 })
             }}
           />
-          {(availability.loading || availability.error || !availability.available.size) && (
-            <Text style={styles.muted}>
-              {availability.loading
-                ? uiText('Checking available providers…')
-                : availability.error
-                  ? uiText('Could not check available providers: {value0}', {
-                      value0: availability.error,
-                    })
-                  : uiText('No providers available on this runtime. Configure agents in Settings.')}
-            </Text>
-          )}
+          {!!availabilityText && <Text style={styles.muted}>{availabilityText}</Text>}
         </>
       )}
       <Action

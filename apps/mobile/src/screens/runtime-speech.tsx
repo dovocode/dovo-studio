@@ -22,6 +22,7 @@ import {
 } from '@dovo/protocol'
 import { randomUUID } from 'expo-crypto'
 import * as runtimeProvider from '../runtime/connection/provider'
+import { connectionStatusText } from '../runtime/connection/runtime-support'
 import { useSelectedRuntime } from '../runtime/connection/selector'
 import {
   useMobilePreferences,
@@ -85,7 +86,7 @@ export function RuntimeSpeechSettings() {
         id: entry.runtimeId,
         icon: runtimeIconName(entry.overview.snapshot?.runtimeIcon),
         name: !entry.connected
-          ? uiText('{value0} · Offline', { value0: entry.name })
+          ? `${entry.name} · ${connectionStatusText(entry.overview, uiText)}`
           : !entry.supported
             ? uiText('{value0} · Update needed', { value0: entry.name })
             : uiText('{value0} · Ready', { value0: entry.name }),
@@ -405,9 +406,14 @@ function ComputerSpeech({
     return (
       <View style={{ padding: 12, gap: 8 }}>
         <Text style={styles.muted}>
-          {uiText('{value0} is offline. Reconnect it or choose another default dictation device.', {
-            value0: name,
-          })}
+          {connectionStatusText(
+            overview,
+            uiText,
+            uiText(
+              '{value0} is offline. Reconnect it or choose another default dictation device.',
+              { value0: name },
+            ),
+          )}
         </Text>
       </View>
     )

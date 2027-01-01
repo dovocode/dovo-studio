@@ -227,6 +227,8 @@ void test('zero-entropy stylesheets contain zero hardcoded colors, !important, :
     'packages/studio-ui/src/styles/skins.css',
     'packages/extension-tasks/src/styles.css',
     'packages/a2ui/src/style.css',
+    'apps/site/src/app/layers.css',
+    'apps/site/src/app/primitives.css',
     'apps/site/src/app/site.css',
   ]
   const violations = []

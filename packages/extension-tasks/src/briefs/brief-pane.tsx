@@ -1179,10 +1179,10 @@ export function BriefPane({
             <div className="flex flex-col divide-y divide-border-hairline">
               {detail.staleThreads.length > 0 && (
                 <section aria-label="Threads holding superseded decisions" className="py-2.5">
-                  <h3 className="font-medium text-status-warning">
+                  <h2 className="font-medium text-status-warning">
                     Threads holding superseded decisions{' '}
                     <span className="tabular-nums">{detail.staleThreads.length}</span>
-                  </h3>
+                  </h2>
                   <ul>
                     {detail.staleThreads.map((stale) => (
                       <li
@@ -1272,7 +1272,7 @@ export function BriefPane({
                     className="flex items-start gap-3 py-2.5"
                   >
                     <div className="min-w-0 flex-1 space-y-1">
-                      <h3 className="break-words font-medium text-ink-primary">{decision.title}</h3>
+                      <h2 className="break-words font-medium text-ink-primary">{decision.title}</h2>
                       <p className="flex flex-wrap gap-x-2 text-micro tabular-nums text-ink-tertiary">
                         <span className="font-mono">#{decision.decisionKey}</span>
                         <span className={status.tone}>
@@ -1382,7 +1382,7 @@ export function BriefPane({
                     className="space-y-2 py-2.5"
                   >
                     <div className="flex items-start gap-3">
-                      <h3 className="min-w-0 flex-1 break-words font-medium">
+                      <h2 className="min-w-0 flex-1 break-words font-medium">
                         {page.title}{' '}
                         <span
                           className={cn(
@@ -1392,7 +1392,7 @@ export function BriefPane({
                         >
                           {page.source === 'git' ? 'In Git' : 'Draft'}
                         </span>
-                      </h3>
+                      </h2>
                       <RowActions
                         subject={page.title}
                         actions={[
@@ -1510,7 +1510,7 @@ export function BriefPane({
               {filteredBrief.workItems.map((item) => (
                 <article key={item.id} className="flex items-start gap-3 py-2.5">
                   <div className="min-w-0 flex-1 space-y-1">
-                    <h3 className="break-words font-medium">{item.title}</h3>
+                    <h2 className="break-words font-medium">{item.title}</h2>
                     <p className="flex flex-wrap gap-x-2 text-micro text-ink-tertiary">
                       <span className={WORK_STATUS_TONES[item.status]}>
                         {WORK_STATUS_LABELS[item.status]}
@@ -1682,7 +1682,7 @@ export function BriefPane({
           {section === 'access' && (
             <div className="flex flex-col divide-y divide-border-hairline">
               <div className="space-y-2 py-2.5">
-                <h3 className="font-medium">External local MCP grants</h3>
+                <h2 className="font-medium">External local MCP grants</h2>
                 <p className="text-ink-secondary">
                   Give Cursor, Claude Desktop, or terminal CLIs scoped access to this Brief only via{' '}
                   <code>dovo-server brief-mcp</code> or <code>dovo-brief-mcp</code>. Grants never

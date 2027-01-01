@@ -56,7 +56,7 @@ import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
 import { ResizableSidebar } from './resizable-sidebar'
 import { useLiveRefresh } from './live-refresh'
 import { formatCodeReference } from './code-reference'
-import { fileDrafts as drafts, draftPressureMessage } from './file-drafts'
+import { fileDrafts as drafts, draftPressureMessage, type FileDraft } from './file-drafts'
 const createEditor: EditorFactory<undefined, undefined> = (type, options, key) =>
   new Editor(type, options, key)
 let nextEditorOwner = 0
@@ -170,6 +170,29 @@ function FormattedFile({
   )
 }
 
+/** Discarding a draft cannot be undone, so it takes a second, separately named click. */
+function ConfirmDiscardDraft({
+  path,
+  onDiscard,
+  onKeep,
+}: {
+  path: string
+  onDiscard: () => void
+  onKeep: () => void
+}) {
+  return (
+    <span role="group" aria-label={`Discard draft of ${path}`} className="flex items-center gap-2">
+      <span className="text-destructive">Discard these unsaved edits? You cannot undo this.</span>
+      <Button size="sm" variant="destructive" className="h-6 px-2 text-micro" onClick={onDiscard}>
+        Discard permanently
+      </Button>
+      <Button size="sm" variant="ghost" className="h-6 px-2 text-micro" onClick={onKeep}>
+        Keep draft
+      </Button>
+    </span>
+  )
+}
+
 function HighlightedFile({
   draftKey,
   path,
@@ -215,6 +238,9 @@ function HighlightedFile({
   useSyncExternalStore(drafts.subscribe, drafts.snapshot, drafts.snapshot)
   const draft = drafts.get(draftKey)
   const canEdit = drafts.canBegin(draftKey, contents)
+  /** The draft awaiting confirmation. A later edit or save makes a new draft and cancels it. */
+  const [discarding, setDiscarding] = useState<FileDraft>()
+  const draftBeforeEditing = useRef<FileDraft | null>(null)
   const editorRelease = useRef<(() => void) | null>(null)
   const releaseEditor = useCallback(() => {
     const release = editorRelease.current
@@ -223,6 +249,7 @@ function HighlightedFile({
   }, [])
   const startEditing = () => {
     if (editorRelease.current || !drafts.begin(draftKey, contents)) return
+    draftBeforeEditing.current = drafts.get(draftKey) ?? null
     // Record ownership before batching the state update. The component can
     // unmount in this same event without ever committing editing=true.
     editorRelease.current = () => drafts.end(draftKey)
@@ -422,17 +449,24 @@ function HighlightedFile({
           Add reference to composer
         </Button>
       )}
-      {!editing && draft ? (
+      {!editing && draft && discarding === draft ? (
+        <ConfirmDiscardDraft
+          path={path}
+          onDiscard={() => {
+            setDiscarding(undefined)
+            setDraft(draftKey, null)
+            setEditRevision((value) => value + 1)
+          }}
+          onKeep={() => setDiscarding(undefined)}
+        />
+      ) : !editing && draft ? (
         <>
           <Button
             size="sm"
             variant="ghost"
             className="h-6 px-2 text-micro"
             disabled={draft.saving}
-            onClick={() => {
-              setDraft(draftKey, null)
-              setEditRevision((value) => value + 1)
-            }}
+            onClick={() => setDiscarding(draft)}
           >
             {uiText('Discard')}
           </Button>
@@ -462,7 +496,7 @@ function HighlightedFile({
             variant="ghost"
             className="h-6 px-2 text-micro"
             onClick={() => {
-              setDraft(draftKey, null)
+              setDraft(draftKey, draftBeforeEditing.current)
               stopEditing()
               setEditRevision((value) => value + 1)
             }}
@@ -1059,6 +1093,7 @@ export function TaskFiles({
       })
   }
   const [fileActionsSlot, setFileActionsSlot] = useState<HTMLDivElement | null>(null)
+  const [discarding, setDiscarding] = useState<FileDraft>()
   const headerActions = (
     <div className="ml-auto flex shrink-0 items-center gap-1">
       {headerActionsTarget && (
@@ -1203,14 +1238,25 @@ export function TaskFiles({
               >
                 Download draft: {path}
               </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={draft.saving || drafts.isEditing(key)}
-                onClick={() => drafts.discard(key)}
-              >
-                Discard draft: {path}
-              </Button>
+              {discarding === draft ? (
+                <ConfirmDiscardDraft
+                  path={path}
+                  onDiscard={() => {
+                    setDiscarding(undefined)
+                    drafts.discard(key)
+                  }}
+                  onKeep={() => setDiscarding(undefined)}
+                />
+              ) : (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={draft.saving || drafts.isEditing(key)}
+                  onClick={() => setDiscarding(draft)}
+                >
+                  Discard draft: {path}
+                </Button>
+              )}
             </div>
           ))}
         </div>

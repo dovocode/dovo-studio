@@ -22,8 +22,13 @@ export function botCreateHosts(store: WorkspaceContextValue) {
       workspace: active ? store.workspace : snapshot?.workspace,
       online: active ? store.connected : (overview?.connected ?? false),
       local: profile.id === store.localRuntimeId,
+      hasSnapshot: !!snapshot,
       supported: snapshot?.botsSupported === true,
     }
   })
 }
 export type BotCreateHost = ReturnType<typeof botCreateHosts>[number]
+
+/** Without a snapshot the computer has not said what it supports, so an update is not known to help. */
+export const botHostNeedsUpdate = (host: Pick<BotCreateHost, 'hasSnapshot' | 'supported'>) =>
+  host.hasSnapshot && !host.supported

@@ -1,14 +1,21 @@
 'use client'
 
 import { Button } from '@dovo/web-ui'
-
+import Link from 'next/link'
 import { useState } from 'react'
-import { WorkspaceScreenshot } from './workspace-screenshots'
+import { WorkspaceScreenshot, type ScreenshotVariant } from './workspace-screenshots'
 
-const views = [
+const views: ReadonlyArray<{
+  name: string
+  label: string
+  description: string
+  points: readonly string[]
+  variant: ScreenshotVariant
+  linkLabel: string
+}> = [
   {
     name: 'Agent workspace',
-    label: 'A home for every “what if”.',
+    label: 'One thread per task.',
     description:
       'Give each idea its own thread. Follow your agents as they work, answer questions and keep the conversation connected to your project.',
     points: [
@@ -16,6 +23,8 @@ const views = [
       'Questions and approvals in context',
       'Projects, threads and follow-ups',
     ],
+    variant: 'workbench',
+    linkLabel: 'View full-size agent workspace screenshot',
   },
   {
     name: 'Code & review',
@@ -27,6 +36,8 @@ const views = [
       'Diffs and pull requests',
       'A real terminal on your host',
     ],
+    variant: 'review',
+    linkLabel: 'View full-size code review screenshot',
   },
   {
     name: 'Automations',
@@ -34,8 +45,10 @@ const views = [
     description:
       'Connect schedules, webhooks and agent tasks in a visual editor. Add human review where your workflow needs a decision.',
     points: ['Schedules and webhook triggers', 'Agent tasks and task runs', 'Human review steps'],
+    variant: 'automations',
+    linkLabel: 'View full-size automation tour screenshot',
   },
-] as const
+]
 
 export function ProductTour() {
   const [selected, setSelected] = useState(0)
@@ -59,7 +72,7 @@ export function ProductTour() {
       </div>
       <div className="tour-content" id="tour-content">
         <div className="tour-copy" aria-live="polite">
-          <p className="eyebrow">IN YOUR ELEMENT</p>
+          <p className="eyebrow">INSIDE THE WORKSPACE</p>
           <h3>{view.label}</h3>
           <p>{view.description}</p>
           <ul>
@@ -67,11 +80,11 @@ export function ProductTour() {
               <li key={point}>{point}</li>
             ))}
           </ul>
-          <a className="text-link" href="/docs/">
-            Explore the docs ↗
-          </a>
+          <Link className="text-link" href="/docs/">
+            Explore the docs
+          </Link>
         </div>
-        <WorkspaceScreenshot automation={selected === 2} />
+        <WorkspaceScreenshot variant={view.variant} linkLabel={view.linkLabel} />
       </div>
     </section>
   )

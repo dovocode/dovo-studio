@@ -608,12 +608,13 @@ export function a2uiProcessor(
           )
             throw new Error('An A2UI Modal requires a Button trigger and separate content')
         }
-        if (
-          component.type === 'Button' &&
-          !triggers.has(component.id) &&
-          !component.properties.action
-        )
-          throw new Error('An A2UI Button requires an action outside a Modal trigger')
+        if (component.type === 'Button') {
+          const { label, action } = component.properties
+          if (typeof label === 'string' && !label.trim())
+            throw new Error('An A2UI Button requires a non-empty label')
+          if (!triggers.has(component.id) && !action)
+            throw new Error('An A2UI Button requires an action outside a Modal trigger')
+        }
         if (component.type === 'NumberField') {
           const props = a2uiApis.NumberField.schema.parse(component.properties)
           if (props.min !== undefined && props.max !== undefined && props.min > props.max)
@@ -626,6 +627,8 @@ export function a2uiProcessor(
             (props.required !== undefined || props.multiple !== undefined)
           )
             throw new Error('A2UI table selection options require a value binding')
+          if (props.required && !props.rows.length)
+            throw new Error('A required A2UI table needs at least one row')
           if (
             props.rows.some((row) =>
               Object.keys(row.cells).some(

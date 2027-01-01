@@ -182,7 +182,10 @@ function hostMatchesProject(
 function hostMatchesProvider(overview: RuntimeOverview, requiredProvider?: string): boolean {
   if (!requiredProvider) return true
   const agents = overview.snapshot?.workspace?.agents ?? []
-  return agents.some((agent) => agent.provider.toLowerCase() === requiredProvider.toLowerCase())
+  return (
+    !agents.length ||
+    agents.some((agent) => agent.provider.toLowerCase() === requiredProvider.toLowerCase())
+  )
 }
 
 function hostMatchesTools(
@@ -192,7 +195,7 @@ function hostMatchesTools(
 ): boolean {
   const mac = isMacHost(overview)
   if (requiresMac && !mac) return false
-  if (!requiredTools?.length) return true
+  if (!requiredTools?.length || !overview.snapshot?.workspace?.agents.length) return true
   const declaredTools = new Set<string>(
     (overview.snapshot?.workspace?.agents ?? []).flatMap((agent) =>
       (agent.resources?.mcpServers ?? [])

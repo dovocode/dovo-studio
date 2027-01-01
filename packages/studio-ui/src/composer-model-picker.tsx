@@ -338,17 +338,18 @@ export function ComposerModelPicker({
     (browsedAgentId && selectedAgent?.id === browsedAgentId && selectedAgent.provider === 'acp'
       ? selectedAgent
       : undefined)
-  const selectedAgentChoiceId =
+  const availableAgent =
     selectedAgent &&
     provider === selectedAgent.provider &&
-    (installationId ?? '') === (selectedAgent.acpInstallationId ?? '')
-      ? `agent:${selectedAgent.id}`
+    (installationId ?? '') === (selectedAgent.acpInstallationId ?? '') &&
+    availability.available.has(`agent:${selectedAgent.id}`)
+      ? selectedAgent
       : undefined
   const selectedAvailable =
     availability.loading ||
     !availability.available.size ||
     availability.available.has(harnessChoiceId({ provider, acpInstallationId: installationId })) ||
-    (selectedAgentChoiceId ? availability.available.has(selectedAgentChoiceId) : false)
+    !!availableAgent
   const activeProvider =
     browsedAgent?.provider ??
     lockedProvider ??
@@ -381,14 +382,11 @@ export function ComposerModelPicker({
             (activeInstallationId ?? '') === (value.acpInstallationId ?? ''))
         ? value
         : harnessFor(activeProvider, activeInstallationId)
-  const harnessAvailable =
-    availability.available.has(
-      browsedAgent ? `agent:${browsedAgent.id}` : harnessChoiceId(selectedHarness),
-    ) ||
-    (selectedAgentChoiceId !== undefined &&
-      activeProvider === value.provider &&
-      (activeInstallationId ?? '') === (value.acpInstallationId ?? '') &&
-      availability.available.has(selectedAgentChoiceId))
+  const sourceAgentId =
+    browsedAgent?.id ?? (selectedHarness === value ? availableAgent?.id : undefined)
+  const harnessAvailable = availability.available.has(
+    sourceAgentId ? `agent:${sourceAgentId}` : harnessChoiceId(selectedHarness),
+  )
   const {
     catalog,
     loading,
@@ -494,7 +492,7 @@ export function ComposerModelPicker({
                     name: selectedCatalog.modelName || modelDisplayName(value.model) || value.model,
                     provider: activeProvider,
                     installationId: selectedHarness.acpInstallationId,
-                    sourceAgentId: browsedAgent?.id ?? selectedAgent?.id,
+                    sourceAgentId,
                     hidden: false,
                   },
                 ]
@@ -506,7 +504,7 @@ export function ComposerModelPicker({
                     name: 'Provider default',
                     provider: activeProvider,
                     installationId: selectedHarness.acpInstallationId,
-                    sourceAgentId: browsedAgent?.id,
+                    sourceAgentId,
                     providerDefault: true,
                   },
                 ]
@@ -515,7 +513,7 @@ export function ComposerModelPicker({
               ...model,
               provider: activeProvider,
               installationId: selectedHarness.acpInstallationId,
-              sourceAgentId: browsedAgent?.id,
+              sourceAgentId,
             })),
             ...searchedHarnesses.flatMap(({ id, harness, agent }) => {
               const found = searchedCatalogs[id]
@@ -536,7 +534,7 @@ export function ComposerModelPicker({
                     name: `Use custom model “${query.trim()}”`,
                     provider: activeProvider,
                     installationId: selectedHarness.acpInstallationId,
-                    sourceAgentId: browsedAgent?.id,
+                    sourceAgentId,
                     hidden: false,
                   },
                 ]
@@ -811,13 +809,7 @@ export function ComposerModelPicker({
         setProvider(value.provider)
         setInstallationId(value.acpInstallationId)
         setBrowsedAgentId(selectedAgent?.provider === 'acp' ? selectedAgent.id : undefined)
-        setMode(
-          selectedAgent &&
-            selectedAgent.provider !== 'acp' &&
-            !builtInAgentDefinition(selectedAgent.id)
-            ? 'agents'
-            : 'models',
-        )
+        setMode('models')
         setQuery('')
         setActive(0)
         userNavigated.current = false
@@ -1294,10 +1286,11 @@ export function ComposerModelPicker({
                         </div>
                       )
                     }
+                    const noReadyProviders = availability.loaded && !availability.available.size
                     return (
                       <div className="flex flex-col items-center gap-2 p-6 text-center text-xs text-ink-secondary">
                         <p>
-                          {!availability.available.size
+                          {noReadyProviders
                             ? 'No providers ready on this computer. Install and sign in to a provider, then refresh.'
                             : mode === 'agents'
                               ? agents.length
@@ -1307,7 +1300,7 @@ export function ComposerModelPicker({
                                 ? 'Star models to keep them here.'
                                 : 'No models found.'}
                         </p>
-                        {!availability.available.size && (
+                        {noReadyProviders && (
                           <Button
                             type="button"
                             size="sm"

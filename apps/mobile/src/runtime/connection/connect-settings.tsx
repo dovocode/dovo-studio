@@ -7,6 +7,7 @@ import { responses, runtimeComputerName, ACCOUNT_DIRECTORY_URL } from '@dovo/pro
 import { useRuntime } from './provider'
 import { useMobileAccount } from './account-provider'
 import { preparePeerConnection } from './peer-transport'
+import { unsupportedFeatureText } from './runtime-support'
 import { useAction } from '../../ui/controls/use-action'
 import { Action } from '../../ui/controls/action'
 import { Text } from '../../ui/content/text'
@@ -15,7 +16,8 @@ import { useTheme } from '../../ui/theme'
 export function ConnectSettings({ onBusyChange }: { onBusyChange?: (busy: boolean) => void }) {
   const uiText = useInterfaceText()
 
-  const { profile, snapshot, connected, call, refresh, connect } = useRuntime()
+  const runtime = useRuntime()
+  const { profile, snapshot, connected, call, refresh, connect } = runtime
   const {
     client,
     directory,
@@ -116,9 +118,11 @@ export function ConnectSettings({ onBusyChange }: { onBusyChange?: (busy: boolea
       </Text>
       {snapshot?.internetSetupSupported === undefined ? (
         <Text style={styles.muted}>
-          <InterfaceText>
-            {'Update Dovo on this computer to enable Connect from a paired device.'}
-          </InterfaceText>
+          {unsupportedFeatureText(
+            runtime,
+            uiText('Update Dovo on this computer to enable Connect from a paired device.'),
+            uiText,
+          )}
         </Text>
       ) : (
         !snapshot.internet?.enabled &&

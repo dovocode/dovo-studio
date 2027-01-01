@@ -195,7 +195,9 @@ export const dictationSession = {
       const status = decode(dictationStatusSchema, await options.bridge.status())
       if (active !== session || session.abort.signal.aborted) return
       if (!status.engine || !status.model)
-        throw new Error('Download and enable dictation in Settings → General → Speech.')
+        throw new Error(
+          'Open Settings → Conversation & input → Speech & dictation to download a model and enable dictation.',
+        )
       session.unsubscribe = session.bridge.subscribe(session.state.id, (value) => {
         if (active !== session || session.abort.signal.aborted) return
         try {

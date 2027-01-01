@@ -1,5 +1,15 @@
 import { shouldNotify } from './desktop-notifications.js'
-import { contextBridge, ipcRenderer, webUtils } from 'electron'
+import { studioZoomFactor, zoomStep } from './studio-zoom.js'
+import { contextBridge, ipcRenderer, webFrame, webUtils } from 'electron'
+
+// Terminal shortcuts run in the capture phase and adjust only the terminal font.
+window.addEventListener('keydown', (event) => {
+  if (event.defaultPrevented || event.isComposing) return
+  const step = zoomStep(event.key, event.metaKey, event.ctrlKey, event.altKey)
+  if (step === undefined) return
+  event.preventDefault()
+  webFrame.setZoomFactor(studioZoomFactor(webFrame.getZoomFactor(), step))
+})
 
 contextBridge.exposeInMainWorld('dovoTerminalFilePath', (file: File) =>
   webUtils.getPathForFile(file),

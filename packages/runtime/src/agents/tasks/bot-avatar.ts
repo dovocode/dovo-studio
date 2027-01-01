@@ -65,12 +65,12 @@ export class BotAvatars {
       await this.s.mutations.execute(`bot-avatar:${input.id}`, input.requestId, input, async () => {
         if (this.running.has(input.id))
           throw new HttpError(409, 'An avatar is already generating for this Bot.')
-        const botAgent = resolveTaskAgent(task, this.s.store.get().agents)
+        const agents = this.s.store.agentsFor(task.repositoryId)
+        const botAgent = this.s.store.taskAgent(task)
         const selected = input.harnessId
-          ? harnessAvailabilityCandidates(
-              this.s.store.get().agents,
-              this.s.acpInstallations.list(),
-            ).find((candidate) => candidate.id === input.harnessId)?.agent
+          ? harnessAvailabilityCandidates(agents, this.s.acpInstallations.list()).find(
+              (candidate) => candidate.id === input.harnessId,
+            )?.agent
           : botAgent
         if (!selected)
           throw new HttpError(400, 'The selected avatar harness is no longer available.')

@@ -25,6 +25,10 @@ import {
 import { randomUUID } from 'expo-crypto'
 import { useNavigation } from '../../shell/navigation'
 import { useRuntime } from '../../runtime/connection/provider'
+import {
+  connectionStatusText,
+  unsupportedFeatureText,
+} from '../../runtime/connection/runtime-support'
 import { Text } from '../../ui/content/text'
 import {
   SettingsAction as Action,
@@ -65,7 +69,10 @@ export function ProjectTransferSettings({
   const [stopSource, setStopSource] = useState(false)
   const sourceRunning = handoffTask?.status === 'running'
   const [prompt, setPrompt] = useState('')
-  const [targets, setTargets] = useState<typeof projectTransferTargetsSchema.Type>([])
+  const [loadedTargets, setLoadedTargets] = useState<
+    typeof projectTransferTargetsSchema.Type | null
+  >(null)
+  const targets = loadedTargets ?? []
   const [targetId, setTargetId] = useState(''),
     [transport, setTransport] = useState('p2p')
   const [ignored, setIgnored] = useState<string[]>([]),
@@ -171,7 +178,7 @@ export function ProjectTransferSettings({
         runtime
           .read('/api/scm/project-transfer/targets', {}, projectTransferTargetsSchema)
           .then((machines) => {
-            setTargets(machines)
+            setLoadedTargets(machines)
             if (!machines.some((machine) => machine.id === targetId)) choose(machines[0]?.id ?? '')
           }),
         runtime.read(
@@ -194,7 +201,7 @@ export function ProjectTransferSettings({
       )
     })
   useEffect(() => {
-    if (!initialLoad.current) return
+    if (!initialLoad.current || !runtime.connected || !runtime.snapshot) return
     initialLoad.current = false
     void load()
   })
@@ -289,9 +296,13 @@ export function ProjectTransferSettings({
   )
     return (
       <Text style={styles.muted}>
-        {handoffTask
-          ? uiText('Update this computer to continue threads on another computer.')
-          : uiText('Update this computer to copy projects to another computer.')}
+        {unsupportedFeatureText(
+          runtime,
+          handoffTask
+            ? uiText('Update this computer to continue threads on another computer.')
+            : uiText('Update this computer to copy projects to another computer.'),
+          uiText,
+        )}
       </Text>
     )
   const start = (retry = false) =>
@@ -644,7 +655,12 @@ export function ProjectTransferSettings({
               )}
             </View>
           )}
-          {!targets.length && (
+          {!loadedTargets && !error && (
+            <Text style={styles.muted}>
+              {runtime.connected ? uiText('Loading…') : connectionStatusText(runtime, uiText)}
+            </Text>
+          )}
+          {loadedTargets?.length === 0 && (
             <Text style={styles.muted}>
               <InterfaceText>
                 {'Pair another computer in Settings → Computers, then refresh.'}

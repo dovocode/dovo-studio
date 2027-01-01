@@ -103,6 +103,7 @@ it('probes configured providers independently, authenticates, caches and never e
       'agent:custom',
       'agent:dovo:claude',
     ])
+    expect(entries.some((item) => item.id === 'harness:muse')).toBe(false)
     expect(JSON.stringify(entries)).not.toContain('private credential')
     const calls = probe.mock.calls.length
     // Clean `available: false` results are cached for 15s; only the thrown `muse` probe retries.
@@ -116,5 +117,53 @@ it('probes configured providers independently, authenticates, caches and never e
   } finally {
     get.mockRestore()
     await runtime.close()
+  }
+})
+
+it('preflights the existing task checkout and defers the ACP mount check for an uncreated checkout', async () => {
+  const token = randomBytes(32).toString('base64url')
+  const root = await mkdtemp(join(tmpdir(), 'dovo-preflight-'))
+  const runtime = await startRuntime({ databasePath: ':memory:', ownerToken: token, port: 0 })
+  const s = runtime.services
+  try {
+    const command = join(root, 'local-acp')
+    await writeFile(command, '#!/bin/sh\nexit 0\n', { mode: 0o700 })
+    const adapter = await s.agents.get('codex')
+    vi.spyOn(s.agents, 'get').mockResolvedValue({
+      ...adapter,
+      probe: async (agent) => ({ provider: agent.provider, available: true, detail: '' }),
+    })
+    s.store.update((w) => ({
+      ...w,
+      repositories: [{ id: 'repo', name: 'Project', path: join(root, 'project'), branch: 'main' }],
+      agents: [{ ...defaultTaskHarness('acp'), id: 'custom', name: 'Custom', endpoint: command }],
+    }))
+    const task = s.tasks.create({
+      title: 'Preflight',
+      repositoryId: 'repo',
+      agentId: 'custom',
+      objective: '',
+      execution: 'worktree',
+      existingWorktreePath: root,
+    })
+    const directory = vi.spyOn(s.checkouts, 'fileDirectory').mockResolvedValue(root)
+    const check = async () => {
+      const response = await fetch(`http://127.0.0.1:${runtime.port}/api/agents/availability`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ taskId: task.id }),
+      })
+      return decode(harnessAvailabilitySchema, await response.json()).find(
+        (item) => item.id === 'agent:custom',
+      )?.sandbox
+    }
+    expect(await check()).toMatchObject({ supported: true })
+    directory.mockResolvedValue(join(root, 'other'))
+    expect(await check()).toMatchObject({ supported: false })
+    directory.mockRejectedValue(new Error('Checkout not ready'))
+    expect(await check()).toMatchObject({ supported: true })
+  } finally {
+    await runtime.close()
+    await rm(root, { recursive: true, force: true })
   }
 })

@@ -220,3 +220,29 @@ it('exposes an unreadable native manifest as a discardable error without blockin
     healthy,
   ])
 })
+
+it('decodes an explicit new-thread Start fix share and rejects unrecognized intent or destination', async () => {
+  const manifest = {
+    id,
+    payloads: [{ shareType: 'text', value: 'Crash' }],
+    shareIntent: 'start_fix',
+    destination: { kind: 'new' },
+  }
+  native.payload = JSON.stringify([{ id, manifest: JSON.stringify(manifest) }])
+  const incoming = await pendingSharedHandoffs()
+  expect(incoming).toEqual([manifest])
+  const drafts = await ingestSharedHandoffs<SharedDraft>([], incoming, {
+    ownFiles: ownSharedFiles,
+    save: async () => {},
+    acknowledge: async () => {},
+  })
+  expect(drafts[0]).toMatchObject({
+    shareIntent: 'start_fix',
+    destination: { kind: 'new' },
+    text: 'Start fix:\nCrash',
+  })
+  for (const invalid of [{ shareIntent: 'other' }, { destination: { kind: 'existing' } }]) {
+    native.payload = JSON.stringify([{ id, manifest: JSON.stringify({ ...manifest, ...invalid }) }])
+    expect((await pendingSharedHandoffs())[0]?.error).toContain('damaged')
+  }
+})

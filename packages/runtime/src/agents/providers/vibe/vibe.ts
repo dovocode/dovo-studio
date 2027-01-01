@@ -1,3 +1,4 @@
+import { failedProbe } from '../shared/probe.js'
 import { ProviderConnectionLost } from '../../execution/turn-end.js'
 import { spawnHarness } from '../../../sandbox/launcher.js'
 import { setImmediate as nextTurn } from 'node:timers/promises'
@@ -102,7 +103,7 @@ export function createVibeAdapter(): AgentAdapter {
       } catch (error) {
         return {
           provider: 'vibe',
-          available: false,
+          ...failedProbe(error),
           detail: error instanceof Error ? error.message : String(error),
         }
       }

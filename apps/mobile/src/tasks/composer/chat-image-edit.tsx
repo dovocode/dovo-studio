@@ -19,6 +19,7 @@ import type { Runtime } from '../../runtime/connection/context'
 import { sameRuntimeSlice, useSelectedRuntime } from '../../runtime/connection/selector'
 import { ChatImageEditContext } from './chat-image-edit-context'
 import type { AttachmentAsset } from './attachment-picker'
+import { userErrorMessage } from '../../runtime/diagnostics/error-message'
 
 const selectChatImageEditRuntime = (runtime: Runtime) => ({
   readEffect: runtime.readEffect,
@@ -110,10 +111,7 @@ export function ChatImageEditProvider({
         await upload([{ uri: file.uri, name, mimeType: mime }], true)
     } catch (cause) {
       if (current.current)
-        Alert.alert(
-          uiText('Couldn’t attach image'),
-          cause instanceof Error ? cause.message : String(cause),
-        )
+        Alert.alert(uiText('Couldn’t attach image'), userErrorMessage(cause, uiText))
     } finally {
       saved?.release()
       locked.current = false

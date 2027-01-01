@@ -104,14 +104,18 @@ export function DryRunPanel({
         checks are simulated. Nothing is started, saved, sent or counted as a run.
       </p>
       {use.payload && (
-        <FormField label="Sample trigger data (JSON)">
-          <Textarea
-            aria-label="Sample trigger data (JSON)"
-            aria-invalid={!payloadValidation.valid || undefined}
-            className="min-h-28 font-mono text-xs"
-            value={fields.payload}
-            onChange={(event) => setFields((value) => ({ ...value, payload: event.target.value }))}
-          />
+        <div className="space-y-2">
+          <FormField label="Sample trigger data (JSON)">
+            <Textarea
+              aria-label="Sample trigger data (JSON)"
+              aria-invalid={!payloadValidation.valid || undefined}
+              className="min-h-28 font-mono text-xs"
+              value={fields.payload}
+              onChange={(event) =>
+                setFields((value) => ({ ...value, payload: event.target.value }))
+              }
+            />
+          </FormField>
           <div className="flex flex-wrap items-center justify-between gap-2">
             {!payloadValidation.valid ? (
               <p role="alert" className="text-micro text-destructive">
@@ -137,32 +141,33 @@ export function DryRunPanel({
               Format JSON
             </Button>
           </div>
-        </FormField>
+        </div>
       )}
       {use.scheduledFor && (
-        <FormField label="Sample due time">
-          <div className="flex items-center gap-1.5">
-            <Input
-              aria-label="Sample due time"
-              placeholder="2026-11-16T09:00:00Z"
-              className="flex-1"
-              value={fields.scheduledFor}
-              onChange={(event) =>
-                setFields((value) => ({ ...value, scheduledFor: event.target.value }))
-              }
-            />
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={() =>
-                setFields((value) => ({ ...value, scheduledFor: new Date().toISOString() }))
-              }
-            >
-              Now
-            </Button>
+        <div className="flex items-end gap-1.5">
+          <div className="min-w-0 flex-1">
+            <FormField label="Sample due time">
+              <Input
+                aria-label="Sample due time"
+                placeholder="2026-11-16T09:00:00Z"
+                value={fields.scheduledFor}
+                onChange={(event) =>
+                  setFields((value) => ({ ...value, scheduledFor: event.target.value }))
+                }
+              />
+            </FormField>
           </div>
-        </FormField>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() =>
+              setFields((value) => ({ ...value, scheduledFor: new Date().toISOString() }))
+            }
+          >
+            Now
+          </Button>
+        </div>
       )}
       {use.source && (
         <>
@@ -192,17 +197,19 @@ export function DryRunPanel({
         </>
       )}
       {scenariosSupported && use.results.length > 0 && (
-        <FormField label="Sample step results (JSON)">
-          <Textarea
-            aria-label="Sample step results (JSON)"
-            aria-invalid={!stepResultsValidation.valid || undefined}
-            className="min-h-24 font-mono text-xs"
-            maxLength={16384}
-            value={fields.stepResults}
-            onChange={(event) =>
-              setFields((value) => ({ ...value, stepResults: event.target.value }))
-            }
-          />
+        <div className="space-y-2">
+          <FormField label="Sample step results (JSON)">
+            <Textarea
+              aria-label="Sample step results (JSON)"
+              aria-invalid={!stepResultsValidation.valid || undefined}
+              className="min-h-24 font-mono text-xs"
+              maxLength={16384}
+              value={fields.stepResults}
+              onChange={(event) =>
+                setFields((value) => ({ ...value, stepResults: event.target.value }))
+              }
+            />
+          </FormField>
           <div className="flex flex-wrap items-center justify-between gap-2">
             {!stepResultsValidation.valid ? (
               <p role="alert" className="text-micro text-destructive">
@@ -232,7 +239,7 @@ export function DryRunPanel({
               Format JSON
             </Button>
           </div>
-        </FormField>
+        </div>
       )}
       {use.stops.length > 0 && (
         <FormField label="Simulated outcome">

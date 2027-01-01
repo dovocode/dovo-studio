@@ -5,6 +5,7 @@ const f = vi.hoisted(() => ({
     | ((event: Electron.IpcMainInvokeEvent, value: unknown) => Promise<void>)
     | undefined,
   windows: [] as MockWindow[],
+  workArea: { x: 0, y: 0, width: 1280, height: 800 },
   trust: vi.fn<(event: Electron.IpcMainInvokeEvent, path: string) => void>(),
   load: vi.fn<() => Promise<void>>(),
   dialog: vi.fn<(window: unknown, options: unknown) => Promise<{ response: number }>>(),
@@ -17,6 +18,7 @@ class MockWindow {
   focus = vi.fn<() => void>()
   restore = vi.fn<() => void>()
   getNormalBounds = () => ({ x: 2100, y: 500, width: 900, height: 700 })
+  setMinimumSize = vi.fn<(width: number, height: number) => void>()
   setBounds = vi.fn<(area: Electron.Rectangle) => void>()
   isMinimized = () => true
   isDestroyed = () => this.destroyed
@@ -64,7 +66,11 @@ vi.mock('./studio-window.js', () => ({
 }))
 vi.mock('electron', () => ({
   app: { getPath: () => '/unused', getName: () => 'Dovo Studio' },
-  screen: { getDisplayMatching: () => ({ workArea: { x: 0, y: 0, width: 1280, height: 800 } }) },
+  screen: {
+    getDisplayMatching: () => ({ workArea: f.workArea }),
+    getCursorScreenPoint: () => ({ x: -300, y: 120 }),
+    getDisplayNearestPoint: () => ({ workArea: f.workArea }),
+  },
   nativeTheme: { shouldUseDarkColors: true },
   dialog: { showMessageBox: f.dialog },
   BrowserWindow: class {
@@ -96,6 +102,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   vi.unstubAllEnvs()
   f.windows.splice(0)
+  f.workArea = { x: 0, y: 0, width: 1280, height: 800 }
   f.load.mockResolvedValue()
   f.dialog.mockResolvedValue({ response: 0 })
 })
@@ -107,6 +114,7 @@ it('opens a standalone thread on its owning computer, reuses it, and releases cl
   const bridge = registerThreadWindows('/app/index.html', '/app/preload.mjs')
   await f.invoke?.(event, target)
   const window = f.windows[0]!
+  expect(window.options).toMatchObject({ width: 1000, height: 760, minWidth: 640, minHeight: 480 })
   expect(window.options.webPreferences).toMatchObject({
     sandbox: true,
     nodeIntegration: false,
@@ -242,5 +250,26 @@ it('restores a closed pop-out and moves an existing one onto the remaining scree
   expect(f.windows[2]!.options).toMatchObject(bounds)
   expect(f.windows[1]!.setBounds).toHaveBeenCalledWith(bounds)
   expect(windows.capture()).toHaveLength(2)
+  windows.dispose()
+})
+
+it('fits the initial pop-out and its minimum size inside the target work area', async () => {
+  const windows = registerThreadWindows('/app/index.html', '/app/preload.mjs')
+  f.workArea = { x: -600, y: 24, width: 600, height: 440 }
+  await f.invoke?.(event, target)
+  expect(f.windows[0]!.options).toMatchObject({ ...f.workArea, minWidth: 600, minHeight: 440 })
+  windows.dispose()
+})
+
+it('respects a smaller work area for new and existing pop-outs', async () => {
+  const windows = registerThreadWindows('/app/index.html', '/app/preload.mjs')
+  const bounds = { x: 3000, y: 110, width: 900, height: 640 }
+  f.workArea = { x: 0, y: 18, width: 600, height: 440 }
+  await windows.restore(target, bounds)
+  expect(f.windows[0].options).toMatchObject({ ...f.workArea, minWidth: 600, minHeight: 440 })
+  f.workArea = { x: 0, y: 22, width: 580, height: 400 }
+  await windows.restore(target, bounds)
+  expect(f.windows[0].setMinimumSize).toHaveBeenCalledWith(580, 400)
+  expect(f.windows[0].setBounds).toHaveBeenCalledWith(f.workArea)
   windows.dispose()
 })

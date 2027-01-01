@@ -6,6 +6,13 @@ import { decode, dictationStatusSchema, taskSchema } from '@dovo/protocol'
 import { spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 
+it('points to the speech settings when the recording model is missing', async () => {
+  const engine = new DictationEngine('/missing', '/unused')
+  await expect(engine.start('auto', new AbortController().signal, () => {})).rejects.toThrow(
+    'Settings → Conversation & input → Speech',
+  )
+})
+
 it('keeps cancellation scoped to a device and remembers cancel-before-admission', async () => {
   const service = new RuntimeDictation('/unused', new DictationEngine('/missing', '/unused'))
   let admitted: () => void = () => {}

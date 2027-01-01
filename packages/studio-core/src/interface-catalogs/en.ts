@@ -1,3 +1,5 @@
+import english from '../interface-english.json' with { type: 'json' }
+
 export default {
   Settings: 'Settings',
   General: 'General',
@@ -941,8 +943,7 @@ export default {
   tokens: 'tokens',
   'Input {value0} · Output {value1} · Cache read {value2} · Cache write {value3}. Older turns may report totals only.':
     'Input {value0} · Output {value1} · Cache read {value2} · Cache write {value3}. Older turns may report totals only.',
-  '{value0} — {value1} · Recorded usage survives thread deletion.':
-    '{value0} — {value1} · Recorded usage survives thread deletion.',
+  ...english.usage,
   'No supported account limits reported.': 'No supported account limits reported.',
   'Account limits': 'Account limits',
   'Limits are reported by Codex, Claude, and OpenCode agents on connected computers. API-key usage may not have subscription windows.':
@@ -3463,7 +3464,7 @@ export default {
     'Saved on this device. Account sessions stay separate for each Connect server. New computer setups use this URL. Existing computers keep their current server until Connect is disabled and enabled again through LAN / VPN pairing.',
   'Dovo Connect URL': 'Dovo Connect URL',
   'Dovo Artifacts URL': 'Dovo Artifacts URL',
-  'Automatic — from Connect': 'Automatic — from Connect',
+  ...english.connections,
   'Leave Artifacts blank to use the store announced by Connect. Configure the same custom URL on your Connect broker and artifact server; Studio checks they match before sharing.':
     'Leave Artifacts blank to use the store announced by Connect. Configure the same custom URL on your Connect broker and artifact server; Studio checks they match before sharing.',
   'Save service URLs': 'Save service URLs',

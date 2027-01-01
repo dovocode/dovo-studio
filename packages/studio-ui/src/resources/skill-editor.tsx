@@ -1,8 +1,10 @@
+import { useState } from 'react'
+import { Struct } from 'effect'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useApplicationState } from '@dovo/studio-core/state'
 import { decode } from '@dovo/protocol'
 import { resourceError } from './error'
-import { managedSkillSchema, type ManagedSkill } from '@dovo/studio-core'
+import { managedSkillSchema, useConfirmation, type ManagedSkill } from '@dovo/studio-core'
 import { useSelectedWorkspaceExact } from '../workspace-selector'
 import {
   Button,
@@ -15,6 +17,8 @@ import {
   Input,
   Textarea,
 } from '@dovo/studio-ui'
+const skillFields = Struct.keys(managedSkillSchema.fields)
+
 export function SkillEditor({
   initial,
   scope,
@@ -43,10 +47,25 @@ export function SkillEditor({
           enabled: true,
         },
   )
+  const [original] = useState(draft)
+  const confirm = useConfirmation(scope)
+  const dirty = skillFields.some((field) => draft[field] !== original[field])
   const [path, setPath] = useApplicationState('')
   const [busy, setBusy] = useApplicationState<'import' | 'save' | null>(null)
   const [error, setError] = useApplicationState('')
+  const confirmDiscard = (confirmLabel: string) =>
+    confirm({
+      title: uiText('Discard unsaved edits?'),
+      description: uiText('Your unsaved changes will be lost.'),
+      confirmLabel,
+      destructive: true,
+    })
+  const close = async () => {
+    if (busy) return
+    if (!dirty || (await confirmDiscard(uiText('Discard')))) onClose()
+  }
   const perform = async (importing: boolean) => {
+    if (importing && dirty && !(await confirmDiscard(uiText('Import')))) return
     setBusy(importing ? 'import' : 'save')
     setError('')
     try {
@@ -76,7 +95,7 @@ export function SkillEditor({
     <Dialog
       open
       onOpenChange={(open) => {
-        if (!open && !busy) onClose()
+        if (!open) void close()
       }}
     >
       <DialogContent className="flex max-h-[90dvh] flex-col overflow-hidden">
@@ -95,9 +114,13 @@ export function SkillEditor({
         >
           <div className="min-h-0 flex-1 overflow-y-auto pr-1">
             <fieldset disabled={!!busy} className="grid gap-4">
-              <FormField label="Import a SKILL.md from this computer (optional)">
+              <div className="grid gap-2 text-xs font-medium text-muted-foreground">
+                <label htmlFor="skill-import-path">
+                  Import a SKILL.md from this computer (optional)
+                </label>
                 <div className="flex gap-2">
                   <Input
+                    id="skill-import-path"
                     aria-label="SKILL.md path"
                     placeholder="~/skills/example/SKILL.md"
                     value={path}
@@ -112,7 +135,7 @@ export function SkillEditor({
                     {busy === 'import' ? uiText('Importing…') : 'Import'}
                   </Button>
                 </div>
-              </FormField>
+              </div>
               <p className="text-xs leading-relaxed text-muted-foreground">
                 Import copies the instructions into the fields below. Supporting files stay where
                 they are on this computer.
@@ -200,7 +223,7 @@ export function SkillEditor({
             </fieldset>
           </div>
           <div className="mt-4 flex shrink-0 justify-end gap-2">
-            <Button type="button" variant="ghost" disabled={!!busy} onClick={onClose}>
+            <Button type="button" variant="ghost" disabled={!!busy} onClick={() => void close()}>
               {uiText('Cancel')}
             </Button>
             <Button type="submit" disabled={!!busy}>

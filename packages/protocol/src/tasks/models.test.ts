@@ -404,3 +404,16 @@ it('ranks reasoning levels on their model own scale', () => {
   expect(ranks('auto', 'low', 'high', 'ultra')).toEqual({ low: '1/2', high: '2/2' })
   expect(ranks('high')).toEqual({})
 })
+
+it('keeps saved controls neutral until their capabilities are known', () => {
+  for (const catalog of [null, undefined]) {
+    expect(modelServiceTiers(catalog, '', 'priority').at(-1)).toEqual({
+      id: 'priority',
+      name: 'priority (saved)',
+    })
+    expect(daybreakChoices(catalog, 'daybreakRed').at(-1)?.name).toBe('Daybreak Red (saved)')
+  }
+  expect(daybreakChoices({ models: [], reasoning: [] }, 'daybreakRed').at(-1)?.name).toBe(
+    'Daybreak Red (saved)',
+  )
+})

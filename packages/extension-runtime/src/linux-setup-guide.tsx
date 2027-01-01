@@ -128,7 +128,7 @@ export function LinuxSetupGuide({ onConnect }: { onConnect: () => void }) {
             onConnect()
           }}
         >
-          Server ready — connect computer
+          Server ready. Connect computer
         </Button>
       </DialogContent>
     </Dialog>

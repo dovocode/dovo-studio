@@ -36,8 +36,11 @@ it.each([
 })
 
 it('keeps colors that are already legible, including dim ones', () => {
-  for (const color of [0xededee, 0x5c6370, 0x4a4a4a, 0x61afef])
+  expect(MINIMUM_CONTRAST).toBeGreaterThanOrEqual(4.5)
+  for (const color of [0xededee, 0x818790, 0x808080, 0x61afef])
     expect(readableForeground(color, DARK)).toBe(color)
+  for (const color of [0x5c6370, 0x4a4a4a])
+    expect(contrastRatio(readableForeground(color, DARK), DARK)).toBeGreaterThanOrEqual(4.5)
 })
 
 it.each([0x000000, 0x7f7f7f, 0xffffff])(

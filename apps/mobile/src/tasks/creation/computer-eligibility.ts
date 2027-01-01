@@ -33,7 +33,7 @@ export type ComputerCandidate = {
   readonly projectName?: string
   readonly projectError?: string
   readonly hasWriteAccess?: boolean
-  readonly availableProviders: readonly string[]
+  readonly availableProviders?: readonly string[]
   readonly availableTools: readonly string[]
   readonly activeTaskCount: number
   readonly activityUpdatedAtMs?: number
@@ -62,10 +62,10 @@ export type ComputerRecommendation = {
 export function computerCandidate(
   source: RuntimeOverview,
   project?: Repository,
+  availableProviders?: readonly string[],
 ): ComputerCandidate {
   const snapshot = source.snapshot
   const environment = snapshot?.buildEnvironment
-  const agents = snapshot?.workspace.agents ?? []
   const lastSeen = Date.parse(source.lastSeen ?? '')
   return {
     runtimeId: source.profile.id,
@@ -78,12 +78,26 @@ export function computerCandidate(
     projectName: project?.name,
     projectError: project?.gitIdentityError,
     hasWriteAccess: snapshot?.managedPolicy?.maxPermission !== 'read-only',
-    availableProviders: [...new Set(agents.map((agent) => agent.provider))],
+    availableProviders,
     availableTools: environment?.xcodebuild ? ['xcodebuild'] : [],
     activeTaskCount: (snapshot?.workspace.tasks ?? []).filter((task) => task.status === 'running')
       .length,
     activityUpdatedAtMs: Number.isFinite(lastSeen) ? lastSeen : undefined,
   }
+}
+
+/** The repository a computer would run. Before a project loads, a computer offers its scratch space. */
+export function computerRepository(
+  repositories: readonly Repository[],
+  selected: Repository | undefined,
+  active: boolean,
+) {
+  return repositories.find((repository) => {
+    if (!selected || selected.kind === 'scratch') return repository.kind === 'scratch'
+    return selected.gitIdentity
+      ? repository.gitIdentity === selected.gitIdentity
+      : active && repository.id === selected.id
+  })
 }
 
 /** Prompt text affects suggestions only. Manual choices and offline drafts remain available. */
@@ -174,6 +188,7 @@ export function diagnoseComputerStartBlocker(
 
   if (
     requirements.requiredProvider &&
+    candidate.availableProviders !== undefined &&
     !candidate.availableProviders.some(
       (provider) => provider.toLowerCase() === requirements.requiredProvider!.toLowerCase(),
     )
@@ -269,7 +284,9 @@ export function recommendEligibleComputer(
   const chosen = ranked[0]!
   const matchedTraits = [
     requirements.requireProject ? 'project ready' : null,
-    requirements.requiredProvider ? requirements.requiredProvider : null,
+    requirements.requiredProvider && chosen.availableProviders !== undefined
+      ? requirements.requiredProvider
+      : null,
     requiredTools.length ? requiredTools.join(', ') : null,
   ].filter(Boolean)
   const loadLabel =

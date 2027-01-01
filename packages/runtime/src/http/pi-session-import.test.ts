@@ -62,6 +62,21 @@ it('imports a project Pi session once across restarts and refuses active session
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       })
+    const { defaults } = runtime.services
+    defaults.save(
+      {
+        ...defaults.get(),
+        scopedSettings: {
+          environment: {
+            agents: [...f.workspace.agents, { ...f.workspace.agents[0]!, id: 'scoped' }],
+          },
+          shared: [],
+        },
+      },
+      false,
+    )
+    const scoped = await request('list', { ...input, agentId: 'scoped' })
+    expect(decode(codexSessionListSchema, await scoped.json()).sessions).toHaveLength(1)
     const list = decode(codexSessionListSchema, await (await request('list', input)).json())
     expect(list.sessions).toHaveLength(1)
     const key = list.sessions[0]!.key

@@ -161,6 +161,48 @@ it('skips an agent profile that the other computer does not have', () => {
   })
 })
 
+it('reports an unreachable computer as offline, not as missing the agent or project', () => {
+  const reasons = (setting: Parameters<typeof settingCopyTargets>[1]) =>
+    evaluateBulkSettingTargets(
+      settingCopyTargets(
+        [
+          computer('never-loaded', {}, { snapshot: null }),
+          computer('asleep', {}, { connected: false }),
+          computer('online', {}),
+        ],
+        setting,
+      ),
+    ).map(({ computerId, reason }) => [computerId, reason])
+  const offline = 'Offline (will be skipped, not queued)'
+  expect(
+    reasons({
+      field: { group: 'taskBehavior', key: 'backupAgentId' },
+      scope: 'environment',
+      value: 'profile-1',
+      inheritedValue: undefined,
+    }),
+  ).toEqual([
+    ['never-loaded', offline],
+    ['asleep', offline],
+    ['online', 'This agent profile is not on that computer.'],
+  ])
+  const project = { id: 'dovo', name: 'Dovo', path: '/work/dovo', branch: 'main' }
+  const projectSetting = {
+    field,
+    scope: 'environment-project',
+    value: 'worktree',
+    inheritedValue: 'main',
+  } as const
+  // The connected computer answered that it does not have this project.
+  expect(
+    reasons({ ...projectSetting, repository: { ...project, gitIdentity: 'github.com/dovo' } }),
+  ).toEqual([
+    ['never-loaded', offline],
+    ['asleep', offline],
+  ])
+  expect(reasons({ ...projectSetting, repository: project })).toEqual([])
+})
+
 it('offers the copy only for an explicit value of one computer', () => {
   const setting = { field, value: 'worktree', inheritedValue: 'main' }
   expect(isComputerSetting({ ...setting, scope: 'environment' })).toBe(true)

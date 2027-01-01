@@ -922,8 +922,8 @@ function PrimaryReviewPane({
                   aria-valuemax={files.length}
                 >
                   <div
-                    className={`h-full transition-all ${viewedCount === files.length ? 'bg-status-success' : 'bg-primary'}`}
-                    style={{ width: `${Math.round((viewedCount / files.length) * 100)}%` }}
+                    className={`h-full origin-left transition-transform motion-reduce:transition-none ${viewedCount === files.length ? 'bg-status-success' : 'bg-primary'}`}
+                    style={{ transform: `scaleX(${viewedCount / files.length})` }}
                   />
                 </div>
                 <span className="tabular-nums font-medium text-ink-primary">
@@ -1040,7 +1040,7 @@ function PrimaryReviewPane({
               <p className="px-3 pt-2 text-xs text-muted-foreground">
                 Saved draft pending. Apply it to disk or reload the file to continue.
               </p>
-              <DiskActions task={task} file={file} />
+              <DiskActions key={`${task.id}:${file.path}`} task={task} file={file} />
             </div>
           )}
           {source.kind === 'commit' && (
@@ -1181,7 +1181,9 @@ function PrimaryReviewPane({
               )}
               {!hasFindingsTab && agentFindings('px-3 py-1.5')}
               <CommitBar task={task} revision={codeReviewVersion} onReference={onReference} />
-              {file && !pendingDraft && <DiskActions task={task} file={file} />}
+              {file && !pendingDraft && (
+                <DiskActions key={`${task.id}:${file.path}`} task={task} file={file} />
+              )}
               {file && <ReviewFeedback key={file.path} task={task} file={file} />}
             </div>
           )}

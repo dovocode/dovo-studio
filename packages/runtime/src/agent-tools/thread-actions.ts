@@ -1,5 +1,5 @@
 import { prepareThreadTerminal } from '../sandbox/thread-terminal.js'
-import { runtimeAutomationIssues } from '../jobs/validation.js'
+import { automationWorkspace, runtimeAutomationIssues } from '../jobs/validation.js'
 import { createHash } from 'node:crypto'
 import { Effect, Schema } from 'effect'
 import { runClientEffect } from '@dovo/client-runtime'
@@ -273,7 +273,7 @@ export function prepareThreadAction(
         )
       actions = actions.filter((_, index) => index !== finished)
     }
-    const ceiling = sourceCeiling ?? resolveTaskAgent(task, s.store.get().agents)
+    const ceiling = sourceCeiling ?? s.store.taskAgent(task)
     if (!ceiling) throw rejected(409, 'The source thread no longer has an available agent.')
     s.db
       .prepare('INSERT OR REPLACE INTO documents (id,value) VALUES (?,?)')
@@ -308,9 +308,11 @@ function admit(s: Services, source: TaskSummary, input: ThreadActionSend) {
     !s.store.get().repositories.some((repo) => repo.id === input.createTask.repositoryId)
   )
     throw rejected(409, 'Choose a project on this computer for the new thread.')
-  const agents = s.store.get().agents
-  const ceiling = resolveTaskAgent(source, agents)
-  const chosen = resolveTaskAgent(input.createTask, agents)
+  const ceiling = s.store.taskAgent(source)
+  const chosen = resolveTaskAgent(
+    input.createTask,
+    s.store.agentsFor(input.createTask.repositoryId),
+  )
   if (!ceiling || !chosen) throw rejected(409, 'Choose an available harness for the new thread.')
   const prepared = findAction(s, source.id, input.actionId).action
   const original = originalCeiling(s, source.id, prepared.id)
@@ -464,7 +466,7 @@ function admitResponse(
   s.tasks.requireExecutionOwner(source.id)
   if (response && response.kind !== 'prompt') s.tasks.requireIdle(source.id)
   if (botPaused(source)) throw rejected(409, 'Resume this Bot before using the action.')
-  const current = resolveTaskAgent(source, s.store.get().agents)
+  const current = s.store.taskAgent(source)
   const original = originalCeiling(s, source.id, action.id)
   if (!current || !original || !permissionPolicyWithinCeiling(original, current))
     throw rejected(403, 'The thread access changed. Ask the agent to prepare a new action.')
@@ -798,7 +800,7 @@ function automationReview(s: Services, automationId: string): AutomationAction {
           : node,
       ),
     },
-    workspace,
+    automationWorkspace(s.store),
   )
   if (issues.length) throw rejected(409, issues[0])
   const privateRevision: unknown[] = []
@@ -821,7 +823,9 @@ function automationReview(s: Services, automationId: string): AutomationAction {
         modelSelection:
           node.data.harness || node.data.agentId ? undefined : defaults.modelSelection,
       }
-      const agent = resolveTaskAgent(target, workspace.agents)
+      const agent = bot
+        ? s.store.taskAgent(bot)
+        : resolveTaskAgent(target, s.store.agentsFor(target.repositoryId))
       if (!agent) throw rejected(409, `Choose an available agent for ${node.data.label}.`)
       // Selection is consumed before the first turn and the concrete harness is persisted.
       // Existing Bot turns/sessions must therefore review their saved model, not a selector.
@@ -915,7 +919,7 @@ function admitAutomation(s: Services, source: TaskSummary, action: ThreadAction,
   const review = automationReview(s, action.automation.automationId)
   if (revision !== action.automation.revision || revision !== review.revision)
     throw rejected(409, 'This automation changed. Refresh its review before starting it.')
-  const ceiling = resolveTaskAgent(source, s.store.get().agents)
+  const ceiling = s.store.taskAgent(source)
   const original = originalCeiling(s, source.id, action.id)
   if (
     !ceiling ||

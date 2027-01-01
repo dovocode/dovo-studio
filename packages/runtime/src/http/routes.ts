@@ -2064,7 +2064,7 @@ export function route(
         const planLimits = workspace.planLimits ?? []
         const providersWithLimits = new Set(planLimits.map((l) => l.provider))
         const providersWithAgents = new Set(workspace.agents.map((a) => a.provider))
-        const activeByProvider = new Map<string, number>()
+        const activeByProvider = new Map<typeof providerSchema.Type, number>()
         const backupAgentIds = new Set<string>()
         for (const t of workspace.tasks) {
           if (t.archivedAt || t.replica) continue
@@ -2131,7 +2131,11 @@ export function route(
           }
         }
         for (const acc of storedAccounts) entries.push(buildEntry(acc))
-        for (const provider of new Set([...providersWithLimits, ...providersWithAgents])) {
+        for (const provider of new Set([
+          ...providersWithLimits,
+          ...providersWithAgents,
+          ...activeByProvider.keys(),
+        ])) {
           if (seenProviders.has(provider)) continue
           entries.push(
             buildEntry({

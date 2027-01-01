@@ -1,8 +1,8 @@
-import { Fragment, useContext, useId, useState } from 'react'
+import { Fragment, useContext, useId, useState, type ContextType } from 'react'
 import { createComponentImplementation } from './component-impl'
 import { a2uiApis } from '@dovo/protocol/a2ui'
 import { evidenceComponents } from './evidence-components'
-import { disabledContext } from './surface-context'
+import { actionErrorContext, disabledContext, downloadContext } from './surface-context'
 import {
   changedRowIds,
   serializeTableCsv,
@@ -12,7 +12,24 @@ import {
   type TableSort,
 } from './table-rows'
 
-function downloadTableText(filename: string, content: string, mime: string) {
+async function downloadTableText(
+  host: ContextType<typeof downloadContext>,
+  filename: string,
+  content: string,
+  mime: string,
+) {
+  if (host) {
+    const result = await host.downloadFile({
+      contents: [
+        {
+          type: 'resource',
+          resource: { uri: `file:///${filename}`, text: content, mimeType: mime },
+        },
+      ],
+    })
+    if (result.isError) throw new Error('Download declined.')
+    return
+  }
   if (typeof document === 'undefined' || typeof URL === 'undefined') return
   const blob = new Blob([content], { type: mime })
   const url = URL.createObjectURL(blob)
@@ -190,6 +207,8 @@ export const workbenchComponents = [
   }),
   createComponentImplementation(a2uiApis.DataTable, ({ props, buildChild }) => {
     const disabled = useContext(disabledContext)
+    const host = useContext(downloadContext)
+    const fail = useContext(actionErrorContext)
     const tableId = useId()
     const [query, setQuery] = useState('')
     const [sort, setSort] = useState<TableSort>()
@@ -262,11 +281,12 @@ export const workbenchComponents = [
               type="button"
               className="secondary table-action-button"
               onClick={() =>
-                downloadTableText(
+                void downloadTableText(
+                  host,
                   `${baseName}.csv`,
                   serializeTableCsv(rows, activeColumns),
-                  'text/csv;charset=utf-8',
-                )
+                  'text/csv',
+                ).catch(fail)
               }
             >
               Export CSV
@@ -275,11 +295,12 @@ export const workbenchComponents = [
               type="button"
               className="secondary table-action-button"
               onClick={() =>
-                downloadTableText(
+                void downloadTableText(
+                  host,
                   `${baseName}.json`,
                   serializeTableJson(rows, activeColumns),
-                  'application/json;charset=utf-8',
-                )
+                  'application/json',
+                ).catch(fail)
               }
             >
               Export JSON
@@ -409,7 +430,11 @@ export const workbenchComponents = [
               })}
             </tbody>
           </table>
-          {!rows.length && <p className="empty-state">No rows match this filter.</p>}
+          {!rows.length && (
+            <p className="empty-state">
+              {props.rows.length ? 'No rows match this filter.' : 'No rows available.'}
+            </p>
+          )}
         </div>
       </section>
     )

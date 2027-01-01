@@ -211,7 +211,20 @@ export function AccountPanel({ onPair }: { onPair: (address: string) => void }) 
                           : uiText('Unlink {value0}', { value0: server.name })
                       }
                       disabled={busy}
-                      onPress={() => void client.unlink(server.id)}
+                      onPress={() => {
+                        const unlink = () => void client.unlink(server.id)
+                        if (!server.internet) return unlink()
+                        Alert.alert(
+                          uiText('Disable Dovo Connect for {value0}', { value0: server.name }),
+                          uiText(
+                            'To turn Dovo Connect back on, access this computer directly or pair over LAN or VPN.',
+                          ),
+                          [
+                            { text: uiText('Cancel'), style: 'cancel' },
+                            { text: uiText('Disable'), style: 'destructive', onPress: unlink },
+                          ],
+                        )
+                      }}
                     />
                   </View>
                 )

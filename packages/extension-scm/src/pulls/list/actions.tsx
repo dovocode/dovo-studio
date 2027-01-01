@@ -1,11 +1,11 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { integrationMutationError } from '../../connections/mutation-error'
 import { PullMarkdownEditor } from '../detail/markdown-editor'
-import { PullReplyForm, usePullReplyDraft, usePullReplyKey } from './reply-form'
+import { PullReplyForm, usePullReplyKey } from './reply-form'
 import { PullStatusSources, Signal } from '../detail/status'
 import { useApplicationState } from '@dovo/studio-core/state'
-import { createPullStateCache, useRetainedPullState, usePullStateKey } from '../retained-state'
-const commentDraftCache = createPullStateCache<string>(50)
+import { usePullStateKey } from '../retained-state'
+import { usePullTextDraft } from '../text-drafts'
 import { MoreHorizontal, RefreshCw } from 'lucide-react'
 import { useEffect, useId, useMemo, useRef, type ReactNode } from 'react'
 import { pullDescriptionTasks, pullMainAction, togglePullDescriptionTask } from '@dovo/protocol'
@@ -221,7 +221,7 @@ export function PullCommentActions({
   const [replying, setReplying] = useApplicationState(false)
   const [posted, setPosted] = useApplicationState(false)
   const draftKey = usePullReplyKey(context, comment.id)
-  const hasDraft = usePullReplyDraft(draftKey) !== ''
+  const hasDraft = usePullTextDraft('reply', draftKey).text !== ''
   const supported = context.detail.capabilities?.actions ?? []
   const reply =
     supported.includes('reply') &&
@@ -305,7 +305,16 @@ function PullActionDialog({
   // The server still validates this captured head and account before writing.
   const detail = useRef(initialDetail).current
   const { request, connected } = useSelectedWorkspace(selectRequestAndConnected)
-  const [body, setBody] = useApplicationState(kind === 'edit' ? detail.pull.body : '')
+  const draftKey = usePullStateKey(
+    repositoryId,
+    detail.pull.number,
+    detail.pull.connectionId,
+    detail.pull.url,
+  )
+  const keepsDraft = kind === 'comment' || kind === 'review'
+  const draft = usePullTextDraft(kind === 'review' ? 'review' : 'comment', draftKey)
+  const [formBody, setFormBody] = useApplicationState(kind === 'edit' ? detail.pull.body : '')
+  const [body, setBody] = keepsDraft ? [draft.text, draft.setText] : [formBody, setFormBody]
   const checklist = useMemo(() => (kind === 'edit' ? pullDescriptionTasks(body) : []), [kind, body])
   const [title, setTitle] = useApplicationState(detail.pull.title)
   const [base, setBase] = useApplicationState(
@@ -451,8 +460,8 @@ function PullActionDialog({
         },
         pullActionResultSchema,
       )
+      if (keepsDraft) draft.confirmSubmitted(body)
       if (kind === 'review' && result.pendingReviewDecision) {
-        setBody('')
         setEvent(result.pendingReviewDecision)
         setError(
           result.message ??
@@ -775,36 +784,32 @@ function PullActionDialog({
                 </label>
               </>
             )}
-            {['comment', 'review', 'edit', 'merge'].includes(kind) && (
-              <FormField
+            {kind === 'merge' && (
+              <FormField label="Commit message (optional)">
+                <Textarea
+                  placeholder="Optional commit message…"
+                  value={body}
+                  onChange={(event) => setBody(event.target.value)}
+                  disabled={busy}
+                  rows={4}
+                />
+              </FormField>
+            )}
+            {['comment', 'review', 'edit'].includes(kind) && (
+              <PullMarkdownEditor
                 label={
                   kind === 'edit'
                     ? uiText('Description')
-                    : kind === 'merge'
-                      ? 'Commit message (optional)'
-                      : kind === 'review' && !needsBody
-                        ? 'Review (optional)'
-                        : 'Comment'
+                    : kind === 'review' && !needsBody
+                      ? 'Review (optional)'
+                      : 'Comment'
                 }
-              >
-                {kind === 'merge' ? (
-                  <Textarea
-                    placeholder="Optional commit message…"
-                    value={body}
-                    onChange={(event) => setBody(event.target.value)}
-                    disabled={busy}
-                    rows={4}
-                  />
-                ) : (
-                  <PullMarkdownEditor
-                    placeholder={kind === 'edit' ? 'Describe this pull request…' : undefined}
-                    value={body}
-                    onChange={setBody}
-                    disabled={busy}
-                    baseURL={detail.pull.url}
-                  />
-                )}
-              </FormField>
+                placeholder={kind === 'edit' ? 'Describe this pull request…' : undefined}
+                value={body}
+                onChange={setBody}
+                disabled={busy}
+                baseURL={detail.pull.url}
+              />
             )}
             {!!checklist.length && (
               <fieldset className="grid gap-2 text-sm">
@@ -869,7 +874,7 @@ function PullActionDialog({
               )}
               <div className="flex flex-wrap justify-end gap-2">
                 <Button type="button" variant="ghost" disabled={busy} onClick={onClose}>
-                  {uiText('Cancel')}
+                  {keepsDraft && body.trim() ? uiText('Keep draft') : uiText('Cancel')}
                 </Button>
                 <Button type="submit" disabled={!valid || busy || !connected}>
                   {busy ? uiText('Submitting…') : label}
@@ -891,7 +896,7 @@ export function PullCommentComposer({ repositoryId, detail, onDone }: PullAction
     detail.pull.connectionId,
     detail.pull.url,
   )
-  const [body, setBody] = useRetainedPullState(commentDraftCache, draftKey, '')
+  const { text: body, setText: setBody, confirmSubmitted } = usePullTextDraft('comment', draftKey)
   const [busy, setBusy] = useApplicationState(false)
   const [error, setError] = useApplicationState('')
   const [notice, setNotice] = useApplicationState('')
@@ -937,7 +942,7 @@ export function PullCommentComposer({ repositoryId, detail, onDone }: PullAction
         },
         pullActionResultSchema,
       )
-      setBody('')
+      confirmSubmitted(body)
       setNotice('Comment posted.')
       onDone()
     } catch (error) {

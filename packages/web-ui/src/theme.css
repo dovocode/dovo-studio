@@ -1,5 +1,4 @@
 /* Tier 2–3 Tailwind v4 Contract & Closed Primitive Surface/Optics Layer.
- * Zero hardcoded #hex, rgb(), !important, or :root:root overrides.
  * All tokens resolve through @dovo/design/kernel.css (@layer tokens, themes, skins). */
 
 @theme inline {
@@ -698,7 +697,7 @@
     transform: scale(var(--skin-press-scale));
   }
 
-  /* Button Variants mapped strictly to Tier 2 tokens — zero opacity hacks on disabled */
+  /* Button variants use opaque colors for disabled states. */
   [data-slot='button'][data-variant='default'] {
     border: var(--skin-border-width) var(--skin-border-style) transparent;
     background-clip: padding-box;
@@ -840,6 +839,7 @@
   }
   [data-slot='button'][data-variant='ghost']:disabled,
   [data-slot='button'][data-variant='link']:disabled {
+    color: var(--ink-secondary);
     border-color: transparent;
     background-color: transparent;
   }
@@ -902,17 +902,32 @@
     line-height: var(--type-body-ui-line);
   }
 
-  /* Closed Switch Primitive — WCAG 1.4.11 >= 3:1 track & thumb contrast across all polarities */
+  /* Keep the padded hit area clear while the track inherits the control state. */
   [data-slot='switch'] {
-    border: 2px solid transparent;
+    --switch-target: 24px;
+    --track-width: 2.25rem;
+    --track-height: 1.25rem;
+    min-height: var(--switch-target);
+    min-width: var(--switch-target);
+    padding-block: max(0px, (var(--switch-target) - var(--track-height)) / 2);
+    padding-inline: max(0px, (var(--switch-target) - var(--track-width)) / 2);
+    background-clip: content-box;
     background-color: var(--ink-secondary);
+    border-color: transparent;
+  }
+  [data-slot='switch-track'] {
+    width: var(--track-width);
+    height: var(--track-height);
+    border: 2px solid;
+    border-color: inherit;
+    background-color: inherit;
   }
   [data-slot='switch'][data-state='checked'] {
     border-color: transparent;
     background-color: var(--action-solid);
   }
   :root:is(.dark, [data-polarity='dark'], [data-polarity-base='dark'])
-    [data-slot='switch'][data-state='unchecked'] {
+    [data-slot='switch'][data-state='unchecked']:not(:disabled) {
     border-color: var(--ink-secondary);
     background-color: var(--surface-l3-raised);
   }
@@ -929,7 +944,7 @@
     background-color: var(--surface-l0-canvas);
   }
   :root:is(.dark, [data-polarity='dark'], [data-polarity-base='dark'])
-    [data-slot='switch'][data-state='unchecked']
+    [data-slot='switch'][data-state='unchecked']:not(:disabled)
     [data-slot='switch-thumb'] {
     border-color: var(--ink-secondary);
     background-color: var(--ink-primary);
@@ -1050,6 +1065,9 @@
 
   /* Coarse pointer touch target compliance (44px minimum) */
   @media (pointer: coarse) {
+    [data-slot='switch'] {
+      --switch-target: var(--touch-target);
+    }
     [data-slot='button']:not([data-touch-exempt='true']),
     [data-slot='input'],
     [data-slot='select-trigger'],
@@ -1070,20 +1088,20 @@
 
 @layer utilities {
   /* Zero-lag axis switching: suppresses child color/surface transitions during root attribute swaps */
-  :root[data-switching-theme='true'] :is(*, *::before, *::after) {
+  :root[data-switching-theme='true'] *,
+  :root[data-switching-theme='true'] *::before,
+  :root[data-switching-theme='true'] *::after {
     transition-duration: 0ms;
     transition-delay: 0ms;
   }
 
-  /* Forced Colors (Windows High Contrast) invariant — lives in @layer utilities so system
-     accessibility semantics override component utility classes with zero !important. */
+  /* Apply system colors after the component utilities in Windows High Contrast. */
   @media (forced-colors: active) {
     [data-slot='module'],
     [data-slot='card'],
     .dovo-dialog-content,
     .studio-menu-surface,
-    [data-slot='button'],
-    [data-slot='switch'] {
+    [data-slot='button'] {
       border-width: 1px;
       border-style: solid;
       border-color: ButtonText;
@@ -1092,13 +1110,25 @@
       box-shadow: none;
       backdrop-filter: none;
     }
-    [data-slot='switch'][data-state='checked'] {
+    [data-slot='switch'] {
       border-color: ButtonText;
-      background: Highlight;
+      background-color: Canvas;
+    }
+    [data-slot='switch'][data-state='checked'] {
+      background-color: Highlight;
     }
     [data-slot='switch-thumb'] {
       border-color: ButtonText;
       background: Canvas;
+    }
+    [data-slot='switch']:disabled {
+      forced-color-adjust: none;
+      border-color: GrayText;
+      background-color: GrayText;
+    }
+    [data-slot='switch']:disabled [data-slot='switch-thumb'] {
+      border-color: GrayText;
+      background-color: Canvas;
     }
     [data-slot='button']:disabled {
       border-color: GrayText;

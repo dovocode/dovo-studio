@@ -15,11 +15,16 @@ export class ScratchWorkspaces {
     private git: GitService,
   ) {}
   available() {
-    return (this.pending ??= this.inspect().catch((error: unknown) => {
-      this.pending = undefined
-      console.error('Scratch threads are unavailable:', errorMessage(error))
-      return undefined
-    }))
+    return (this.pending ??= this.inspect()
+      .then((repository) => {
+        if (!repository) this.pending = undefined
+        return repository
+      })
+      .catch((error: unknown) => {
+        this.pending = undefined
+        console.error('Scratch threads are unavailable:', errorMessage(error))
+        return undefined
+      }))
   }
   private async inspect(): Promise<Repository | undefined> {
     await mkdir(this.root, { recursive: true })

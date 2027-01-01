@@ -254,7 +254,10 @@ createRoot(document.getElementById('app')).render(<App/>);`,
     await page.waitForFunction(() => window.refreshes === 1)
     await page.evaluate(() => window.setConnected(false))
     assert.equal(await copy.isDisabled(), true)
-    await page.evaluate(() => window.setSupported(false))
+    await page.evaluate(() => {
+      window.setSupported(false)
+      window.setConnected(true)
+    })
     await page
       .getByText('Update this computer to copy projects to another computer.', { exact: true })
       .waitFor()

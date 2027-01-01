@@ -44,6 +44,7 @@ export function ServerQuickStart() {
                   setCopyStatus('idle')
                 }}
               >
+                {channel === value && <span aria-hidden="true">✓</span>}
                 {value === 'stable' ? 'Stable' : 'Nightly'}
               </Button>
             ))}

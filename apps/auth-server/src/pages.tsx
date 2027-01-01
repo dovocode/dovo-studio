@@ -1,16 +1,14 @@
 import { hostedStyles } from '@dovo/design'
-import { Button, Input, Badge, Card } from '@dovo/web-ui'
+import { Button, Input, Badge, Card, HostedBrand } from '@dovo/web-ui'
 import { renderHtml } from '@dovo/web-ui/server'
 import { webUiStyles } from '@dovo/web-ui/styles'
 
 export const styles = `${hostedStyles}
 ${webUiStyles}
 header,main,footer{max-width:1040px;margin:auto;padding:24px}
-header{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line);gap:20px}
-.brand{font-size:21px;font-weight:700;text-decoration:none;letter-spacing:-1px;color:var(--text)}
-.brand span{color:var(--dovo-primary)}
-.brand:hover{text-decoration:none}
+header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line);gap:20px}
 nav{display:flex;gap:20px;font-size:14px}
+nav a{display:inline-flex;align-items:center;min-height:44px}
 .layout{display:grid;grid-template-columns:1fr 1.1fr;gap:64px;align-items:start;padding:64px 0}
 .eyebrow{color:var(--dovo-primary);font-size:12px;font-weight:700;letter-spacing:2px;text-transform:uppercase}
 h1{font-size:clamp(32px,5vw,48px);margin:16px 0 24px}
@@ -20,14 +18,15 @@ p{margin:12px 0}
 form{margin:0}
 label{display:block;margin:14px 0 8px}
 form button{margin-top:16px}
-.notice{border-left:3px solid var(--dovo-primary);padding:12px 16px;margin-bottom:24px;background:var(--panel)}
+.notice{border-inline-start:3px solid var(--dovo-primary);padding:12px 16px;margin-bottom:24px;background:var(--panel)}
 .row{display:flex;justify-content:space-between;gap:16px;align-items:center;border-top:1px solid var(--line);padding:18px 0;overflow-wrap:anywhere}
 .row:first-of-type{border:0}
 .row form{flex-shrink:0}
 .row button{margin:0}
 
 footer{border-top:1px solid var(--line);font-size:12px;color:var(--dovo-muted-foreground);display:flex;justify-content:space-between;gap:16px}
-@media(max-width:700px){header,main,footer{padding:20px}.layout{grid-template-columns:1fr;gap:24px;padding:32px 0}nav{gap:12px}.row{align-items:flex-start;flex-wrap:wrap}footer{flex-wrap:wrap}}
+@media(max-width:700px){header,main,footer{padding:20px}header{row-gap:0;padding-block:8px}.layout{grid-template-columns:1fr;gap:24px;padding:32px 0}nav{gap:12px}.row{align-items:flex-start;flex-wrap:wrap}footer{flex-wrap:wrap}}
+@media(max-width:360px){header{padding-inline:10px;column-gap:8px}nav{gap:8px}}
 @media(prefers-reduced-motion:no-preference){a{transition:color .15s}}
 `
 
@@ -45,9 +44,7 @@ export function page(title: string, body: string, signedIn = false) {
         </head>
         <body>
           <header>
-            <a className="brand" href="/">
-              dovo<span> / auth</span>
-            </a>
+            <HostedBrand product="Auth" />
             <nav aria-label="Main navigation">
               <a href="/">Overview</a>
               <a href={signedIn ? '/account' : '/sign-in'}>
@@ -58,7 +55,6 @@ export function page(title: string, body: string, signedIn = false) {
           <main dangerouslySetInnerHTML={{ __html: body }} />
           <footer>
             <span>Dovo Auth · Powered by Better Auth</span>
-            <span>Your identity. Your computers. Your control.</span>
           </footer>
         </body>
       </html>,
@@ -72,24 +68,16 @@ export function signInPage(query: string) {
     renderHtml(
       <div className="layout">
         <section>
-          <div className="eyebrow">One Dovo account</div>
-          <h1>
-            Your workspace,
-            <br />
-            wherever you are.
-          </h1>
+          <h1>Sign in to Dovo Studio</h1>
           <p>Sign in to connect your computers and access shared artifacts.</p>
-          <p>
-            Private LAN and VPN connections remain available with device pairing, without an
-            account.
-          </p>
+          <p>You can pair devices over a LAN or VPN without an account.</p>
         </section>
         <Card className="auth-card">
-          <h2>Welcome to Dovo</h2>
+          <h2>Sign in with GitHub</h2>
           <p>
             {query
-              ? 'Continue the sign-in you started in Dovo. You’ll return there when you’re done.'
-              : 'Continue with GitHub to manage your Dovo identity.'}
+              ? 'After you sign in, you’ll return to the app where you started.'
+              : 'Use your GitHub account to manage your Dovo profile and browser sessions.'}
           </p>
           <form method="post" action={'/sign-in' + (query ? '?' + query : '')}>
             <Button size="touch" type="submit">
@@ -102,7 +90,7 @@ export function signInPage(query: string) {
           </p>
           <hr />
           <p className="meta">
-            Company SSO? Start sign-in in Dovo Studio and choose your organization.
+            For company SSO, start in Dovo Studio and choose your organization.
           </p>
         </Card>
       </div>,
@@ -157,7 +145,7 @@ export function accountPage({
   return renderHtml(
     <div className="layout">
       <section>
-        <div className="eyebrow">Your Dovo identity</div>
+        <div className="eyebrow">Your Dovo account</div>
         <h1>Welcome, {name}.</h1>
         <p>Manage your profile and the browsers signed in to Dovo Auth.</p>
         <Button size="touch" asChild variant="outline">
@@ -312,10 +300,10 @@ export const authStatusViews = {
         </p>
       </section>
       <Card className="auth-card">
-        <h2>Continue safely</h2>
+        <h2>Try signing in again</h2>
         <p>
           If you started in Dovo Studio or Artifacts, return there and start sign-in again. To
-          manage your identity here, continue below.
+          manage your account here, continue below.
         </p>
         <Button size="touch" asChild>
           <a href="/sign-in">Back to sign-in</a>

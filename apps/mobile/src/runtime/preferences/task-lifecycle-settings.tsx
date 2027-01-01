@@ -15,6 +15,7 @@ import {
   type TaskBehavior,
 } from '@dovo/protocol'
 import { useRuntime } from '../connection/provider'
+import { connectionStatusText, unsupportedFeatureText } from '../connection/runtime-support'
 import { useSettingsDraft } from './settings-target'
 import { SettingSource } from './setting-source'
 import { SettingsGroup } from '../../screens/settings-group'
@@ -36,7 +37,8 @@ export function TaskLifecycleSettings({
 }) {
   const uiText = useInterfaceText()
 
-  const { connected, call, snapshot, activeId } = useRuntime()
+  const runtime = useRuntime()
+  const { connected, call, snapshot, activeId } = runtime
   const { styles } = useTheme()
   const [loaded, setLoaded] = useState<typeof scopedSettingsResultSchema.Type | null>(null)
   const [behavior, setBehavior] = useState<TaskBehavior>({})
@@ -155,16 +157,20 @@ export function TaskLifecycleSettings({
       />
       {!connected && (
         <Text style={styles.muted}>
-          <InterfaceText>
-            {'Offline · your unsaved edits are kept here. Reconnect to save.'}
-          </InterfaceText>
+          {connectionStatusText(
+            runtime,
+            uiText,
+            uiText('Offline · your unsaved edits are kept here. Reconnect to save.'),
+          )}
         </Text>
       )}
-      {!snapshot?.taskBehaviorSupported && (
+      {connected && !snapshot?.taskBehaviorSupported && (
         <Text style={styles.muted}>
-          <InterfaceText>
-            {'Update this computer’s runtime to configure scoped lifecycle settings.'}
-          </InterfaceText>
+          {unsupportedFeatureText(
+            runtime,
+            uiText('Update this computer’s runtime to configure scoped lifecycle settings.'),
+            uiText,
+          )}
         </Text>
       )}
       {snapshot?.taskBehaviorSupported && (

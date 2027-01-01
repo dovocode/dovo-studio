@@ -15,7 +15,7 @@ import {
   FolderOpen,
   Settings2,
 } from 'lucide-react'
-import { ChangeTypeIndicator } from './review/change-types'
+import { changeCategories, ChangeTypeIndicator } from './review/change-types'
 import { cn } from './lib/utils'
 
 const icons = {
@@ -32,6 +32,11 @@ export function FileTypeIcon({ path }: { path: string }) {
   const { icon: Icon, color } = icons[fileIconKind(path)]
   return <Icon aria-hidden className={cn('size-3.5 shrink-0', color)} />
 }
+function changeCounts(additions?: number, deletions?: number) {
+  if (additions === undefined && deletions === undefined) return undefined
+  return `${additions ?? 0} additions, ${deletions ?? 0} deletions`
+}
+
 export function FileChangeCounts({
   additions,
   deletions,
@@ -39,11 +44,12 @@ export function FileChangeCounts({
   additions?: number
   deletions?: number
 }) {
-  if (additions === undefined && deletions === undefined) return null
+  const label = changeCounts(additions, deletions)
+  if (!label) return null
   return (
     <span
       className="inline-flex shrink-0 items-center gap-1.5 text-micro font-mono tabular-nums"
-      aria-label={`${additions ?? 0} additions, ${deletions ?? 0} deletions`}
+      aria-label={label}
     >
       {!!additions && <span className="text-status-success">+{additions.toLocaleString()}</span>}
       {!!deletions && <span className="text-status-error">−{deletions.toLocaleString()}</span>}
@@ -146,7 +152,11 @@ export function FileBrowserTree({
               tabIndex={tabPath === node.path ? 0 : -1}
               data-path={node.path}
               data-parent={parent}
-              aria-label={node.path}
+              aria-label={
+                node.hasStats
+                  ? `${node.path}, ${changeCounts(node.additions, node.deletions)}`
+                  : node.path
+              }
               aria-expanded={open}
               title={node.path}
               onClick={() => {
@@ -159,11 +169,14 @@ export function FileBrowserTree({
                   })
                 else setExpanded((previous) => new Map(previous).set(node.path, !open))
               }}
-              className="flex min-h-8 w-full min-w-0 items-center gap-1.5 rounded-md px-2 text-left text-xs text-muted-foreground hover:bg-accent/60 hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary"
+              className="flex min-h-8 w-full min-w-0 items-center gap-1.5 rounded-md px-2 text-start text-xs text-muted-foreground hover:bg-accent/60 hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary"
             >
               <ChevronRight
                 aria-hidden
-                className={cn('size-3 shrink-0 transition-transform', open && 'rotate-90')}
+                className={cn(
+                  'size-3 shrink-0 transition-transform',
+                  open ? 'rotate-90' : 'rtl:rotate-180',
+                )}
               />
               <FolderIcon aria-hidden className="size-3.5 shrink-0 text-status-warning/80" />
               <span className="min-w-0 flex-1 truncate font-medium">{node.name}</span>
@@ -177,13 +190,24 @@ export function FileBrowserTree({
               )}
             </button>
             {open && (
-              <div className={cn(depth < 4 && 'ml-[13px] border-l border-border/50 pl-1')}>
+              <div className={cn(depth < 4 && 'ms-[13px] border-s border-border/50 ps-1')}>
                 {render(node.children, depth + 1, node.path)}
               </div>
             )}
           </div>
         )
       }
+      const badge = draftBadges?.get(node.path)
+      const badgeLabel = badge && { stale: 'Stale', pending: 'Pending', draft: 'Draft' }[badge]
+      const label = [
+        node.path,
+        changeCategories.find((category) => category.kind === node.changeKind)?.label,
+        node.label,
+        changeCounts(node.additions, node.deletions),
+        badgeLabel,
+      ]
+        .filter(Boolean)
+        .join(', ')
       return (
         <button
           key={node.path}
@@ -193,12 +217,12 @@ export function FileBrowserTree({
           data-path={node.path}
           data-parent={parent}
           aria-current={selected === node.path ? 'true' : undefined}
-          aria-label={`${node.path}${node.changedSinceViewed ? uiText(', changed since viewed') : node.viewed === undefined ? '' : node.viewed ? ', viewed' : ', unviewed'}`}
+          aria-label={`${label}${node.changedSinceViewed ? uiText(', changed since viewed') : node.viewed === undefined ? '' : node.viewed ? ', viewed' : ', unviewed'}`}
           title={node.path}
           disabled={disabled}
           onClick={() => onSelect(node.path)}
           className={cn(
-            'relative flex min-h-8 w-full min-w-0 items-center gap-2 rounded-md px-2 py-1 text-left text-xs transition-colors hover:bg-accent/60 focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50',
+            'relative flex min-h-8 w-full min-w-0 items-center gap-2 rounded-md px-2 py-1 text-start text-xs transition-colors hover:bg-accent/60 focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50',
             selected === node.path && 'studio-nav-selected',
             node.viewed && selected !== node.path && 'text-muted-foreground',
           )}
@@ -241,29 +265,25 @@ export function FileBrowserTree({
               {node.label}
             </span>
           )}
-          {draftBadges?.get(node.path) && (
+          {badge && (
             <span
               className={cn(
                 'shrink-0 rounded px-1 py-0.5 text-micro font-medium leading-none',
-                draftBadges.get(node.path) === 'stale'
+                badge === 'stale'
                   ? 'bg-status-warning/20 text-status-warning'
-                  : draftBadges.get(node.path) === 'pending'
+                  : badge === 'pending'
                     ? 'bg-primary/15 text-primary'
                     : 'bg-status-info/15 text-status-info',
               )}
               title={
-                draftBadges.get(node.path) === 'stale'
+                badge === 'stale'
                   ? 'Saved draft refers to an earlier revision'
-                  : draftBadges.get(node.path) === 'pending'
+                  : badge === 'pending'
                     ? 'Queued in pending review'
                     : 'Unsent draft comment'
               }
             >
-              {draftBadges.get(node.path) === 'stale'
-                ? 'Stale'
-                : draftBadges.get(node.path) === 'pending'
-                  ? 'Pending'
-                  : 'Draft'}
+              {badgeLabel}
             </span>
           )}
           {node.viewed && (

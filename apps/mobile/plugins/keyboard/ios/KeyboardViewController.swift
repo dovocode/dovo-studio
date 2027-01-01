@@ -6660,7 +6660,7 @@ final class KeyboardViewController: UIInputViewController {
           self.lastSeenPasteboardChangeCount = UIPasteboard.general.changeCount
           self.dismissedPasteboardChangeCount = self.lastSeenPasteboardChangeCount
           self.store.stagePendingGifForHostApp(data: data, title: item.title)
-          self.gifStatusBanner = "Copied GIF image — tap Paste to insert"
+          self.gifStatusBanner = "Copied GIF image. Tap Paste to insert."
         } else {
           self.gifStatusBanner = "Could not load GIF image. Long-press to insert link."
         }

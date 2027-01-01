@@ -9,7 +9,14 @@ type Options<T> = {
   decode: (value: unknown) => T | null
   presentation: (value: T) => T
 }
-type Entry<T> = { value: T; expires: number; staleAt: number; cacheable: boolean; bytes: number }
+type Entry<T> = {
+  value: T
+  discovery?: T
+  expires: number
+  staleAt: number
+  cacheable: boolean
+  bytes: number
+}
 const limit = 64
 const liveTtl = 5 * 60_000
 const staleAfter = 60_000
@@ -37,11 +44,19 @@ export class ModelCatalogCache<T extends { models: readonly unknown[] }> {
       this.listeners.delete(listener)
     }
   }
+  private liveEntry(scope: ModelCatalogCacheScope) {
+    const entry = this.entries.get(scope.key)
+    return entry && entry.expires > Date.now() ? entry : undefined
+  }
+  /** The actual discovery response, without any saved models kept for display. */
+  peekLive(scope: ModelCatalogCacheScope): T | null {
+    const live = this.liveEntry(scope)
+    return live?.discovery ?? live?.value ?? null
+  }
   peek(scope: ModelCatalogCacheScope): T | null {
-    const live = this.entries.get(scope.key)
-    return live && live.expires > Date.now()
-      ? live.value
-      : (this.presentations.get(scope.presentationKey)?.value ?? null)
+    return (
+      this.liveEntry(scope)?.value ?? this.presentations.get(scope.presentationKey)?.value ?? null
+    )
   }
   isFresh(scope: ModelCatalogCacheScope): boolean {
     const entry = this.entries.get(scope.key)
@@ -61,11 +76,12 @@ export class ModelCatalogCache<T extends { models: readonly unknown[] }> {
     expires = 0,
     cacheable = true,
     staleAt = expires,
+    discovery?: T,
   ) {
     const size = bytes(JSON.stringify(value))
     if (size > maxBytes) return false
     map.delete(key)
-    map.set(key, { value, expires, staleAt, cacheable, bytes: size })
+    map.set(key, { value, discovery, expires, staleAt, cacheable, bytes: size })
     let total = [...map.values()].reduce((sum, entry) => sum + entry.bytes, 0)
     while (map.size > limit || total > maxBytes) {
       const oldest = map.keys().next().value
@@ -238,6 +254,7 @@ export class ModelCatalogCache<T extends { models: readonly unknown[] }> {
             now + liveTtl,
             false,
             now,
+            value,
           )
         }
         this.publish()

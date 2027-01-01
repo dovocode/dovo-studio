@@ -10,6 +10,7 @@ import {
 import { surfaceCatalog } from './catalog'
 import { microToolMessages } from './micro-tool'
 import { actionErrorContext, disabledContext } from './surface-context'
+import { ActionFeedback } from './basic-components'
 import { SurfaceErrorBoundary, SurfaceView } from './surface-view'
 
 export type UiText = (text: string, values?: Record<string, string | number>) => string
@@ -83,16 +84,18 @@ export function MicroTool({
   return (
     <>
       {pin && <PinTool {...pin} uiText={uiText} />}
-      <actionErrorContext.Provider value={(cause) => setError(errorText(cause))}>
-        <disabledContext.Provider value={!!pending || !onAction}>
-          {processor &&
-            [...processor.model.surfacesMap.values()].map((surface) => (
-              <SurfaceErrorBoundary key={surface.id} resetKey={source}>
-                <SurfaceView surface={surface} />
-              </SurfaceErrorBoundary>
-            ))}
-        </disabledContext.Provider>
-      </actionErrorContext.Provider>
+      <ActionFeedback error={error}>
+        <actionErrorContext.Provider value={(cause) => setError(errorText(cause))}>
+          <disabledContext.Provider value={!!pending || !onAction}>
+            {processor &&
+              [...processor.model.surfacesMap.values()].map((surface) => (
+                <SurfaceErrorBoundary key={surface.id} resetKey={source}>
+                  <SurfaceView surface={surface} />
+                </SurfaceErrorBoundary>
+              ))}
+          </disabledContext.Provider>
+        </actionErrorContext.Provider>
+      </ActionFeedback>
       {pending && (
         <ApproveAction
           {...pending}
@@ -102,7 +105,6 @@ export function MicroTool({
         />
       )}
       {notice && <p role="status">{notice}</p>}
-      {error && <p role="alert">{error}</p>}
     </>
   )
 }

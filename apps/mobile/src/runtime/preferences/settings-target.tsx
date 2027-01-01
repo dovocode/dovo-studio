@@ -25,6 +25,7 @@ import {
 } from '@dovo/protocol'
 import { useApplicationState } from '../state/application-state'
 import { RuntimeScope, useRuntime } from '../connection/provider'
+import { connectionStatusText } from '../connection/runtime-support'
 import { SettingsChoice as Choice } from '../../screens/settings-controls'
 import { Text } from '../../ui/content/text'
 import { useTheme } from '../../ui/theme'
@@ -178,9 +179,13 @@ export function ScopedSettings({
       </View>
       {source && !source.connected && !(draftFlags & 1) && (
         <Text accessibilityLiveRegion="polite" style={styles.muted}>
-          {source.snapshot
-            ? uiText('Offline · Viewing saved settings')
-            : uiText('Reconnect to load settings')}
+          {connectionStatusText(
+            source,
+            uiText,
+            source.snapshot
+              ? uiText('Offline · Viewing saved settings')
+              : uiText('Reconnect to load settings'),
+          )}
         </Text>
       )}
     </View>,
@@ -215,7 +220,7 @@ export function ScopedSettings({
                 : []),
               ...overviews.map((entry) => ({
                 id: entry.profile.id,
-                name: `${runtimeComputerName(entry)}${entry.connected ? '' : ' · Offline'}`,
+                name: `${runtimeComputerName(entry)}${entry.connected ? '' : ` · ${connectionStatusText(entry, uiText)}`}`,
                 icon: runtimeIconName(entry.snapshot?.runtimeIcon),
               })),
             ]}

@@ -100,7 +100,7 @@ export function FileReviewControls({
                 if (previous) onSelect(previous.path)
               }}
             >
-              <ChevronLeft aria-hidden="true" className="size-3.5" />
+              <ChevronLeft aria-hidden="true" className="size-3.5 rtl:rotate-180" />
             </Button>
             <span aria-hidden="true" className="h-3.5 w-px bg-border-hairline" />
             <Button
@@ -115,7 +115,7 @@ export function FileReviewControls({
                 if (next) onSelect(next.path)
               }}
             >
-              <ChevronRight aria-hidden="true" className="size-3.5" />
+              <ChevronRight aria-hidden="true" className="size-3.5 rtl:rotate-180" />
             </Button>
           </div>
           <Button
@@ -296,7 +296,7 @@ export function ReviewFiles({
             >
               <ChevronRight
                 aria-hidden
-                className="size-3 shrink-0 transition-transform group-open/review:rotate-90"
+                className="size-3 shrink-0 transition-transform rtl:rotate-180 group-open/review:rotate-90 rtl:group-open/review:rotate-90"
               />
               <Layers aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
               <span className="min-w-0 flex-1 truncate">{section.label}</span>

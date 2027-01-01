@@ -2,16 +2,16 @@ import { browserModelCatalogCache } from '@dovo/studio-core'
 import { modelDisplayName, modelCatalogCacheScope, modelCatalogAccountScope } from '@dovo/protocol'
 import { Schema } from 'effect'
 import { useCatalogVisible } from './catalog-demand'
-import { createModelLabels, type ModelLabelHarness } from './model-labels'
+import { createModelLabels, modelLabelScope, type ModelLabelHarness } from './model-labels'
 import { useApplicationState } from '@dovo/studio-core/state'
-import { useEffect, useRef, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react'
 import {
   modelCatalogSchema,
   modelDiscoveryInput,
   type TaskHarness,
   type WorkspaceContextValue,
 } from '@dovo/studio-core'
-import { useSelectedWorkspace } from './workspace-selector'
+import { useSelectedWorkspace, useSelectedWorkspaceExact } from './workspace-selector'
 const modelLabels = (() => {
   try {
     return createModelLabels(localStorage)
@@ -19,15 +19,26 @@ const modelLabels = (() => {
     return createModelLabels()
   }
 })()
-/** Read cached presentation metadata without discovering models or subscribing to workspace state. */
-export function useModelLabel(address: string | undefined, harness: ModelLabelHarness | undefined) {
+function useSavedLabel(scope: string | undefined, harness: ModelLabelHarness | undefined) {
   return useSyncExternalStore(
     modelLabels.subscribe,
-    () => (harness ? modelLabels.get(address, harness) : undefined),
+    () => (scope && harness ? modelLabels.get(scope, harness) : undefined),
     () => undefined,
   )
 }
-const cachedCatalogs = browserModelCatalogCache()
+
+/** List rows only need the matching pairing and saved label, never live discovery. */
+export function useModelLabel(address: string | undefined, harness: ModelLabelHarness | undefined) {
+  const connection = useSelectedWorkspaceExact((store) =>
+    store.connection?.address === address
+      ? store.connection
+      : store.runtimeRegistry?.profiles.find((item) => item.connection.address === address)
+          ?.connection,
+  )
+  const scope = useMemo(() => (connection ? modelLabelScope(connection) : undefined), [connection])
+  return useSavedLabel(scope, harness)
+}
+const standaloneCatalogs = browserModelCatalogCache()
 const cachedSchema = Schema.NullOr(modelCatalogSchema)
 export function useHarnessCatalog(harness: TaskHarness, active: boolean) {
   const input = modelDiscoveryInput(harness)
@@ -40,7 +51,7 @@ export function useHarnessCatalog(harness: TaskHarness, active: boolean) {
     inputs: readonly (string | boolean | undefined)[]
     scope: ReturnType<typeof modelCatalogCacheScope>
   } | null>(null)
-  const { request, connected, address, scope } = useSelectedWorkspace(
+  const { request, connected, connection, scope, readCache } = useSelectedWorkspace(
     (store: WorkspaceContextValue) => {
       const snap = store.snapshot
       const installation =
@@ -69,14 +80,20 @@ export function useHarnessCatalog(harness: TaskHarness, active: boolean) {
       }
       return {
         request: store.request,
+        readCache: store.readCache,
         connected: store.connected,
-        address: store.connection?.address,
+        connection: store.connection,
         scope: nextScope!,
       }
     },
   )
+  const cachedCatalogs = readCache ? browserModelCatalogCache(readCache) : standaloneCatalogs
   const visible = useCatalogVisible()
-  const savedModelName = useModelLabel(address, harness)
+  const labelScope = useMemo(
+    () => (connection ? modelLabelScope(connection) : undefined),
+    [connection],
+  )
+  const savedModelName = useSavedLabel(labelScope, harness)
   const [state, setState] = useApplicationState({ key: '', loading: false, error: '' })
   const [refreshVersion, setRefreshVersion] = useApplicationState(0)
   const requestedRefresh = useRef(0)
@@ -87,16 +104,21 @@ export function useHarnessCatalog(harness: TaskHarness, active: boolean) {
     () => cachedCatalogs.peek(scope),
     () => null,
   )
+  const liveCatalog = useSyncExternalStore(
+    cachedCatalogs.subscribe,
+    () => cachedCatalogs.peekLive(scope),
+    () => null,
+  )
   useEffect(() => {
     let stopped = false
     void cachedCatalogs.ensure(scope).then(() => {
       const restored = cachedCatalogs.peek(scope)
-      if (!stopped && restored) modelLabels.save(address, harness, restored)
+      if (!stopped && restored) modelLabels.save(labelScope, harness, restored)
     })
     return () => {
       stopped = true
     }
-  }, [key])
+  }, [key, cachedCatalogs, labelScope])
   useEffect(() => {
     if (!active) return
     if (!visible) return
@@ -120,7 +142,7 @@ export function useHarnessCatalog(harness: TaskHarness, active: boolean) {
           : () => request('/api/agents/models/cached', input, cachedSchema),
       )
       .then((value) => {
-        if (!stopped) modelLabels.save(address, harness, value)
+        if (!stopped) modelLabels.save(labelScope, harness, value)
       })
       .catch((error) => {
         if (!stopped) setState({ key, error: String(error), loading: false })
@@ -131,9 +153,10 @@ export function useHarnessCatalog(harness: TaskHarness, active: boolean) {
     return () => {
       stopped = true
     }
-  }, [active, visible, connected, request, key, refreshVersion])
+  }, [active, visible, connected, request, key, cachedCatalogs, refreshVersion])
   return {
     catalog,
+    liveCatalog: connected ? liveCatalog : null,
     modelName: modelDisplayName(
       model,
       catalog?.models.find((item) => item.id === model)?.name ?? savedModelName,

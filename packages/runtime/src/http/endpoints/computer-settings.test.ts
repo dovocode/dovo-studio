@@ -14,6 +14,7 @@ it('requires authentication and reports snapshot capabilities, self-test and mod
     'orchestratorPreflight',
     'threadBarrierSnapshots',
     'lockedUseSelfTest',
+    'panicRelockPauseAllAgents',
     'dictationUnload',
     'dictationM4a',
     'storageCleanup',
@@ -41,6 +42,38 @@ it('requires authentication and reports snapshot capabilities, self-test and mod
     selectedVoiceId: 'nl-NL',
     soundClipsSupported: true,
   })
+})
+
+it('only stops unrelated active runs when panic relock explicitly requests all agents', async () => {
+  const f = await setupBotRuntime()
+  const s = f.runtime.services
+  const locked = { ...f.draft(), activeRunId: randomUUID() }
+  const other = { ...f.draft(), activeRunId: randomUUID() }
+  s.store.update((workspace) => ({ ...workspace, tasks: [locked, other, f.draft()] }))
+  vi.spyOn(s.computerUseBroker, 'lockedTurns').mockReturnValue([
+    { taskId: locked.id, turnId: 'locked', source: 'test' },
+  ])
+  const cancel = vi.spyOn(s.tasks, 'cancel').mockImplementation(() => {})
+  const path = '/api/locked-use/panic-relock'
+  expect((await f.request(path, { pauseAllAgents: 'false' })).status).toBe(400)
+  expect(cancel).not.toHaveBeenCalled()
+  expect(await (await f.request(path, {})).json()).toMatchObject({
+    pausedAllAgents: false,
+    cancelledRuns: 1,
+  })
+  expect(cancel.mock.calls).toEqual([[locked.id, locked.activeRunId]])
+  cancel.mockClear()
+  expect(await (await f.request(path, { pauseAllAgents: true })).json()).toMatchObject({
+    ok: true,
+    relocked: true,
+    pausedAllAgents: true,
+    cancelledRuns: 2,
+    revokedAt: expect.any(String),
+  })
+  expect(cancel.mock.calls).toEqual([
+    [locked.id, locked.activeRunId],
+    [other.id, other.activeRunId],
+  ])
 })
 
 it('controls a desktop without a model turn, guards transfers and shows paused features', async () => {

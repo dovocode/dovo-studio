@@ -120,6 +120,8 @@ export default defineConfig({
       'dovo/no-raw-mcp-registration': 'warn',
       'dovo/require-error-cause': 'warn',
       'dovo/no-native-title-tooltip': 'warn',
+      'dovo/no-nested-interactive-in-form-field': 'warn',
+      'dovo/no-placeholder-only-input': 'warn',
     },
     overrides: [
       {

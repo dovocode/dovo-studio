@@ -12,6 +12,7 @@ import {
 import { useRuntime } from '../runtime/connection/provider'
 import { HarnessIcon } from '../agents/harness-icon'
 import { HarnessModelPicker } from '../agents/harness-model-picker'
+import { harnessAvailabilityText } from '../agents/harness-availability-text'
 import { useHarnessAvailability } from '../agents/use-harness-availability'
 import {
   taskHarnessChoices,
@@ -38,7 +39,7 @@ export function ThreadStarterModel({
   onChange: (fields: StarterModel) => void
 }) {
   const uiText = useInterfaceText()
-  const { colors } = useTheme()
+  const { colors, styles } = useTheme()
 
   const { snapshot } = useRuntime()
   const [open, setOpen] = useState(false)
@@ -54,6 +55,7 @@ export function ThreadStarterModel({
     name: 'Codex',
   }
   const availability = useHarnessAvailability(task.repositoryId, agents)
+  const availabilityText = harnessAvailabilityText(availability, uiText)
   const label = taskHarnessLabel(task, agent, snapshot?.acpInstallations)
   const automatic = task.modelSelection === 'auto' || task.modelSelection === 'smart'
   return (
@@ -119,6 +121,7 @@ export function ThreadStarterModel({
               setOpen(false)
             }}
           />
+          {!!availabilityText && <Text style={styles.muted}>{availabilityText}</Text>}
         </Sheet>
       )}
     </>

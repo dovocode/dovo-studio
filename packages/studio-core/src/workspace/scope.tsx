@@ -33,7 +33,7 @@ export function WorkspaceScope({
   // so old asynchronous callers cannot start sending requests to the replacement owner.
   const currentOwner = useMemo(
     () => ({ current: owner }),
-    [id, connection.address, connection.token],
+    [id, connection.address, connection.token, connection.runtimeId],
   )
   useLayoutEffect(() => {
     currentOwner.current = owner
@@ -67,7 +67,7 @@ export function WorkspaceScope({
   // A hidden view can finish earlier work. Check the current host before optimistic writes.
   const access = useMemo(
     () => ({ current: { active: false, setWorkspace } }),
-    [id, connection.address, connection.token],
+    [id, connection.address, connection.token, connection.runtimeId],
   )
   useLayoutEffect(() => {
     access.current = { active: active && !!entry, setWorkspace }
@@ -120,6 +120,7 @@ export function WorkspaceScope({
   const retained = useRef({ owner, value: contextValue })
   const sameOwner =
     retained.current.owner.id === id &&
+    retained.current.owner.connection.runtimeId === connection.runtimeId &&
     sameRuntimeConnection(retained.current.owner.connection, connection)
   const visibleValue = suspended && sameOwner ? retained.current.value : contextValue
   useLayoutEffect(() => {

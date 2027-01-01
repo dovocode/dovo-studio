@@ -5,13 +5,16 @@ import { Schema } from 'effect'
 import { useApplicationState } from '@dovo/studio-core/state'
 import { decode } from '@dovo/protocol'
 import { ChoicePicker } from './choice-picker'
-import { useEffect, type ReactNode } from 'react'
+import { useSelectedWorkspaceExact } from './workspace-selector'
+import { useEffect, useRef, type ReactNode } from 'react'
 import {
   agentSchema,
   acpModelSetting,
   acpModeControl,
   changeModelSettings,
   modelPreferenceKey,
+  modelDiscoveryInput,
+  modelCatalogCacheScope,
   modelCatalogChoices,
   modelDisplayName,
   type RuntimeDefaults,
@@ -41,7 +44,7 @@ export function ModelSettings({
 }: {
   agent: Agent
   onChange: (agent: Agent) => void
-  loadModels: (agent: AgentDiscovery) => Promise<ModelCatalog>
+  loadModels: (agent: AgentDiscovery & { refresh?: true }) => Promise<ModelCatalog>
   connected: boolean
   preferences?: RuntimeDefaults['modelPreferences']
   onPreference?: (key: string, change: { favorite?: boolean; disabled?: boolean }) => Promise<void>
@@ -51,53 +54,54 @@ export function ModelSettings({
 }) {
   const uiText = useInterfaceText()
 
-  const [catalog, setCatalog] = useApplicationState<ModelCatalog | null>(null),
-    [error, setError] = useApplicationState(''),
-    [loading, setLoading] = useApplicationState(false),
-    [refresh, setRefresh] = useApplicationState(0),
-    [custom, setCustom] = useApplicationState(false),
-    [modelQuery, setModelQuery] = useApplicationState('')
-  const key = JSON.stringify({
-    provider: agent.provider,
-    endpoint: agent.endpoint,
-    args: agent.args,
-    env: agent.env,
-    executablePath: agent.executablePath,
-    configDirectory: agent.configDirectory,
-    model: ['acp', 'grok'].includes(agent.provider) ? agent.model : '',
-    acpInstallationId: agent.provider === 'acp' ? agent.acpInstallationId : undefined,
-    acpMode: agent.provider === 'acp' ? agent.acpMode : undefined,
-    acpConfig: agent.provider === 'acp' ? agent.acpConfig : undefined,
-  })
+  const [result, setResult] = useApplicationState<{
+    key: string
+    catalog: ModelCatalog | null
+    error: string
+  } | null>(null)
+  const [preferenceError, setPreferenceError] = useApplicationState('')
+  const [refresh, setRefresh] = useApplicationState(0)
+  const requestedRefresh = useRef(0)
+  const [custom, setCustom] = useApplicationState(false)
+  const [modelQuery, setModelQuery] = useApplicationState('')
+  const input = modelDiscoveryInput(agent)
+  const scope = useSelectedWorkspaceExact(
+    (store) =>
+      modelCatalogCacheScope(store.activeRuntimeId, store.connection, store.snapshot, input).key,
+  )
+  const key = JSON.stringify([scope, refresh])
   const canDiscover =
     connected &&
     (agent.provider !== 'acp' ||
       !!agent.acpInstallationId ||
       !!agent.endpoint.trim() ||
       refresh > 0)
+  const current = canDiscover && result?.key === key ? result : null
+  const loading = canDiscover && !current
+  const catalog = current?.catalog ?? null
+  const error = current?.error ?? ''
   useEffect(() => {
-    let stopped = false
-    setCatalog(null)
-    setError('')
-    setLoading(canDiscover)
+    setResult(null)
+    setPreferenceError('')
     if (!canDiscover) return
+    let stopped = false
     const timer = setTimeout(() => {
-      void loadModels(JSON.parse(key))
-        .then((value) => {
-          if (!stopped) setCatalog(value)
-        })
-        .catch((error) => {
-          if (!stopped) setError(String(error))
-        })
-        .finally(() => {
-          if (!stopped) setLoading(false)
-        })
+      const force = refresh !== requestedRefresh.current
+      requestedRefresh.current = refresh
+      void loadModels(force ? { ...input, refresh: true } : input).then(
+        (catalog) => {
+          if (!stopped) setResult({ key, catalog, error: '' })
+        },
+        (cause: unknown) => {
+          if (!stopped) setResult({ key, catalog: null, error: String(cause) })
+        },
+      )
     }, 400)
     return () => {
       stopped = true
       clearTimeout(timer)
     }
-  }, [key, canDiscover, loadModels, refresh])
+  }, [key, canDiscover, loadModels])
   const preferenceKey = (model: string) =>
     modelPreferenceKey(agent.provider, model, agent.acpInstallationId)
   const allModels = modelCatalogChoices(catalog?.models ?? [])
@@ -121,7 +125,7 @@ export function ModelSettings({
       ? 'Connect to discover models and reasoning levels.'
       : agent.provider === 'acp' && !agent.acpInstallationId && !agent.endpoint.trim()
         ? 'Install or select an ACP agent, or enter a custom command to discover its models.'
-        : !efforts.length
+        : catalog && !efforts.length
           ? 'Select a model that advertises reasoning options.'
           : selected?.description
   const visibleCatalogModels = allModels.filter((model) => {
@@ -143,7 +147,16 @@ export function ModelSettings({
   return (
     <div className={layout === 'settings' ? 'divide-y divide-border/50' : 'grid gap-3'}>
       <div className={layout === 'settings' ? 'space-y-2.5 px-5 py-3' : 'grid gap-2'}>
-        <FormField label={uiText('Model')} layout={layout}>
+        <div
+          data-setting-label={layout === 'settings' ? uiText('Model') : undefined}
+          tabIndex={layout === 'settings' ? -1 : undefined}
+          className={
+            layout === 'settings'
+              ? 'scroll-mt-4 outline-none grid gap-3 text-xs font-medium text-muted-foreground sm:grid-cols-[minmax(10rem,1fr)_minmax(0,1.5fr)] sm:items-start'
+              : 'grid gap-2 text-xs font-medium text-muted-foreground'
+          }
+        >
+          <span className={layout === 'settings' ? 'pt-2' : undefined}>{uiText('Model')}</span>
           <div className="flex min-w-0 items-center gap-1.5">
             <ChoicePicker
               aria-label={uiText('Model')}
@@ -179,7 +192,7 @@ export function ModelSettings({
               <RefreshCw className={loading ? 'size-3.5 animate-spin' : 'size-3.5'} />
             </Button>
           </div>
-        </FormField>
+        </div>
         {(custom || (!!agent.model && !selected)) && (
           <Input
             aria-label={uiText('Custom model ID')}
@@ -323,7 +336,8 @@ export function ModelSettings({
             <p className="text-xs text-muted-foreground">
               {catalog?.codex?.fastModeBlocked
                 ? uiText('Fast mode is disabled by the runtime’s managed policy.')
-                : modelServiceTiers(catalog, agent.model, agent.serviceTier).find(
+                : catalog &&
+                  modelServiceTiers(catalog, agent.model, agent.serviceTier).find(
                     (tier) => tier.id === serviceTierValue(agent.serviceTier),
                   )?.description}
             </p>
@@ -350,7 +364,8 @@ export function ModelSettings({
                     disabled={
                       choice.id !== '' &&
                       choice.id !== 'standard' &&
-                      !catalog?.codex?.daybreakPrograms.some((program) => program === choice.id)
+                      !!catalog?.codex &&
+                      !catalog.codex.daybreakPrograms.some((program) => program === choice.id)
                     }
                   >
                     {choice.name}
@@ -359,9 +374,11 @@ export function ModelSettings({
               </ChoicePicker>
             </FormField>
             <p className="text-xs text-muted-foreground">
-              {catalog?.codex?.daybreakPrograms.length
-                ? 'Authorized cybersecurity mode for each turn. Codex checks account and model access. Auto review is recommended; your access setting stays unchanged.'
-                : 'Daybreak requires an eligible ChatGPT account and an updated Codex harness. Available programs appear after model discovery.'}
+              {!catalog?.codex
+                ? 'Available programs appear after model discovery.'
+                : catalog.codex.daybreakPrograms.length
+                  ? 'Authorized cybersecurity mode for each turn. Codex checks account and model access. Auto review is recommended; your access setting stays unchanged.'
+                  : 'Daybreak requires an eligible ChatGPT account and an updated Codex harness. Available programs appear after model discovery.'}
             </p>
           </ProviderOptions>
         </div>
@@ -394,7 +411,7 @@ export function ModelSettings({
                     const enabled = !preference?.disabled
                     const save = (change: { favorite?: boolean; disabled?: boolean }) =>
                       void onPreference(key, change).catch((error: unknown) =>
-                        setError(error instanceof Error ? error.message : String(error)),
+                        setPreferenceError(error instanceof Error ? error.message : String(error)),
                       )
                     return (
                       <div
@@ -440,13 +457,20 @@ export function ModelSettings({
                       ? uiText('Loading provider models…')
                       : allModels.length
                         ? `No models match “${modelQuery}”.`
-                        : 'No models reported by this provider yet.'}
+                        : catalog && !error
+                          ? 'No models reported by this provider yet.'
+                          : discoveryStatus}
                   </p>
                 )}
               </div>
             </div>
           </Disclosure>
         </div>
+      )}
+      {preferenceError && (
+        <p role="alert" className="text-xs text-destructive">
+          {preferenceError}
+        </p>
       )}
       {error && (
         <p

@@ -396,11 +396,12 @@ export class Sandboxes {
   }
 
   /** Whether this harness can run in a sandbox, and why not. */
-  support(agent: AgentDiscovery, acpLaunch?: AcpLaunch, cwd?: string) {
+  support(agent: AgentDiscovery, acpLaunch?: AcpLaunch, cwd?: string, deferMountCheck = false) {
     return harnessSandboxSupport(agent, {
       acpLaunch,
       platform: this.platform,
       home: this.home,
+      deferMountCheck,
       mounted: (path) => !!cwd && (path === cwd || path.startsWith(`${cwd}/`)),
     })
   }

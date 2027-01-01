@@ -12,6 +12,7 @@ import { useLinkOrigin } from '../../../ui/content/link-origin'
 import { openAppLink } from '../../../ui/content/open-link'
 import { UserMessageText } from './user-message-text'
 import { useConversationSelector, useAppendConversationTemplate } from '../state/provider'
+import { userErrorMessage } from '../../../runtime/diagnostics/error-message'
 
 const selectLinkActions = (value: ReturnType<typeof useRuntime>) => ({
   call: value.call,
@@ -98,11 +99,13 @@ export const ThreadMarkdown = memo(function ThreadMarkdown({
           run: () =>
             call('/api/scm/pulls/link-thread', { id: taskId, pulls: [pull] }, responses.ok),
         },
-      ]).catch((cause: unknown) => Alert.alert(uiText('Could not open link'), String(cause)))
+      ]).catch((cause: unknown) =>
+        Alert.alert(uiText('Could not open link'), userErrorMessage(cause, uiText)),
+      )
       return
     }
     void openAppLink(url, false, origin).catch((cause: unknown) => {
-      Alert.alert(uiText('Could not open link'), String(cause))
+      Alert.alert(uiText('Could not open link'), userErrorMessage(cause, uiText))
     })
   }, [])
   return (

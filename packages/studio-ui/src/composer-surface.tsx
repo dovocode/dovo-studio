@@ -32,6 +32,9 @@ export function ComposerSurface({
 }) {
   const surface = useRef<HTMLFormElement>(null)
   const animateLayout = useRef<(() => void) | undefined>(undefined)
+  const motion = useAppPreferences().motion
+  const motionRef = useRef(motion)
+  motionRef.current = motion
   useLayoutEffect(() => {
     const form = surface.current
     if (!form?.closest('.task-composer') || collapsed) return
@@ -71,7 +74,11 @@ export function ComposerSurface({
         if (animations.some((animation) => animation.playState === 'running')) previous = measure()
         animations.forEach((animation) => animation.cancel())
         const next = measure()
-        if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        const reduceMotion =
+          motionRef.current === 'reduce' ||
+          document.documentElement.dataset.motion === 'reduce' ||
+          (globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false)
+        if (!reduceMotion) {
           const timing = { duration: 280, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
           const previousSurface = previous[0].bounds
           const nextSurface = next[0].bounds

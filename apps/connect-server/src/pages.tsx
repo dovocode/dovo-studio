@@ -1,9 +1,9 @@
 import { hostedStyles } from '@dovo/design'
-import { Button, Card } from '@dovo/web-ui'
+import { Button, Card, HostedBrand } from '@dovo/web-ui'
 import { renderHtml } from '@dovo/web-ui/server'
 import { webUiStyles } from '@dovo/web-ui/styles'
 
-export const connectPageStyles = `${hostedStyles}\n${webUiStyles}\n*{box-sizing:border-box}header{height:64px;display:flex;align-items:center;border-bottom:1px solid var(--line);padding:0 24px}.brand{display:flex;align-items:center;gap:10px;font-size:21px;font-weight:700;letter-spacing:-1px;color:var(--text)!important;text-decoration:none!important}.brand span{font-size:12px;font-weight:500;letter-spacing:0;color:var(--dovo-muted-foreground)}main{width:min(100% - 40px,480px);margin:0 auto;padding:clamp(32px,8vh,80px) 0}h1{font-size:1.5rem;margin:0}h2{font-size:1.35rem;line-height:1.3;margin:0 0 20px}p{font-size:14px;margin:16px 0;line-height:1.65}form{margin:12px 0}form button{width:100%}code{display:block;padding:18px 16px;font-size:1.5rem;letter-spacing:.16em;text-align:center;overflow-wrap:anywhere;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--text)}a{overflow-wrap:anywhere}.consent-note{font-size:12px;border-top:1px solid var(--line);padding-top:16px}`
+export const connectPageStyles = `${hostedStyles}\n${webUiStyles}\n*{box-sizing:border-box}header{height:64px;display:flex;align-items:center;border-bottom:1px solid var(--line);padding:0 24px}main{width:min(100% - 40px,480px);margin:0 auto;padding:clamp(32px,8vh,80px) 0}h1{font-size:1.5rem;margin:0}h2{font-size:1.35rem;line-height:1.3;margin:0 0 20px}p{font-size:14px;margin:16px 0;line-height:1.65}form{margin:12px 0}form button{width:100%}code{display:block;padding:18px 16px;font-size:1.5rem;letter-spacing:.16em;text-align:center;overflow-wrap:anywhere;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--text)}a{overflow-wrap:anywhere}.consent-note{font-size:12px;border-top:1px solid var(--line);padding-top:16px}`
 
 /** Content is trusted server-rendered markup, never publisher HTML. */
 export function connectPage(content: string) {
@@ -20,9 +20,7 @@ export function connectPage(content: string) {
         </head>
         <body>
           <header>
-            <a className="brand" href="https://dovo.studio">
-              dovo <span>/ Connect</span>
-            </a>
+            <HostedBrand product="Connect" />
           </header>
           <main>
             <Card dangerouslySetInnerHTML={{ __html: content }} />
@@ -43,8 +41,8 @@ export function connectConsent(
         {login.artifactsOrigin ? 'Sign in to Dovo Artifacts' : 'Sign in to connect your devices'}
       </h2>
       <p>
-        Only continue if you started sign-in in {login.artifactsOrigin ?? 'Dovo Studio'} and see
-        this code there:
+        Continue only if you started signing in to {login.artifactsOrigin ?? 'Dovo Studio'} and the
+        codes match.
       </p>
       <p>
         <code>{login.code}</code>

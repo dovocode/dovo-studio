@@ -1,4 +1,4 @@
-import { runtimeComputerName, type RepositoryOpenTarget } from '@dovo/protocol'
+import { runtimeComputerName, runtimeReachability, type RepositoryOpenTarget } from '@dovo/protocol'
 import { useStudioHost, type Repository } from '@dovo/studio-core'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import {
@@ -42,20 +42,30 @@ export default function ProjectsSettingsPage({ entityId }: { entityId?: string }
 function ProjectList() {
   const uiText = useInterfaceText()
   const host = useStudioHost()
-  const { repositories, tasks, connected, migration, computer, activeRuntimeId, platform } =
-    useSelectedWorkspace((store) => ({
-      repositories: store.workspace.repositories,
-      tasks: store.workspace.tasks,
-      connected: store.connected,
-      migration: store.snapshot?.workspaceMigrationSupported === true,
-      activeRuntimeId: store.activeRuntimeId,
-      platform: store.snapshot?.buildEnvironment?.platform,
-      computer: runtimeComputerName({
-        profile: store.runtimes.find((entry) => entry.profile.id === store.activeRuntimeId)
-          ?.profile,
-        snapshot: store.snapshot,
-      }),
-    }))
+  const {
+    repositories,
+    tasks,
+    connected,
+    syncError,
+    hasSnapshot,
+    migration,
+    computer,
+    activeRuntimeId,
+    platform,
+  } = useSelectedWorkspace((store) => ({
+    repositories: store.workspace.repositories,
+    tasks: store.workspace.tasks,
+    connected: store.connected,
+    syncError: store.syncError,
+    hasSnapshot: !!store.snapshot,
+    migration: store.snapshot?.workspaceMigrationSupported === true,
+    activeRuntimeId: store.activeRuntimeId,
+    platform: store.snapshot?.buildEnvironment?.platform,
+    computer: runtimeComputerName({
+      profile: store.runtimes.find((entry) => entry.profile.id === store.activeRuntimeId)?.profile,
+      snapshot: store.snapshot,
+    }),
+  }))
   const [query, setQuery] = useState('')
   const [sortMode, setSortMode] = useState<ProjectSortMode>('name')
   const [copiedId, setCopiedId] = useState('')
@@ -158,8 +168,14 @@ function ProjectList() {
         </p>
       )}
       {!visible.length && (
-        <p className="px-4 py-3 text-xs text-ink-secondary">
-          {uiText(projects.length ? 'No matching projects.' : 'No projects on this computer yet.')}
+        <p role="status" className="px-4 py-3 text-xs text-ink-secondary">
+          {projects.length
+            ? uiText('No matching projects.')
+            : connected && hasSnapshot
+              ? uiText('No projects on this computer yet.')
+              : runtimeReachability({ connected, error: syncError }) === 'offline'
+                ? uiText('Reconnect this computer to see its projects.')
+                : uiText('Connecting…')}
         </p>
       )}
       {visible.map((project) => (

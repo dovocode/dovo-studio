@@ -493,3 +493,39 @@ it('compares the recorded GitHub actor with updated filters without returning pr
     await f.cleanup()
   }
 })
+
+it('shows effective presets for each task in a dry run on a fresh runtime', async () => {
+  const f = await setupBotRuntime()
+  const s = f.runtime.services
+  const repository = await s.scratch.ensure()
+  const preset = {
+    ...s.store.agentsFor().find((agent) => agent.id === 'dovo:claude')!,
+    id: 'review',
+    name: 'Scoped review',
+  }
+  s.defaults.save(
+    {
+      ...s.defaults.get(),
+      scopedSettings: { environment: { agents: [preset] }, shared: [] },
+    },
+    false,
+  )
+  const automation = flow(
+    [
+      node('start', { kind: 'trigger' }),
+      node('work', { repositoryId: repository.id, agentId: 'dovo:codex' }),
+      node('review', { repositoryId: repository.id, agentId: 'review' }),
+    ],
+    [
+      ['start', 'work'],
+      ['work', 'review'],
+    ],
+  )
+  const response = await f.request('/api/jobs/dry-run', { flow: automation })
+  const result = decode(automationDryRunSchema, await response.json())
+  expect(result.issues).toEqual([])
+  expect(
+    result.steps.slice(1).map((step) => step.inputs.find((input) => input.name === 'Agent')?.value),
+  ).toEqual(['Codex · full-access', 'Scoped review · full-access'])
+  expect(f.inputs).toEqual([])
+})

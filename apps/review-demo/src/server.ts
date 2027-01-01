@@ -7,7 +7,7 @@ const escape = (s: string) =>
     /[&<>"']/g,
     (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!,
   )
-const style = `:root{color-scheme:dark;font-family:system-ui,sans-serif;color:#e8eaf0;background:#11141b}body{margin:0;padding:48px 20px}main{max-width:760px;margin:auto}h1{font-size:clamp(32px,6vw,52px);letter-spacing:-.04em;line-height:1.1}h2{margin-top:36px}p,li{line-height:1.7;color:#b4bdcf}li{margin:12px 0}a{color:#a1c1ff}form{margin:24px 0}input,button{font:inherit;border-radius:10px;padding:12px 16px;border:1px solid #3b465a;background:#1c2330;color:#fff}input{display:block;margin:12px 0;width:min(90%,360px)}button{cursor:pointer;background:#476bd8;border-color:#6485ed}button:focus-visible,input:focus-visible{outline:3px solid #a1c1ff;outline-offset:3px}code{font-size:1.5em;letter-spacing:.15em}strong{overflow-wrap:anywhere}[role=alert]{color:#ffb1a8}`
+const style = `:root{color-scheme:dark;font-family:system-ui,sans-serif;color:#e8eaf0;background:#11141b}body{margin:0;padding:48px 20px}main{max-width:760px;margin:auto}h1{font-size:clamp(32px,6vw,52px);letter-spacing:-.04em;line-height:1.1}h2{margin-top:36px}p,li{line-height:1.7;color:#b4bdcf}li{margin:12px 0}a{color:#a1c1ff}form{margin:24px 0}input,button{font:inherit;border-radius:10px;padding:12px 16px;border:1px solid oklch(61% 0.035 260);background:#1c2330;color:#fff}input{display:block;margin:12px 0;width:min(90%,360px)}button{cursor:pointer;background:#476bd8;border-color:#6485ed}button:focus-visible,input:focus-visible{outline:3px solid #a1c1ff;outline-offset:3px}code{font-size:1.5em;letter-spacing:.15em}strong{overflow-wrap:anywhere}[role=alert]{color:#ffb1a8}`
 const styleHash = createHash('sha256').update(style).digest('base64')
 const disclaimer =
   'Simulated review environment. Fictional threads and files only. No real computers, repositories, AI providers or accounts are connected. Commands, agents, terminals, integrations and push delivery are unavailable here.'
@@ -76,7 +76,7 @@ export function createDemoServer(config: { origin: string; password: string; now
   const page = (res: ServerResponse, signedIn: boolean, code?: string, error?: string) => {
     res.setHeader('Content-Type', 'text/html; charset=utf-8')
     res.end(
-      `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Dovo · Review workspace</title><style>${style}</style><body><main><p>DOVO STUDIO / REVIEW</p><h1>A safe workspace to explore.</h1><p>${disclaimer}</p>${error ? `<p role="alert">${escape(error)}</p>` : ''}${signedIn ? `<h2>Connect the app</h2><ol><li>In Dovo Studio, open the computer selector and choose Add computer / Connect.</li><li>Enter <strong>${escape(config.origin)}</strong> as the runtime address.</li><li>Generate a code below, then enter it in the app within two minutes. Pairing is automatically approved by this simulated service.</li><li>Open Fictional demo workspace, then Make greetings feel personal. Read the conversation and inspect Files / Changes.</li></ol>${code ? `<h2>Pairing code: <code>${code}</code></h2><p>Single use · expires in two minutes. Generate another whenever needed.</p><p><a href="dovo://pair?${escape(new URLSearchParams({ address: config.origin, code, expiresAt: new Date(now() + 120_000).toISOString() }).toString())}">Open pairing in Dovo Studio</a> (or enter the address and code manually).</p>` : ''}<form method="post" action="/code"><button>Generate fresh pairing code</button></form><p>Demo connections last 24 hours, or until this service restarts. Re-pair here if needed. Dovo account sign-in is optional and is not needed for this demo.</p><form method="post" action="/logout"><button>Sign out of review page</button></form>` : '<h2>Reviewer access</h2><p>Use the dedicated review-page password supplied in the private store review instructions. This is not a Dovo account password.</p><form method="post" action="/login"><label>Review password <input type="password" name="password" required autocomplete="current-password"></label><button>Open review workspace</button></form>'}<p><a href="https://dovo.studio/privacy/">Privacy</a> · <a href="mailto:info@dovocode.com">Review support</a></p></main></body></html>`,
+      `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Dovo · Review workspace</title><style>${style}</style><body><main><p>DOVO STUDIO / REVIEW</p><h1>A safe workspace to explore.</h1><p>${disclaimer}</p><p role="alert">${escape(error ?? '')}</p>${signedIn ? `<h2>Connect the app</h2><ol><li>In Dovo Studio, open the computer selector and choose Add computer / Connect.</li><li>Enter <strong>${escape(config.origin)}</strong> as the runtime address.</li><li>Generate a code below, then enter it in the app within two minutes. Pairing is automatically approved by this simulated service.</li><li>Open Fictional demo workspace, then Make greetings feel personal. Read the conversation and inspect Files / Changes.</li></ol>${code ? `<h2>Pairing code: <code>${code}</code></h2><p>Single use · expires in two minutes. Generate another whenever needed.</p><p><a href="dovo://pair?${escape(new URLSearchParams({ address: config.origin, code, expiresAt: new Date(now() + 120_000).toISOString() }).toString())}">Open pairing in Dovo Studio</a> (or enter the address and code manually).</p>` : ''}<form method="post" action="/code"><button>Generate fresh pairing code</button></form><p>Demo connections last 24 hours, or until this service restarts. Re-pair here if needed. Dovo account sign-in is optional and is not needed for this demo.</p><form method="post" action="/logout"><button>Sign out of review page</button></form>` : '<h2>Reviewer access</h2><p>Use the dedicated review-page password supplied in the private store review instructions. This is not a Dovo account password.</p><form method="post" action="/login"><label>Review password <input type="password" name="password" required autocomplete="current-password"></label><button>Open review workspace</button></form>'}<p><a href="https://dovo.studio/privacy/">Privacy</a> · <a href="mailto:info@dovocode.com">Review support</a></p></main></body></html>`,
     )
   }
   return createServer((req, res) => {
@@ -88,6 +88,7 @@ export function createDemoServer(config: { origin: string; password: string; now
       'Content-Security-Policy',
       `default-src 'none'; style-src 'sha256-${styleHash}'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`,
     )
+    let portalForm = false
     void (async () => {
       const path = new URL(req.url ?? '/', config.origin).pathname
       if (req.method === 'GET' && path === '/health')
@@ -99,6 +100,7 @@ export function createDemoServer(config: { origin: string; password: string; now
         })
       if (req.method === 'GET' && path === '/') return page(res, portalSession(req))
       if (req.method === 'POST' && ['/login', '/code', '/logout'].includes(path)) {
+        portalForm = true
         if (req.headers.origin !== config.origin)
           throw new DemoError(403, 'Open the review page before continuing')
         if (path === '/login') {
@@ -177,10 +179,10 @@ export function createDemoServer(config: { origin: string; password: string; now
       throw new DemoError(404, 'This route is unavailable in the simulated demo')
     })().catch((error: unknown) => {
       res.statusCode = error instanceof DemoError ? error.status : 500
-      json(res, {
-        error:
-          error instanceof DemoError ? error.message : 'The demo could not complete this request',
-      })
+      const message =
+        error instanceof DemoError ? error.message : 'The demo could not complete this request'
+      if (portalForm) return page(res, portalSession(req), undefined, message)
+      json(res, { error: message })
     })
   })
 }

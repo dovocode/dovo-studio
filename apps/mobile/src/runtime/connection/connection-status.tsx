@@ -12,6 +12,12 @@ import * as runtimeProvider from './provider'
 import { useRuntime, type Runtime } from './provider'
 import { sameRuntimeSlice, useRuntimeLiveRef, useSelectedRuntime } from './selector'
 import { useOptionalMobileAccount } from './account-context'
+import {
+  confirmDiscardAllSavedActions,
+  confirmDiscardSavedAction,
+  retryAllSavedActions,
+  retrySavedAction,
+} from './saved-action-prompts'
 import { Action } from '../../ui/controls/action'
 import { Pill } from '../../ui/controls/pill'
 import { Sheet } from '../../ui/layout/sheet'
@@ -237,11 +243,15 @@ function ConnectionDetailsSheet({
         return (
           <View key={`saved:${entry.profile.id}`} style={{ gap: 6 }}>
             <Text style={styles.title}>
-              <InterfaceText
-                values={{ value0: runtimeComputerName(entry), value1: status.pending }}
-              >
-                {'{value0} · {value1} saved actions'}
-              </InterfaceText>
+              {status.pending === 1
+                ? uiText('{value0} · {value1} saved action', {
+                    value0: runtimeComputerName(entry),
+                    value1: status.pending,
+                  })
+                : uiText('{value0} · {value1} saved actions', {
+                    value0: runtimeComputerName(entry),
+                    value1: status.pending,
+                  })}
             </Text>
             {!!status.error && (
               <Text selectable style={styles.error}>
@@ -279,24 +289,15 @@ function ConnectionDetailsSheet({
                 <Action
                   label={uiText('Retry action')}
                   disabled={busy || !entry.connected}
-                  onPress={() => {
-                    const retry = () =>
-                      act(() =>
-                        runtime.retryMutations(entry.profile, action.reviewRequired, action.id),
-                      )
-                    if (action.reviewRequired)
-                      Alert.alert(
-                        uiText('Retry this action?'),
-                        uiText(
-                          'Computer access changed. This action may already have run; retrying could repeat it. Check the computer before continuing.',
+                  onPress={() =>
+                    retrySavedAction(uiText, {
+                      reviewRequired: action.reviewRequired,
+                      retry: () =>
+                        act(() =>
+                          runtime.retryMutations(entry.profile, action.reviewRequired, action.id),
                         ),
-                        [
-                          { text: uiText('Cancel'), style: 'cancel' },
-                          { text: uiText('Retry action'), onPress: retry },
-                        ],
-                      )
-                    else retry()
-                  }}
+                    })
+                  }
                 />
                 <Action
                   destructive
@@ -304,20 +305,8 @@ function ConnectionDetailsSheet({
                   secondary
                   disabled={busy}
                   onPress={() =>
-                    Alert.alert(
-                      uiText('Discard this action?'),
-                      uiText(
-                        'Unsent work will be removed from this phone. Actions already applied on the computer remain applied.',
-                      ),
-                      [
-                        { text: uiText('Cancel'), style: 'cancel' },
-                        {
-                          text: uiText('Discard action'),
-                          style: 'destructive',
-                          onPress: () =>
-                            act(() => runtime.discardMutations(entry.profile, action.id)),
-                        },
-                      ],
+                    confirmDiscardSavedAction(uiText, () =>
+                      act(() => runtime.discardMutations(entry.profile, action.id)),
                     )
                   }
                 />
@@ -328,23 +317,12 @@ function ConnectionDetailsSheet({
                 label={uiText('Retry saved actions')}
                 disabled={busy || !entry.connected}
                 onPress={() =>
-                  status.reviewRequired
-                    ? Alert.alert(
-                        uiText('Retry saved actions on {value0}?', {
-                          value0: runtimeComputerName(entry),
-                        }),
-                        uiText(
-                          'Access to this computer was renewed. Some saved actions may already have run and retrying could repeat them. Check the computer before continuing. Messages keep their original delivery identity.',
-                        ),
-                        [
-                          { text: uiText('Cancel'), style: 'cancel' },
-                          {
-                            text: uiText('Retry actions'),
-                            onPress: () => act(() => runtime.retryMutations(entry.profile, true)),
-                          },
-                        ],
-                      )
-                    : act(() => runtime.retryMutations(entry.profile))
+                  retryAllSavedActions(uiText, {
+                    computerName: runtimeComputerName(entry),
+                    reviewRequired: status.reviewRequired,
+                    retry: () =>
+                      act(() => runtime.retryMutations(entry.profile, !!status.reviewRequired)),
+                  })
                 }
               />
             )}
@@ -354,88 +332,13 @@ function ConnectionDetailsSheet({
                 label={uiText('Discard saved actions')}
                 disabled={busy}
                 onPress={() =>
-                  Alert.alert(
-                    uiText('Discard saved actions?'),
-                    uiText(
-                      'Actions already applied on the computer will remain applied. Unsent actions will be removed from this phone.',
-                    ),
-                    [
-                      { text: uiText('Cancel'), style: 'cancel' },
-                      {
-                        text: uiText('Discard'),
-                        style: 'destructive',
-                        onPress: () => act(() => runtime.discardMutations(entry.profile)),
-                      },
-                    ],
+                  confirmDiscardAllSavedActions(uiText, () =>
+                    act(() => runtime.discardMutations(entry.profile)),
                   )
                 }
               />
             )}
-            {uploads.map((item) => {
-              const parsed = decodeResult(attachmentUploadSchema, item.input)
-              const input = parsed.success ? parsed.data : null
-              const title = input
-                ? entry.snapshot?.workspace.tasks.find((task) => task.id === input.taskId)?.title
-                : undefined
-              return (
-                <View key={item.id} style={{ gap: 6 }}>
-                  <Text selectable>
-                    {input
-                      ? `${input.name}${title ? ` · ${title}` : ''}${input.queuedMessageId ? uiText(' · queued edit') : ''}`
-                      : uiText('Saved attachment')}
-                  </Text>
-                  <Text style={styles.muted}>
-                    <InterfaceText>
-                      {
-                        'Attach to the task’s current draft or discard the upload. Existing files remain unchanged.'
-                      }
-                    </InterfaceText>
-                  </Text>
-                  <Action
-                    label={uiText('Attach to current task draft')}
-                    disabled={busy || !entry.connected || !input}
-                    onPress={() =>
-                      Alert.alert(
-                        uiText('Attach saved file?'),
-                        uiText(
-                          'This adds the saved file to the current draft of its original task. It does not modify a queued message.',
-                        ),
-                        [
-                          { text: uiText('Cancel'), style: 'cancel' },
-                          {
-                            text: uiText('Attach'),
-                            onPress: () =>
-                              act(() => runtime.recoverAttachment(entry.profile, item.id)),
-                          },
-                        ],
-                      )
-                    }
-                  />
-                  <Action
-                    destructive
-                    label={uiText('Discard saved upload')}
-                    disabled={busy || !entry.connected}
-                    onPress={() =>
-                      Alert.alert(
-                        uiText('Discard saved upload?'),
-                        uiText(
-                          'This permanently abandons this upload. An attachment already saved in a message or draft is not removed.',
-                        ),
-                        [
-                          { text: uiText('Cancel'), style: 'cancel' },
-                          {
-                            text: uiText('Discard'),
-                            style: 'destructive',
-                            onPress: () =>
-                              act(() => runtime.discardAttachment(entry.profile, item.id)),
-                          },
-                        ],
-                      )
-                    }
-                  />
-                </View>
-              )
-            })}
+            <SavedUploads entry={entry} act={act} busy={busy} uploads={uploads} />
           </View>
         )
       })}
@@ -505,5 +408,88 @@ export function FloatingPills({ children }: { children: ReactNode }) {
         {children}
       </View>
     </View>
+  )
+}
+
+export function SavedUploads({
+  entry,
+  uploads,
+  busy,
+  act,
+}: {
+  entry: Runtime['overviews'][number]
+  uploads: ReturnType<Runtime['attachmentUploads']>
+  busy: boolean
+  act: ReturnType<typeof useAction>['act']
+}) {
+  const uiText = useInterfaceText()
+  const { styles } = useTheme()
+  const runtime = useRuntime()
+  return (
+    <>
+      {uploads.map((item) => {
+        const parsed = decodeResult(attachmentUploadSchema, item.input)
+        const input = parsed.success ? parsed.data : null
+        const title = input
+          ? entry.snapshot?.workspace.tasks.find((task) => task.id === input.taskId)?.title
+          : undefined
+        return (
+          <View key={item.id} style={{ gap: 6 }}>
+            <Text selectable>
+              {input
+                ? `${input.name}${title ? ` · ${title}` : ''}${input.queuedMessageId ? uiText(' · queued edit') : ''}`
+                : uiText('Saved attachment')}
+            </Text>
+            <Text style={styles.muted}>
+              <InterfaceText>
+                {
+                  'Attach to the task’s current draft or discard the upload. Existing files remain unchanged.'
+                }
+              </InterfaceText>
+            </Text>
+            <Action
+              label={uiText('Attach to current task draft')}
+              disabled={busy || !entry.connected || !input}
+              onPress={() =>
+                Alert.alert(
+                  uiText('Attach saved file?'),
+                  uiText(
+                    'This adds the saved file to the current draft of its original task. It does not modify a queued message.',
+                  ),
+                  [
+                    { text: uiText('Cancel'), style: 'cancel' },
+                    {
+                      text: uiText('Attach'),
+                      onPress: () => act(() => runtime.recoverAttachment(entry.profile, item.id)),
+                    },
+                  ],
+                )
+              }
+            />
+            <Action
+              destructive
+              label={uiText('Discard saved upload')}
+              disabled={busy || !entry.connected}
+              onPress={() =>
+                Alert.alert(
+                  uiText('Discard saved upload?'),
+                  uiText(
+                    'This permanently abandons this upload. An attachment already saved in a message or draft is not removed.',
+                  ),
+                  [
+                    { text: uiText('Cancel'), style: 'cancel' },
+                    {
+                      text: uiText('Discard'),
+                      style: 'destructive',
+                      onPress: () => act(() => runtime.discardAttachment(entry.profile, item.id)),
+                    },
+                  ],
+                )
+              }
+            />
+          </View>
+        )
+      })}
+    </>
   )
 }

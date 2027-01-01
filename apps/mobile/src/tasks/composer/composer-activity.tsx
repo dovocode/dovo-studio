@@ -38,6 +38,7 @@ import { usePowerConstrained } from '../../runtime/state/power'
 import { Text } from '../../ui/content/text'
 import { Icon } from '../../ui/controls/icon'
 import { Surface } from '../../ui/layout/surface'
+import { touchTarget } from '../../ui/touch-target'
 import { useTheme } from '../../ui/theme'
 import { NativeTodos } from '../conversation/components/native-todos'
 import { PlanApproval } from '../conversation/components/plan-approval'
@@ -367,7 +368,7 @@ export function ComposerActivity({
 
   const expandableEntries = model.entries.filter((entry) => entry.expandable)
   const hairline = highContrast ? 1 : 0.5
-  const radius = open ? designTokens.radius.composer : 18
+  const radius = open ? designTokens.radius.composer : touchTarget / 2
   const visibleHeight = Math.max(220, windowHeight - keyboardHeight)
   const maxPanelHeight = Math.min(Math.round(visibleHeight * 0.46), 380)
   const maxQuestionPanelHeight = Math.max(
@@ -426,7 +427,6 @@ export function ComposerActivity({
               alignItems: 'center',
               gap: 6,
               paddingHorizontal: 10,
-              paddingVertical: 6,
             }}
             style={{
               flexGrow: 0,
@@ -441,10 +441,9 @@ export function ComposerActivity({
                   key={entry.kind}
                   accessibilityRole="tab"
                   accessibilityState={{ selected }}
-                  hitSlop={{ top: 6, bottom: 6 }}
                   onPress={() => setSelectedKind(entry.kind)}
                   style={({ pressed }) => ({
-                    minHeight: 32,
+                    minHeight: touchTarget,
                     flexDirection: 'row',
                     alignItems: 'center',
                     gap: 5,
@@ -592,13 +591,12 @@ export function ComposerActivity({
           }
           accessibilityState={model.expandable ? { expanded: open } : undefined}
           disabled={!model.expandable}
-          hitSlop={6}
           onPress={() => {
             if (!model.expandable) return
             setToggle({ key: face.id, open: !open })
           }}
           style={({ pressed }) => ({
-            minHeight: 36,
+            minHeight: touchTarget,
             flexDirection: 'row',
             alignItems: 'center',
             justifyContent: 'center',

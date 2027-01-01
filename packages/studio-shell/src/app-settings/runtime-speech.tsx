@@ -1,5 +1,5 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   decode,
   defaultDictationPreferencePatch,
@@ -95,12 +95,19 @@ export function RemoteDictationModelSettings({
   const modelSelectionSupported = candidate?.dictationModelSelectionSupported === true
   const crossRuntimeSupported = candidate?.crossRuntimeDictationSupported === true
 
-  useEffect(() => {
-    setStatus(undefined)
-    setError('')
-    setStatusError('')
-    setOperation('')
-  }, [candidate?.runtimeId, profile?.id])
+  const currentInstall = useRef('')
+  useEffect(
+    () => () => {
+      currentInstall.current = ''
+    },
+    [
+      candidate?.runtimeId,
+      profile?.id,
+      profile?.connection.address,
+      profile?.connection.token,
+      profile?.connection.runtimeId,
+    ],
+  )
 
   useEffect(() => {
     if (!connected || !supported) return
@@ -150,32 +157,37 @@ export function RemoteDictationModelSettings({
   const downloadingModelId = status?.downloadingModelId ?? activeModel.id
   const startInstall = async (languages?: readonly DictationLanguage[]) => {
     const id = randomUUID()
+    currentInstall.current = id
     setOperation(id)
     setError('')
     try {
-      setStatus(
-        await callTarget(
-          '/api/dictation/install',
-          modelSelectionSupported
-            ? {
-                id,
-                modelId: activeModel.id,
-                ...(languages?.length ? { languages } : {}),
-              }
-            : { id },
-          dictationStatusSchema,
-        ),
+      const result = await callTarget(
+        '/api/dictation/install',
+        modelSelectionSupported
+          ? {
+              id,
+              modelId: activeModel.id,
+              ...(languages?.length ? { languages } : {}),
+            }
+          : { id },
+        dictationStatusSchema,
       )
+      if (currentInstall.current === id) setStatus(result)
     } catch (cause) {
-      setError(String(cause))
+      if (currentInstall.current === id) setError(String(cause))
     } finally {
-      setOperation('')
+      if (currentInstall.current === id) {
+        currentInstall.current = ''
+        setOperation('')
+      }
     }
   }
   const cancelInstall = () => {
-    if (!operation) return
+    if (!operation || currentInstall.current !== operation) return
     void callTarget('/api/dictation/cancel', { id: operation }, responses.ok).catch(
-      (cause: unknown) => setError(String(cause)),
+      (cause: unknown) => {
+        if (currentInstall.current === operation) setError(String(cause))
+      },
     )
   }
   return (

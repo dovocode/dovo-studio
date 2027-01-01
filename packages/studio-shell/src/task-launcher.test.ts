@@ -1,3 +1,4 @@
+/// <reference lib="es2024" />
 import { afterEach, expect, it, vi } from 'vite-plus/test'
 import {
   Children,
@@ -24,7 +25,10 @@ import {
   ComposerSubmit,
   ComposerSurface,
   ComposerTextarea,
+  permissionPolicyUIIssue,
 } from '@dovo/studio-ui'
+import { ReportProblemDialog } from './report-problem/report-problem-dialog'
+import { ReportProblemFields, ReportProblemPreviewView } from './report-problem/report-problem-view'
 import { TaskLauncherForm } from './task-launcher'
 import { TaskLauncherControls } from './task-launcher-controls'
 
@@ -34,7 +38,7 @@ const effects = new Map<number, { deps: readonly unknown[]; cleanup?: () => void
 let commit: Array<() => void> = []
 function useState<T>(initial: T) {
   const index = slot++
-  if (!(index in hooks)) hooks[index] = initial
+  if (!(index in hooks)) hooks[index] = typeof initial === 'function' ? initial() : initial
   return [
     hooks[index] as T,
     (next: SetStateAction<T>) => {
@@ -76,6 +80,7 @@ vi.mock('@dovo/studio-ui', () => ({
   ...Object.fromEntries(
     [
       'Dialog',
+      'FormField',
       'DialogContent',
       'DialogHeader',
       'DialogTitle',
@@ -100,7 +105,7 @@ vi.mock('@dovo/studio-ui', () => ({
       },
     ]),
   ),
-  permissionPolicyUIIssue: () => undefined,
+  permissionPolicyUIIssue: vi.fn<typeof permissionPolicyUIIssue>(() => undefined),
 }))
 vi.mock('@dovo/studio-ui/runtime-icon', () => ({ RuntimeIcon: () => null }))
 vi.mock('./task-launcher-controls', () => ({ TaskLauncherControls: () => null }))
@@ -111,7 +116,7 @@ vi.mock('@dovo/studio-core', async (original) => ({
   LauncherWorkspaceProvider: (await original<typeof import('@dovo/studio-core')>())
     .LauncherWorkspaceProvider,
   useWorkspace: () => workspace,
-  useStudioHost: () => undefined,
+  useStudioHost: () => ({}),
   useAppPreferences: () => undefined,
   WorkspaceScope: () => null,
 }))
@@ -170,6 +175,7 @@ afterEach(() => {
   hooks.length = 0
   clearRuntimeRequestCache()
   vi.unstubAllGlobals()
+  vi.clearAllMocks()
 })
 
 function findProps<P extends object>(tree: ReactNode, type: unknown, props?: (props: P) => void) {
@@ -348,6 +354,20 @@ it('starts threads on an older runtime that ignores the summary scope', async ()
   expect(opened.runtimes[0]?.connected).toBe(true)
 })
 
+function componentProps(render: () => ReactNode) {
+  return function props<T extends React.ElementType>(
+    type: T,
+    matches: (item: ComponentProps<T>) => boolean = () => true,
+  ) {
+    let found: ComponentProps<T> | undefined
+    findProps<ComponentProps<T>>(render(), type, (item) => {
+      if (matches(item)) found = item
+    })
+    expect(found).toBeDefined()
+    return found!
+  }
+}
+
 function quickThread(request: LauncherRequest, profiles = [profile]) {
   const bridge = launcherBridge()
   workspace = {
@@ -364,17 +384,7 @@ function quickThread(request: LauncherRequest, profiles = [profile]) {
     for (const effect of commit) effect()
     return tree
   }
-  function props<T extends React.ElementType>(
-    type: T,
-    matches: (item: ComponentProps<T>) => boolean = () => true,
-  ) {
-    let found: ComponentProps<T> | undefined
-    findProps<ComponentProps<T>>(render(), type, (item) => {
-      if (matches(item)) found = item
-    })
-    expect(found).toBeDefined()
-    return found!
-  }
+  const props = componentProps(render)
   return {
     props,
     fill: (prompt: string, delegate = false) => {
@@ -448,4 +458,168 @@ it('keeps retry IDs until the failed pairing changes and offers explicit recover
   )
   expect(props(ComposerTextarea).value).toBe('Keep this prompt')
   await vi.waitFor(() => expect(props(ComposerSubmit).disabled).toBe(false))
+})
+
+const replacement = {
+  ...profile,
+  connection: { ...profile.connection, token: 'new-pairing-at-same-origin' },
+}
+
+it.each([
+  replacement,
+  { ...profile, connection: { ...profile.connection, runtimeId: 'new-machine' } },
+])(
+  'waits for the new pairing before validating or submitting a saved Quick Thread draft',
+  async (next) => {
+    const pending = Promise.withResolvers<typeof snapshot>()
+    const { props, fill, send } = quickThread(async (target, ...args) =>
+      target === next ? pending.promise : readRuntime(target, ...args),
+    )
+    fill('Keep this draft', true)
+    await vi.waitFor(() => expect(props(ComposerSubmit).disabled).toBe(false))
+    const { selection, onChange } = props(TaskLauncherControls)
+    onChange({ ...selection, harness: { ...defaultTaskHarness('codex'), model: 'old-model' } })
+    expect(props(TaskLauncherControls).selection.harness?.model).toBe('old-model')
+    vi.mocked(permissionPolicyUIIssue).mockClear()
+    workspace.runtimeRegistry = { ...registry, profiles: [next] }
+    expect(props(ComposerSubmit).disabled).toBe(true)
+    expect(props(ComposerSurface).error).toBeFalsy()
+    send()
+    expect(permissionPolicyUIIssue).not.toHaveBeenCalled()
+    expect(created).not.toHaveBeenCalled()
+    pending.resolve(snapshot)
+    await vi.waitFor(() => expect(props(ComposerSubmit).disabled).toBe(false))
+    expect(props(TaskLauncherControls).selection.harness?.model).toBe(
+      defaultTaskHarness('codex').model,
+    )
+    expect(props(ComposerTextarea).value).toBe('Keep this draft')
+  },
+)
+
+const reportSnapshot = {
+  ...snapshot,
+  problemReportsSupported: true as const,
+  workspace: {
+    ...snapshot.workspace,
+    repositories: [{ ...snapshot.workspace.repositories[0]!, kind: 'scratch' as const }],
+  },
+}
+function reportComputer(owner = profile) {
+  return {
+    profile: owner,
+    snapshot: reportSnapshot,
+    connected: true,
+    error: null,
+    pulls: null,
+    pullError: null,
+    lastSeen: null,
+  }
+}
+function problemReport(request: LauncherRequest) {
+  workspace = {
+    runtimeRegistry: registry,
+    activeRuntimeId: profile.id,
+    readRuntime: request,
+    runtimes: [reportComputer()],
+  }
+  const props = componentProps(() => {
+    slot = 0
+    commit = []
+    const dialog = ReportProblemDialog({ onClose: () => {} })
+    for (const effect of commit) effect()
+    return dialog
+  })
+  const fields = props(ReportProblemFields)
+  fields.onChange({ ...fields.form, description: 'Keep my description' })
+  const { selection, onChange } = props(TaskLauncherControls)
+  onChange({ ...selection, harness: { ...defaultTaskHarness('codex'), model: 'old-model' } })
+  const click = (label: string) =>
+    props(Button, (item) => item.children === label).onClick?.(
+      {} as React.MouseEvent<HTMLButtonElement>,
+    )
+  return { props, click }
+}
+
+it.each(['before', 'after'])(
+  'discards diagnostics when re-paired %s preview completes',
+  async (when) => {
+    const preview = Promise.withResolvers<{ message: string; redactions: number }>()
+    const request = vi.fn<LauncherRequest>(() => preview.promise)
+    const { props, click } = problemReport(request)
+    click('Preview')
+    if (when === 'before') {
+      workspace.runtimes = [reportComputer(replacement)]
+      props(ReportProblemFields)
+    }
+    preview.resolve({ message: 'Machine A', redactions: 0 })
+    await preview.promise
+    if (when === 'after') {
+      props(ReportProblemPreviewView)
+      workspace.runtimes = [reportComputer(replacement)]
+    }
+    expect(props(ReportProblemFields).form.description).toBe('Keep my description')
+    expect(props(TaskLauncherControls).selection.harness?.model).toBe(
+      defaultTaskHarness('codex').model,
+    )
+    expect(request).toHaveBeenCalledOnce()
+  },
+)
+
+it('lets the replacement computer finish a new preview before the old one arrives', async () => {
+  const first = Promise.withResolvers<{ message: string; redactions: number }>()
+  const { props, click } = problemReport(async (owner) =>
+    owner === profile ? first.promise : { message: 'Machine B', redactions: 0 },
+  )
+  click('Preview')
+  workspace.runtimes = [reportComputer(replacement)]
+  props(ReportProblemFields)
+  expect(props(Button, (item) => item.children === 'Preview').disabled).toBe(false)
+  click('Preview')
+  await vi.waitFor(() => expect(props(ReportProblemPreviewView).preview.message).toBe('Machine B'))
+  first.resolve({ message: 'Machine A', redactions: 0 })
+  await first.promise
+  expect(props(ReportProblemPreviewView).preview.message).toBe('Machine B')
+})
+
+it('keeps the original report attempt and message IDs until the exact pairing returns', async () => {
+  const request = vi.fn<LauncherRequest>(async (_owner, path) => {
+    if (path.endsWith('/preview')) return { message: 'Machine A', redactions: 0 }
+    throw new Error('Unconfirmed')
+  })
+  const { click, props } = problemReport(request)
+  click('Preview')
+  await vi.waitFor(() => expect(props(ReportProblemPreviewView).preview.message).toBe('Machine A'))
+  click('Start triage thread')
+  await vi.waitFor(() =>
+    expect(props(Button, (item) => item.children === 'Retry start').disabled).toBe(false),
+  )
+  workspace.runtimes = [reportComputer(replacement)]
+  expect(props(ReportProblemFields).disabled).toBe(true)
+  expect(props(Button, (item) => item.children === 'Preview').disabled).toBe(true)
+  workspace.runtimes = [reportComputer()]
+  click('Retry start')
+  expect(request).toHaveBeenCalledTimes(3)
+  expect(request.mock.calls[2]).toEqual(request.mock.calls[1])
+})
+
+it('distinguishes connecting, offline, outdated and missing scratch computers', () => {
+  const { props } = problemReport(readRuntime)
+  const states = [
+    { snapshot: null, connected: false },
+    { connected: false },
+    { snapshot },
+    { snapshot: { ...snapshot, problemReportsSupported: true as const } },
+  ]
+  workspace.runtimes = [
+    reportComputer(),
+    ...states.map((state, index) => ({
+      ...reportComputer({ ...profile, id: String(index) }),
+      ...state,
+    })),
+  ]
+  for (const [id, label] of ['connecting', 'offline', 'update required', 'unavailable'].entries()) {
+    const option = props(SelectItem, (item) => item.value === String(id))
+    expect(option.disabled).toBe(true)
+    expect(Children.toArray(option.children)).toContain(` (${label})`)
+  }
 })

@@ -34,6 +34,7 @@ private enum DovoSharedTokenKeychain {
 public class DovoKeyboardModule: Module {
   private static let appGroupId = "group.com.dovo.studio"
   private static let keyboardBundleId = "com.dovo.studio.keyboard"
+  private static let spotlightDomain = "com.dovo.studio.threads"
   private static let allowedFiles: Set<String> = [
     "clipboard-history.json",
     "clipboard-sync.json",
@@ -187,30 +188,32 @@ public class DovoKeyboardModule: Module {
             outgoing = sanitizedString
           }
         }
-        // Index recent threads in Spotlight whenever catalog refreshes (#49).
-        if let recent = obj["recentThreads"] as? [[String: Any]] {
-          let items: [CSSearchableItem] = recent.prefix(50).compactMap { entry in
-            guard let id = entry["id"] as? String, !id.isEmpty,
-              let title = entry["title"] as? String, !title.isEmpty
-            else { return nil }
-            let project = (entry["projectName"] as? String) ?? ""
-            let machine = (entry["machineName"] as? String) ?? ""
-            let runtimeId = (entry["runtimeId"] as? String) ?? ""
-            let subtitle = [project, machine].filter { !$0.isEmpty }.joined(separator: " · ")
-            let attrs = CSSearchableItemAttributeSet(contentType: UTType.text)
-            attrs.title = title
-            attrs.contentDescription = subtitle
-            attrs.keywords = ["Dovo", "Thread", title, project, machine].filter { !$0.isEmpty }
-            let uid = runtimeId.isEmpty ? "dovo-thread:\(id)" : "dovo-thread:\(runtimeId):\(id)"
-            return CSSearchableItem(
-              uniqueIdentifier: uid,
-              domainIdentifier: "com.dovo.studio.threads",
-              attributeSet: attrs
-            )
-          }
-          if !items.isEmpty {
-            CSSearchableIndex.default().indexSearchableItems(items, completionHandler: nil)
-          }
+        // Index recent threads in Spotlight whenever catalog refreshes (#49). The catalog leaves out
+        // an empty list, and the domain is replaced so that deleted threads do not stay in search.
+        let recent = obj["recentThreads"] as? [[String: Any]] ?? []
+        let items: [CSSearchableItem] = recent.prefix(50).compactMap { entry in
+          guard let id = entry["id"] as? String, !id.isEmpty,
+            let title = entry["title"] as? String, !title.isEmpty
+          else { return nil }
+          let project = (entry["projectName"] as? String) ?? ""
+          let machine = (entry["machineName"] as? String) ?? ""
+          let runtimeId = (entry["runtimeId"] as? String) ?? ""
+          let subtitle = [project, machine].filter { !$0.isEmpty }.joined(separator: " · ")
+          let attrs = CSSearchableItemAttributeSet(contentType: UTType.text)
+          attrs.title = title
+          attrs.contentDescription = subtitle
+          attrs.keywords = ["Dovo", "Thread", title, project, machine].filter { !$0.isEmpty }
+          let uid = runtimeId.isEmpty ? "dovo-thread:\(id)" : "dovo-thread:\(runtimeId):\(id)"
+          return CSSearchableItem(
+            uniqueIdentifier: uid,
+            domainIdentifier: Self.spotlightDomain,
+            attributeSet: attrs
+          )
+        }
+        let spotlight = CSSearchableIndex.default()
+        spotlight.deleteSearchableItems(withDomainIdentifiers: [Self.spotlightDomain]) { error in
+          guard error == nil, !items.isEmpty else { return }
+          spotlight.indexSearchableItems(items, completionHandler: nil)
         }
       }
       guard let data = outgoing.data(using: .utf8) else {

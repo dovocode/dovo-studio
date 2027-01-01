@@ -177,6 +177,196 @@ const rules = {
         report(node)
     },
   })),
+  'no-nested-interactive-in-form-field': rule(
+    'Avoid placing multiple controls, buttons, or links together inside FormField (which renders a <label>).',
+    (report) => {
+      const tagOf = (el) =>
+        el?.openingElement?.name?.type === 'JSXIdentifier' ? el.openingElement.name.name : undefined
+      const controlTags = new Set([
+        'input',
+        'Input',
+        'textarea',
+        'Textarea',
+        'select',
+        'Select',
+        'ChoicePicker',
+        'Switch',
+        'Checkbox',
+      ])
+      const buttonTags = new Set(['button', 'Button'])
+      const linkTags = new Set(['a', 'Link'])
+      const emptyBranch = () => [{ controls: [], buttons: [], links: [] }]
+      const mergeBranch = (a, b) => ({
+        controls: [...a.controls, ...b.controls],
+        buttons: [...a.buttons, ...b.buttons],
+        links: [...a.links, ...b.links],
+      })
+      const combineBranches = (left, right) => {
+        const out = []
+        for (const a of left) {
+          for (const b of right) {
+            out.push(mergeBranch(a, b))
+            if (out.length >= 32) return out
+          }
+        }
+        return out
+      }
+      const collectBranches = (node) => {
+        if (!node || typeof node !== 'object') return emptyBranch()
+        if (node.type === 'ArrowFunctionExpression' || node.type === 'FunctionExpression')
+          return emptyBranch()
+        if (node.type === 'JSXElement') {
+          const tag = tagOf(node)
+          if (tag === 'FormField') return emptyBranch()
+          let branches = [
+            {
+              controls: controlTags.has(tag) ? [node] : [],
+              buttons: buttonTags.has(tag) ? [node] : [],
+              links: linkTags.has(tag) ? [node] : [],
+            },
+          ]
+          for (const child of node.children ?? []) {
+            branches = combineBranches(branches, collectBranches(child))
+          }
+          return branches
+        }
+        if (node.type === 'JSXFragment') {
+          let branches = emptyBranch()
+          for (const child of node.children ?? []) {
+            branches = combineBranches(branches, collectBranches(child))
+          }
+          return branches
+        }
+        if (node.type === 'JSXExpressionContainer') {
+          return collectBranches(node.expression)
+        }
+        if (node.type === 'ConditionalExpression') {
+          return [...collectBranches(node.consequent), ...collectBranches(node.alternate)].slice(
+            0,
+            32,
+          )
+        }
+        if (node.type === 'LogicalExpression') {
+          if (node.operator === '&&') {
+            return [...emptyBranch(), ...collectBranches(node.right)].slice(0, 32)
+          }
+          return [...collectBranches(node.left), ...collectBranches(node.right)].slice(0, 32)
+        }
+        return emptyBranch()
+      }
+      return {
+        JSXElement(node) {
+          if (tagOf(node) !== 'FormField') return
+          let branches = emptyBranch()
+          for (const child of node.children ?? []) {
+            branches = combineBranches(branches, collectBranches(child))
+          }
+          const reported = new Set()
+          const reportOnce = (target) => {
+            if (reported.has(target)) return
+            reported.add(target)
+            report(target)
+          }
+          for (const branch of branches) {
+            for (const link of branch.links) reportOnce(link)
+            if (branch.controls.length > 1) {
+              for (const extraControl of branch.controls.slice(1)) reportOnce(extraControl)
+            }
+            if (
+              (branch.controls.length > 0 && branch.buttons.length > 0) ||
+              branch.buttons.length > 1
+            ) {
+              for (const button of branch.buttons) reportOnce(button)
+            }
+          }
+        },
+      }
+    },
+  ),
+  'no-placeholder-only-input': rule(
+    'Pair placeholder inputs and textareas with a visible label, FormField, or aria-label.',
+    (report) => {
+      const labelAncestors = new Set(['label', 'Label', 'FormField', 'Field'])
+      const inputTags = new Set(['input', 'Input', 'textarea', 'Textarea'])
+      const attrName = (attr) => (attr?.type === 'JSXAttribute' ? attr.name?.name : undefined)
+      const literalString = (valueNode) => {
+        if (!valueNode) return undefined
+        if (valueNode.type === 'Literal' && typeof valueNode.value === 'string')
+          return valueNode.value
+        if (valueNode.type === 'JSXExpressionContainer') {
+          const expr = valueNode.expression
+          if (expr?.type === 'Literal' && typeof expr.value === 'string') return expr.value
+          if (expr?.type === 'TemplateLiteral' && expr.expressions.length === 0)
+            return expr.quasis[0]?.value?.cooked
+        }
+        return undefined
+      }
+      const staticForIds = new Set()
+      let hasDynamicHtmlFor = false
+      const candidates = []
+      return {
+        JSXOpeningElement(node) {
+          const tag = node.name?.type === 'JSXIdentifier' ? node.name.name : undefined
+          const attrs = node.attributes ?? []
+          if (tag === 'label' || tag === 'Label') {
+            for (const attr of attrs) {
+              if (attr.type === 'JSXSpreadAttribute') {
+                hasDynamicHtmlFor = true
+                continue
+              }
+              if (attrName(attr) === 'htmlFor') {
+                const lit = literalString(attr.value)
+                if (lit !== undefined) staticForIds.add(lit)
+                else hasDynamicHtmlFor = true
+              }
+            }
+            return
+          }
+          if (!inputTags.has(tag)) return
+          let hasPlaceholder = false
+          let idAttr = null
+          for (const attr of attrs) {
+            if (attr.type === 'JSXSpreadAttribute') return
+            const key = attrName(attr)
+            if (key === 'placeholder') {
+              if (literalString(attr.value) === '') continue
+              hasPlaceholder = true
+            }
+            if (key === 'aria-label' || key === 'aria-labelledby' || key === 'accessibilityLabel')
+              return
+            if (key === 'id') idAttr = attr.value
+            if (key === 'type' && literalString(attr.value) === 'hidden') return
+          }
+          if (!hasPlaceholder) return
+          let parent = node.parent?.parent
+          while (parent) {
+            if (
+              parent.type === 'JSXElement' &&
+              parent.openingElement?.name?.type === 'JSXIdentifier' &&
+              labelAncestors.has(parent.openingElement.name.name)
+            )
+              return
+            parent = parent.parent
+          }
+          candidates.push({ node, idAttr })
+        },
+        'Program:exit'() {
+          for (const { node, idAttr } of candidates) {
+            if (!idAttr) {
+              report(node)
+              continue
+            }
+            const litId = literalString(idAttr)
+            if (litId !== undefined) {
+              if (!staticForIds.has(litId)) report(node)
+            } else if (!hasDynamicHtmlFor) {
+              report(node)
+            }
+          }
+        },
+      }
+    },
+  ),
 }
 
 export default { meta: { name: 'dovo' }, rules }

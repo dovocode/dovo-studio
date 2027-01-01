@@ -18,6 +18,10 @@ import {
 } from './components/ui/select'
 import { useCallback, useEffect, useRef } from 'react'
 
+export function diagnosticVersion(item: Pick<AdapterDiagnostic, 'available' | 'installedVersion'>) {
+  return item.available ? item.installedVersion || 'Version unknown' : 'Unavailable'
+}
+
 const DEFAULT_CODEX = '__default__'
 export function HarnessUpdates() {
   const uiText = useInterfaceText()
@@ -141,7 +145,7 @@ export function HarnessUpdates() {
       {items.map((item) => (
         <Disclosure
           key={item.id}
-          title={`${item.name} · ${item.installedVersion ?? 'Unavailable'} · ${
+          title={`${item.name} · ${diagnosticVersion(item)} · ${
             item.updateStatus === 'update-available'
               ? `Update available: ${item.latestVersion}`
               : item.updateStatus === 'current'

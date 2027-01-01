@@ -69,8 +69,8 @@ app.on('browser-window-created', (_event, window) => {
         input('Runtime address',${JSON.stringify(remote.connection.address)});
         input('Pairing device name','Multi-device verification');
         input('Pairing code',${JSON.stringify(remote.pairing.code)});
-        await wait(()=>button('Connect runtime')&&!button('Connect runtime').disabled);
-        button('Connect runtime').click();
+        await wait(()=>button('Connect computer')&&!button('Connect computer').disabled);
+        button('Connect computer').click();
         await wait(()=>!document.querySelector('[role="dialog"]'));
         await wait(async()=>{const saved=JSON.parse(await window.dovo.readRuntimeRegistry());return saved.profiles.length===2&&saved.activeId===${JSON.stringify(remote.connection.address)}});
         button('Tasks').click();
@@ -195,7 +195,7 @@ app.on('browser-window-created', (_event, window) => {
           await wait(()=>document.querySelector('[aria-label="Pairing code"]'));
           input('Runtime address',address);input('Pairing device name','Replacement verification');
           input('Pairing code',${JSON.stringify(replacementPairing.code)});
-          await wait(()=>button('Connect runtime')&&!button('Connect runtime').disabled);button('Connect runtime').click();
+          await wait(()=>button('Connect computer')&&!button('Connect computer').disabled);button('Connect computer').click();
           await wait(()=>document.body.innerText.includes('Simulated replacement connection failure'));
           await new Promise(resolve=>setTimeout(resolve,6000));
           const current=JSON.parse(await window.dovo.readRuntimeRegistry());

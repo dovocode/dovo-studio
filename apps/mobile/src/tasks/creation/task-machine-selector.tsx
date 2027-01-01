@@ -61,7 +61,6 @@ export function TaskMachineSelector({
   const { navigate } = useNavigation()
   const agent = resolveTaskAgent(task, runtime.snapshot?.workspace.agents ?? [])
   const requirements = {
-    requiredProvider: agent?.provider,
     requireWriteAccess: !!agent && agent.permission !== 'read-only',
     requiredTools: suggestedBuildTools(text),
   }
@@ -123,7 +122,6 @@ export function TaskMachineSelector({
             {
               projectName: target.name,
               requireProject: target.kind !== 'scratch',
-              requiredProvider: requirements.requiredProvider,
               requireWriteAccess: requirements.requireWriteAccess,
             },
           )

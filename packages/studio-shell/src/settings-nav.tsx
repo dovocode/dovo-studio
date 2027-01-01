@@ -322,7 +322,7 @@ export function SettingsNav({
   useEffect(() => {
     if (initialField) setJump({ viewId: activeId, label: initialField })
   }, [initialField, activeId])
-  const { target, scope, source, repository } = useSettingsTarget()
+  const { target, scope, source, pendingComputer, repository } = useSettingsTarget()
   useEffect(
     () => () => {
       selectionAttempt.current++
@@ -456,9 +456,15 @@ export function SettingsNav({
   })
   const project = projectDisplayName(
     repository,
-    target.projectId ? 'Unavailable project' : 'All projects',
+    pendingComputer
+      ? 'Selected project'
+      : target.projectId
+        ? 'Unavailable project'
+        : 'All projects',
   )
-  const computer = target.environmentId ? (source?.name ?? 'Unavailable computer') : 'All computers'
+  const computer = target.environmentId
+    ? ((source ?? pendingComputer)?.name ?? 'Unavailable computer')
+    : 'All computers'
   const activeView = views.find((view) => view.id === activeId)
   const scopeLabel = pageStorage(activeView)?.label ?? 'History on paired computers'
   const [sidebarVisible] = useLeftSidebar()

@@ -3,7 +3,9 @@ import { useEffect, useRef, useSyncExternalStore } from 'react'
 import {
   harnessAvailabilitySchema,
   harnessAvailabilityCandidates,
+  isHarnessAvailabilityCacheable,
   modelCatalogCacheScope,
+  resolveHarnessAvailability,
   type Agent,
   type HarnessAvailability,
 } from '@dovo/protocol'
@@ -13,7 +15,7 @@ import { sameRuntimeSlice, useSelectedRuntime } from '../runtime/connection/sele
 import { useAppActive } from '../runtime/state/app-active'
 
 const cache = new DiscoveryCache<HarnessAvailability>(120_000, {
-  cacheable: (choices) => choices.length > 0 && choices.some((item) => item.available),
+  cacheable: isHarnessAvailabilityCacheable,
   retainOnError: false,
   maxPending: 64,
 })
@@ -86,7 +88,6 @@ export function useHarnessAvailability(
     () => (fallbackKey !== key ? cache.peek(fallbackKey) : null),
     () => null,
   )
-  const choices = exactChoices ?? fallbackChoices
   const [state, setState] = useApplicationState<{
     key: string
     loading: boolean
@@ -109,7 +110,7 @@ export function useHarnessAvailability(
         if (!stopped) setState({ key, loading: false, error: '' })
         // Populate the repo-level fallback cache when a task-scoped probe succeeds so
         // opening the picker on another thread in the same repo renders immediately.
-        if (fallbackKey !== key && loaded.length > 0 && loaded.some((item) => item.available)) {
+        if (fallbackKey !== key && isHarnessAvailabilityCacheable(loaded)) {
           void cache.load(fallbackKey, () => Promise.resolve(loaded)).catch(() => undefined)
         }
       })
@@ -119,31 +120,17 @@ export function useHarnessAvailability(
     return () => {
       stopped = true
     }
-  }, [active, key, fallbackKey, connected, foreground, readRuntime])
-  const usable =
-    connected &&
-    choices !== null &&
-    (cache.isFresh(key) ||
-      (fallbackKey !== key && exactChoices === null && cache.isFresh(fallbackKey)) ||
-      (state.key === key && !state.error) ||
-      choices.length > 0)
-  const ready = (usable ? choices : []).filter((item) => item.available)
-  return {
-    claudeAutoLimits: new Map(
-      ready.flatMap(({ id, claudeAutoDisabledBy }) =>
-        claudeAutoDisabledBy && !sandboxed ? [[id, claudeAutoDisabledBy] as const] : [],
-      ),
-    ),
-    available: new Set(
-      ready
-        .filter((item) => !sandboxed || item.sandbox?.supported !== false)
-        .map((item) => item.id),
-    ),
-    /** Why a harness cannot run in the sandbox, or what it needs there. */
-    sandboxNotes: sandboxed
-      ? ready.flatMap((item) => (item.sandbox?.note ? [{ id: item.id, ...item.sandbox }] : []))
-      : [],
-    loading: active && foreground && connected && !usable && (state.key !== key || state.loading),
-    error: state.key === key ? state.error : '',
-  }
+  }, [active, profile, key, fallbackKey, connected, foreground, readRuntime])
+  return resolveHarnessAvailability({
+    connected,
+    active: active && foreground,
+    key,
+    fallbackKey,
+    exactChoices,
+    fallbackChoices,
+    exactFresh: cache.isFresh(key),
+    fallbackFresh: fallbackKey !== key && cache.isFresh(fallbackKey),
+    state,
+    sandboxed,
+  })
 }

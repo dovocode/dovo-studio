@@ -3,12 +3,23 @@ import { studioTray } from './tray'
 import { shouldNotify } from './desktop-notifications'
 
 const fixture = vi.hoisted(() => ({
+  template: vi.fn<(template: boolean) => void>(),
+  representation: vi.fn<(options: Electron.AddRepresentationOptions) => void>(),
   menu: [] as Electron.MenuItemConstructorOptions[],
   click: () => {},
   destroy: vi.fn<() => void>(),
 }))
 vi.mock('electron', () => ({
-  nativeImage: { createFromPath: () => ({ isEmpty: () => false, resize: () => ({}) }) },
+  nativeImage: {
+    createFromPath: () => ({ isEmpty: () => false, resize: () => ({}) }),
+    createFromDataURL: () => ({
+      isEmpty: () => false,
+      resize: () => ({
+        setTemplateImage: fixture.template,
+        addRepresentation: fixture.representation,
+      }),
+    }),
+  },
   Menu: {
     buildFromTemplate: (entries: Electron.MenuItemConstructorOptions[]) => {
       fixture.menu = entries
@@ -107,4 +118,20 @@ it('exposes New Thread, Quick Launcher, and clickable waiting threads in the tra
     runtimeId: 'rt-1',
   })
   tray.dispose()
+})
+
+it('uses a template with a Retina representation on macOS', () => {
+  const tray = studioTray('icon.png', vi.fn(), vi.fn(), vi.fn())
+  vi.stubGlobal('process', { ...process, platform: 'darwin' })
+  try {
+    tray.update(true, 0, 0)
+    expect(fixture.template).toHaveBeenCalledWith(true)
+    expect(fixture.representation).toHaveBeenCalledWith({
+      scaleFactor: 2,
+      dataURL: expect.stringMatching(/^data:image\/png;base64,/),
+    })
+  } finally {
+    vi.unstubAllGlobals()
+    tray.dispose()
+  }
 })
