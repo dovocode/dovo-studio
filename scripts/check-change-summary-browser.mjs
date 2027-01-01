@@ -77,12 +77,24 @@ try {
   await summary.getByRole('button', { name: 'Filter Tests: 1 files', exact: true }).click()
   const tree = summary.locator('.studio-change-file-tree')
   assert.equal(await tree.getByRole('button').count(), 1)
-  await tree.getByRole('button', { name: 'tests', exact: true }).click()
-  await tree.getByRole('button', { name: 'tests/session.test.ts', exact: true }).click()
+  await tree.getByRole('button', { name: 'tests, 62 additions, 28 deletions', exact: true }).click()
+  await tree
+    .getByRole('button', {
+      name: 'tests/session.test.ts, Tests, 62 additions, 28 deletions',
+      exact: true,
+    })
+    .click()
   assert.equal(await page.evaluate(() => window.selectedFile), 'tests/session.test.ts')
   await summary.getByRole('button', { name: 'All 7', exact: true }).click()
-  await tree.getByRole('button', { name: 'apps/mobile/src', exact: true }).click()
-  await tree.getByRole('button', { name: 'apps/mobile/src/auth.ts', exact: true }).waitFor()
+  await tree
+    .getByRole('button', { name: 'apps/mobile/src, 150 additions, 54 deletions', exact: true })
+    .click()
+  await tree
+    .getByRole('button', {
+      name: 'apps/mobile/src/auth.ts, Code, 30 additions, 12 deletions',
+      exact: true,
+    })
+    .waitFor()
   await summary.screenshot({ path: '/tmp/dovo-diff-summary-desktop-expanded.png' })
   for (const width of [320, 390, 768, 1100]) {
     await page.setViewportSize({ width, height: 1000 })

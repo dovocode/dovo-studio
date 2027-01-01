@@ -231,16 +231,24 @@ try {
   )
   await page.screenshot({ path: '/tmp/dovo-turn-checkpoint-diff.png' })
   const sidebar = dialog.getByRole('complementary', { name: 'Checkpoint files' })
-  await sidebar.getByRole('button', { name: 'src/added.ts', exact: true }).click()
+  await sidebar
+    .getByRole('button', { name: 'src/added.ts, Code, 1 additions, 0 deletions', exact: true })
+    .click()
   await rendered('export const added')
-  await sidebar.getByRole('button', { name: 'src/removed.ts', exact: true }).click()
+  await sidebar
+    .getByRole('button', { name: 'src/removed.ts, Code, 0 additions, 1 deletions', exact: true })
+    .click()
   await rendered('export const old')
-  await sidebar.getByRole('button', { name: 'src/mode.ts', exact: true }).click()
+  await sidebar
+    .getByRole('button', { name: 'src/mode.ts, Code, 0 additions, 0 deletions', exact: true })
+    .click()
   await dialog.getByText('No text changes.', { exact: false }).waitFor()
   await page.evaluate(() => {
     window.failSyntax = true
   })
-  await sidebar.getByRole('button', { name: 'src/greeting.ts', exact: true }).click()
+  await sidebar
+    .getByRole('button', { name: 'src/greeting.ts, Code, 1 additions, 1 deletions', exact: true })
+    .click()
   await dialog.getByRole('alert').filter({ hasText: 'Highlighting unavailable' }).waitFor()
   await dialog.getByRole('heading', { name: 'Before', exact: true }).waitFor()
   await dialog.getByRole('heading', { name: 'After', exact: true }).waitFor()

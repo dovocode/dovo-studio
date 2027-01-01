@@ -71,6 +71,7 @@ const native = `
     return <Component ref={ref} aria-label={accessibilityLabel} placeholder={placeholder} value={value} disabled={editable===false} onChange={e=>onChangeText?.(e.target.value)} style={{boxSizing:'border-box',background:'transparent',border:0,borderStyle:'solid',outline:0,'--placeholder-color':placeholderTextColor,minWidth:0,flexShrink:0,...inputStyle,fontSize:(inputStyle.fontSize||14)*window.fontScale,resize:'none'}}/>;
   };
   export const Switch=({accessibilityLabel,value,onValueChange,disabled})=><button role="switch" aria-label={accessibilityLabel} aria-checked={value} disabled={disabled} onClick={()=>onValueChange(!value)} style={{width:51,height:31,border:0,borderRadius:16,padding:3,opacity:disabled?0.4:1,background:value?'#34c759':'#767680',flexShrink:0,alignSelf:'flex-start'}}><span style={{display:'block',width:25,height:25,borderRadius:13,background:'white',marginLeft:value?20:0}}/></button>;
+  export const ActivityIndicator=()=>null;
   export const Modal=({visible,children})=>visible?<div role="dialog">{children}</div>:null;
   const listeners=new Set();window.setFontScale=scale=>{window.fontScale=scale;listeners.forEach(listener=>listener())};
   export const useWindowDimensions=()=>{useSyncExternalStore(listener=>{listeners.add(listener);window.addEventListener('resize',listener);return ()=>{listeners.delete(listener);window.removeEventListener('resize',listener)}},()=>innerWidth+':'+window.fontScale);return {width:innerWidth,height:innerHeight,fontScale:window.fontScale}};
@@ -102,17 +103,19 @@ const modifiers =
     'accessibilityAddTraits',
     'accessibilityLabel',
     'accessibilityValue',
+    'background',
     'buttonStyle',
     'contentShape',
     'disabled',
     'font',
     'foregroundStyle',
     'frame',
+    'glassEffect',
     'lineLimit',
     'padding',
   ]
     .map((name) => `export const ${name}=value=>({name:'${name}',value});`)
-    .join('\n') + `\nexport const shapes={rectangle:()=>({})};`
+    .join('\n') + `\nexport const shapes={circle:()=>({}),rectangle:()=>({})};`
 const mocks = {
   'react-native-gesture-handler': passiveNativeGestures,
   'react-native-safe-area-context': `export const SafeAreaProvider=({children})=>children;export const SafeAreaView=({children,style})=><div style={Array.isArray(style)?Object.assign({},...style.flat(Infinity)):style}>{children}</div>;export const useSafeAreaInsets=()=>({top:0,right:0,bottom:0,left:0});`,
@@ -121,7 +124,7 @@ const mocks = {
   'react-native': native,
   '@expo/ui/swift-ui': swift,
   '@expo/ui/swift-ui/modifiers': modifiers,
-  './native-icon': `export const NativeIcon=({name,size,color})=><span data-icon={name} aria-hidden style={{width:size,height:size,flexShrink:0,color}}>⌄</span>;export const NativeIconLabel=({title,icon})=><><span aria-hidden data-icon={icon}/>{title}</>;`,
+  './native-icon': `export const NativeIcon=({name,size,color})=><span data-icon={name} aria-hidden style={{width:size,height:size,flexShrink:0,color}}>⌄</span>;export const NativeIconLabel=({title,icon})=><><span aria-hidden data-icon={icon}/>{title}</>;export const NativeMenuButton=({label,onPress,modifiers})=><button role="menuitem" disabled={modifiers?.find(item=>item.name==='disabled')?.value} onClick={onPress}>{label}</button>;`,
   './icon': `import {iconAssets} from './src/ui/controls/icon-assets';export const Icon=({name,size=20,color})=>{const asset=iconAssets[name];const url=typeof asset==='string'?asset:asset?.default;return <span data-icon={name} aria-hidden style={{display:'block',width:size,height:size,flexShrink:0,color,backgroundColor:color||'currentColor',maskImage:'url('+url+')',maskSize:'contain',maskRepeat:'no-repeat'}}/>};`,
   '../../runtime/preferences/app-preferences': `export const useCarMode=()=>false;export const carZoom=1.4;export const useWorkspaceRowLayout=()=>undefined;export const formatTime=date=>date.toLocaleTimeString();export const readMobilePreferences=()=>({dictationLanguage:undefined});export const useMobilePreferences=()=>({biometricAppLock:false,ready:true});`,
   'expo-router': `export const usePreventRemove=()=>{};export const router={push:path=>window.navigate(path),dismissTo:path=>window.navigate(path),replace:path=>window.navigate(path),canGoBack:()=>window.routeHistory.length>1,back:()=>window.goBack()};export const useLocalSearchParams=()=>({section:window.section,runtimeId:window.requestedRuntimeId,setting:window.requestedSetting});`,
@@ -234,10 +237,12 @@ const built = await build({
           if (/state\/application-state$/.test(path)) return { path: 'state', namespace: 'mock' }
           if (
             /connection\/(?:provider|context)$/.test(path) ||
-            (path === './provider' &&
-              importer.endsWith('/runtime/connection/runtime-preferences.tsx'))
+            ((path === './provider' || path === './context') &&
+              importer.includes('/runtime/connection/'))
           )
             return { path: 'runtime', namespace: 'mock' }
+          if (path === './peer-native' && importer.includes('/runtime/connection/'))
+            return { path: 'peer-native', namespace: 'mock' }
           if (/controls\/icon$/.test(path)) return { path: './icon', namespace: 'mock' }
           if (/controls\/action$/.test(path)) return { path: './action', namespace: 'mock' }
           if (path === 'lucide-react-native') return { path: 'a11y-icons', namespace: 'mock' }
@@ -257,9 +262,11 @@ const built = await build({
                     ? `export {useState as useApplicationState} from 'react';`
                     : path === 'runtime'
                       ? `import {createContext,useContext} from 'react';const Context=createContext(null);export const useRuntime=()=>useContext(Context)||window.runtime;export const useRuntimeSelector=(select)=>select(useRuntime());export const sameRuntimeFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));export const RuntimeScope=({runtimeId,children})=>{const runtime=useRuntime();const entry=runtime.overviews.find(item=>item.profile.id===runtimeId);return entry?<Context.Provider value={{...runtime,...entry,activeId:runtimeId}}>{children}</Context.Provider>:null};`
-                      : path === 'sheet'
-                        ? `import {createContext,useContext} from 'react';import {View} from 'react-native';const Context=createContext(false);export const useInsideSheet=()=>useContext(Context);export const Sheet=({children,title})=><Context.Provider value><View accessibilityLabel={title} style={{position:'fixed',inset:0,background:'#f2f2f7',zIndex:1}}>{children}</View></Context.Provider>;`
-                        : mocks[path],
+                      : path === 'peer-native'
+                        ? `export const openPeerTunnel=async()=>{throw Error('Settings fixture must not open a native peer tunnel')};`
+                        : path === 'sheet'
+                          ? `import {createContext,useContext} from 'react';import {View} from 'react-native';const Context=createContext(false);export const useInsideSheet=()=>useContext(Context);export const Sheet=({children,title})=><Context.Provider value><View accessibilityLabel={title} style={{position:'fixed',inset:0,background:'#f2f2f7',zIndex:1}}>{children}</View></Context.Provider>;`
+                          : mocks[path],
           loader: 'tsx',
           resolveDir: root + 'apps/mobile',
         }))
@@ -1098,6 +1105,7 @@ try {
     )
     await page.evaluate(() => {
       window.runtime.overviews[0].connected = false
+      window.runtime.overviews[0].error = 'Timed out'
       window.navigate('/settings/task-behavior')
     })
     await page
@@ -1108,6 +1116,7 @@ try {
     assert.equal(await resume.count(), 0)
     await page.evaluate(() => {
       window.runtime.overviews[0].connected = true
+      window.runtime.overviews[0].error = null
       window.navigate({ pathname: '/settings/artifacts', params: { runtimeId: 'missing' } })
     })
     await page

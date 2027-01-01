@@ -5,7 +5,6 @@ import {
   hasSteeringQueueItem,
   isTaskQueuePaused,
 } from '@dovo/studio-core/composer-queue'
-import { designTokens } from '@dovo/design'
 import { Effect } from 'effect'
 import {
   watchMessage,
@@ -43,6 +42,7 @@ import type { Runtime } from '../../runtime/connection/provider'
 import { useSelectedRuntime } from '../../runtime/connection/selector'
 import { useAction } from '../../ui/controls/use-action'
 import { ActivityIconColumn, COMPOSER_PADDING, COMPOSER_TEXT_EDGE } from './composer-columns'
+import { touchTarget } from '../../ui/touch-target'
 import { QueueMenu } from './queue-menu'
 import { Icon } from '../../ui/controls/icon'
 import { IconButton } from '../../ui/controls/icon-button'
@@ -368,7 +368,7 @@ export function MessageQueue({ task, visible = true }: { task: Task; visible?: b
         style={{
           flexDirection: 'row',
           alignItems: 'center',
-          minHeight: designTokens.touchTarget,
+          minHeight: touchTarget,
           paddingHorizontal: COMPOSER_PADDING,
           borderBottomWidth: hairline,
           borderBottomColor: colors.border,
@@ -497,7 +497,7 @@ export function MessageQueue({ task, visible = true }: { task: Task; visible?: b
                     })
                 }}
                 style={{
-                  minHeight: designTokens.touchTarget,
+                  minHeight: touchTarget,
                   flexDirection: actionBarLayout.stacked ? 'column' : 'row',
                   alignItems: actionBarLayout.stacked ? 'stretch' : 'center',
                   gap: actionBarLayout.stacked ? 4 : 6,

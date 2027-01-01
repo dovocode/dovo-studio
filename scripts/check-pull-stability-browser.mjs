@@ -937,7 +937,10 @@ try {
   await reviewControls.getByText('src/review-11.ts', { exact: true }).waitFor()
   await viewedFile.and(page.locator('[aria-checked="true"]:enabled')).waitFor()
   await detail
-    .getByRole('button', { name: 'src/review-10.ts, changed since viewed', exact: true })
+    .getByRole('button', {
+      name: 'src/review-10.ts, Code, 1 additions, 0 deletions, changed since viewed',
+      exact: true,
+    })
     .waitFor()
   await changedFile.and(page.locator('[aria-checked="false"]:enabled')).waitFor()
   assert.equal(

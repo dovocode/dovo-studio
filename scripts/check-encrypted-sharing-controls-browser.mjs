@@ -43,7 +43,7 @@ const built = await bundleBrowser(
     },
     {
       path: '@dovo/studio-core',
-      contents: `export {useThreadSuggestions} from '${root}/packages/studio-core/src/use-thread-suggestions';export {useEncryptedSharing} from '${root}/packages/studio-core/src/use-encrypted-sharing';export {useSharingPeople} from '${root}/packages/studio-core/src/use-sharing-people';`,
+      contents: `export {useThreadSuggestions} from '${root}/packages/studio-core/src/use-thread-suggestions';export {useEncryptedSharing} from '${root}/packages/studio-core/src/use-encrypted-sharing';export {useSharingPeople} from '${root}/packages/studio-core/src/use-sharing-people';export const useConfirmation=()=>async()=>true;`,
     },
   ],
 )

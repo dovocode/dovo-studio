@@ -269,12 +269,14 @@ try {
   assert.equal(await page.getByLabel('SSH host', { exact: true }).isDisabled(), true)
   await page.evaluate(() => {
     window.runtime.connected = false
+    window.runtime.error = 'Timed out'
     window.render()
   })
   await page.getByText('This computer is offline.', { exact: false }).waitFor()
   await page.evaluate(() => window.finishTest())
   await page.evaluate(() => {
     window.runtime.connected = true
+    window.runtime.error = null
     window.deferTest = false
     window.render()
   })
@@ -301,11 +303,13 @@ try {
   await page.evaluate(() => {
     window.failRead = true
     window.runtime.connected = false
+    window.runtime.error = 'Timed out'
     window.render()
   })
   await page.getByText('This computer is offline.', { exact: false }).waitFor()
   await page.evaluate(() => {
     window.runtime.connected = true
+    window.runtime.error = null
     window.render()
   })
   await page.getByText('Cannot load hosts', { exact: true }).waitFor()

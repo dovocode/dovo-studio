@@ -19,7 +19,7 @@ const moduleMocks = new Map([
   ],
   [
     `${ui}src/harness-catalog.ts`,
-    `export const useHarnessCatalog=()=>({catalog:{models:[{id:'model',name:'Model',isDefault:true,reasoning:[{id:'low',name:'Low'},{id:'high',name:'High'}]}],reasoning:[],codex:{daybreakPrograms:['daybreakBlue']}},loading:false,error:null});`,
+    `const catalog={models:[{id:'model',name:'Model',isDefault:true,reasoning:[{id:'low',name:'Low'},{id:'high',name:'High'}]}],reasoning:[],codex:{daybreakPrograms:['daybreakBlue']}};export const useHarnessCatalog=()=>({catalog,liveCatalog:catalog,loading:false,error:null});`,
   ],
   [
     `${ui}src/use-harness-availability.ts`,
@@ -318,16 +318,33 @@ try {
     { width: 1100, height: 1000 },
   ]) {
     await composer.setViewportSize(viewport)
-    // Radix repositions the popup asynchronously after a viewport resize.
+    // Radix repositions and resizes the popup asynchronously after a viewport resize.
     await composer.waitForFunction(() => {
-      const bounds = document.querySelector('[data-model-picker]')?.getBoundingClientRect()
-      return (
-        bounds &&
-        bounds.x >= 0 &&
-        bounds.right <= innerWidth &&
-        bounds.y >= 0 &&
-        bounds.bottom <= innerHeight
+      const picker = document.querySelector('[data-model-picker]')
+      const bounds = picker?.getBoundingClientRect()
+      if (
+        !bounds ||
+        bounds.x < 0 ||
+        bounds.right > innerWidth ||
+        bounds.y < 0 ||
+        bounds.bottom > innerHeight
       )
+        return false
+      const fields = [
+        picker.querySelector('button[aria-label="Configure thread permissions"]'),
+        picker.querySelector('button[aria-label="Daybreak mode"]'),
+      ]
+      return fields.every((field) => {
+        const box = field?.getBoundingClientRect()
+        return (
+          box &&
+          box.width > 0 &&
+          box.height > 0 &&
+          box.x >= bounds.x &&
+          box.right <= bounds.right &&
+          box.bottom <= bounds.bottom
+        )
+      })
     })
     const picker = await composer.locator('[data-model-picker]').boundingBox()
     for (const field of [accessField, daybreakField]) {

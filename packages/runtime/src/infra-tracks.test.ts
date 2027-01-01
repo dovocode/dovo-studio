@@ -30,12 +30,18 @@ describe('Infrastructure Tracks: Enforced Sandbox Envelope, Subscriber-Isolated 
     const root = mkdtempSync(join(tmpdir(), 'dovo-track1-'))
     const repoA = mkdtempSync(join(tmpdir(), 'dovo-proj-a-'))
     const repoB = mkdtempSync(join(tmpdir(), 'dovo-proj-b-'))
+    let sandboxes: Sandboxes | undefined
     try {
       const { calls, runner } = fakeSandboxRunner()
-      const sandboxes = new Sandboxes({
+      sandboxes = new Sandboxes({
         runtimeId: 'rt-1',
         root,
+        home: root,
+        platform: 'linux',
+        ids: { uid: 1000, gid: 1000 },
         runner,
+        detect: async () => ({ cli: { kind: 'docker', command: 'docker', rootless: false } }),
+        resolveGitLayout: async () => undefined,
         taskTools: () => undefined,
         keepThread: () => true,
         loadImage: async () => ({ hash: 'h1', directory: root }) as never,
@@ -85,6 +91,7 @@ describe('Infrastructure Tracks: Enforced Sandbox Envelope, Subscriber-Isolated 
       expect(localVolB).toBeDefined()
       expect(localVolA).not.toBe(localVolB)
     } finally {
+      await sandboxes?.dispose()
       rmSync(root, { recursive: true, force: true })
       rmSync(repoA, { recursive: true, force: true })
       rmSync(repoB, { recursive: true, force: true })

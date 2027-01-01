@@ -22,7 +22,11 @@ export function useStartableProviders(hosts: readonly RuntimeOverview[], enabled
     () =>
       hosts.flatMap(({ profile, connected, snapshot }) => {
         if (!enabled || !connected || !snapshot) return []
-        const agents = resolveScopedAgents(snapshot.defaults, undefined, snapshot.workspace.agents)
+        const agents = resolveScopedAgents(
+          snapshot.defaults,
+          undefined,
+          snapshot.workspace.agents ?? [],
+        )
         const fingerprint = peerDigest(
           JSON.stringify([
             profile.id,

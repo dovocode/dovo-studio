@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode, type ComponentRef } from 'react'
 import { type ScrollView, View, type LayoutRectangle } from 'react-native'
 import { Gesture, GestureDetector } from 'react-native-gesture-handler'
+import { touchTarget } from '../../ui/touch-target'
 
 type Drop = { messageId: string; edge: 'before' | 'after' }
 type Drag = { id: string; translation: number; drop: Drop | null }
@@ -158,7 +159,12 @@ export function QueueDragTarget({
         collapsable={false}
         style={
           handle
-            ? { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }
+            ? {
+                width: touchTarget,
+                height: touchTarget,
+                alignItems: 'center',
+                justifyContent: 'center',
+              }
             : { flex: 1, minWidth: 0 }
         }
       >

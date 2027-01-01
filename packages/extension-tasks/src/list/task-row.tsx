@@ -45,7 +45,7 @@ import {
   CircleDot,
   Clock,
 } from 'lucide-react'
-import { memo, useEffect, useRef, type ReactNode } from 'react'
+import { memo, useEffect, useRef, useState, type ReactNode } from 'react'
 import { providers, type Task } from '@dovo/studio-core'
 import { Button, cn, DropdownMenu, Tooltip, TooltipTrigger, TooltipContent } from '@dovo/studio-ui'
 import type { TaskOwner } from './task-collection'
@@ -88,6 +88,7 @@ function TaskRowView({
   showComputer?: boolean
 }) {
   const uiText = useInterfaceText()
+  const [tooltipOpen, setTooltipOpen] = useState(false)
   const layout = useWorkspaceRowLayout('thread')
   const prefetchTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const cancelPrefetch = () => {
@@ -517,7 +518,12 @@ function TaskRowView({
       className="studio-thread-row group/task relative w-full min-w-0"
     >
       <div className="relative">
-        <Tooltip delayDuration={450} disableHoverableContent>
+        <Tooltip
+          delayDuration={450}
+          disableHoverableContent
+          open={tooltipOpen}
+          onOpenChange={setTooltipOpen}
+        >
           <TooltipTrigger asChild>
             <Button
               variant="ghost"
@@ -703,82 +709,87 @@ function TaskRowView({
             sideOffset={8}
             className="studio-menu-surface w-72 rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-3 text-popover-foreground"
           >
-            <p className="mb-3 text-sm font-medium leading-5">{task.title}</p>
-            <div className="space-y-2 text-xs text-muted-foreground">
-              <p className="flex items-center gap-2">
-                {task.bot ? (
-                  <Bot className="size-3 shrink-0" />
-                ) : general ? (
-                  <MessageCircleDashed className="size-3 shrink-0" />
-                ) : (
-                  <FolderGit2 className="size-3 shrink-0" />
-                )}
-                {task.bot ? task.bot.role : projectName}
-              </p>
-              <p className="flex items-center gap-2 break-all">
-                <RuntimeIcon icon={owner.runtimeIcon} className="size-3 shrink-0" />
-                {host ?? 'Unknown host'}
-              </p>
-              {!task.bot && !general && (
-                <p className="flex items-center gap-2 break-all">
-                  <GitBranch className="size-3 shrink-0" />
-                  {branch || 'Unknown branch'}
-                </p>
-              )}
-              <p className="flex items-center gap-2">
-                {provider ? (
-                  <AgentAvatar
-                    provider={provider}
-                    harness={agent && agent.provider === provider ? agent : undefined}
-                    customIcon={customIcon}
-                    className="size-4"
-                  />
-                ) : (
-                  <Bot className="size-3 shrink-0" />
-                )}
-                {modelName || model || agentName}
-              </p>
-              <p>{agentDetail}</p>
-              <p>{statusDetail}</p>
-              {task.statusCheckpoint?.summary && (
-                <p className="line-clamp-3 break-words text-foreground">
-                  {task.statusCheckpoint.summary}
-                </p>
-              )}
-              {waitingFor && (
-                <p className="line-clamp-4 break-words text-foreground">{waitingFor}</p>
-              )}
-              {linkedPulls.map((pull) => (
-                <p
-                  key={pull.url}
-                  className={cn(
-                    'flex items-center gap-2',
-                    pullRequestIconTone(
-                      taskPullStatusFor(task, pull.url)?.state,
-                      taskPullStatusFor(task, pull.url)?.draft,
-                    ),
+            {tooltipOpen && (
+              <>
+                <p className="mb-3 text-sm font-medium leading-5">{task.title}</p>
+                <div className="space-y-2 text-xs text-muted-foreground">
+                  <p className="flex items-center gap-2">
+                    {task.bot ? (
+                      <Bot className="size-3 shrink-0" />
+                    ) : general ? (
+                      <MessageCircleDashed className="size-3 shrink-0" />
+                    ) : (
+                      <FolderGit2 className="size-3 shrink-0" />
+                    )}
+                    {task.bot ? task.bot.role : projectName}
+                  </p>
+                  <p className="flex items-center gap-2 break-all">
+                    <RuntimeIcon icon={owner.runtimeIcon} className="size-3 shrink-0" />
+                    {host ?? 'Unknown host'}
+                  </p>
+                  {!task.bot && !general && (
+                    <p className="flex items-center gap-2 break-all">
+                      <GitBranch className="size-3 shrink-0" />
+                      {branch || 'Unknown branch'}
+                    </p>
                   )}
-                >
-                  <PullRequestIcon
-                    size={14}
-                    state={taskPullStatusFor(task, pull.url)?.state}
-                    draft={taskPullStatusFor(task, pull.url)?.draft}
-                  />
-                  <span>
-                    #{pull.number} · {pull.title}
-                  </span>
-                </p>
-              ))}
-              {isSnoozed(task, now) && (
-                <p className="flex items-center gap-2">
-                  <AlarmClock className="size-3 shrink-0" aria-hidden="true" />
-                  Snoozed until {formatDateTime(task.snoozedUntil ?? now)}
-                </p>
-              )}
-              <p>
-                {activeTerminals} terminal {activeTerminals === 1 ? 'session' : 'sessions'} running
-              </p>
-            </div>
+                  <p className="flex items-center gap-2">
+                    {provider ? (
+                      <AgentAvatar
+                        provider={provider}
+                        harness={agent && agent.provider === provider ? agent : undefined}
+                        customIcon={customIcon}
+                        className="size-4"
+                      />
+                    ) : (
+                      <Bot className="size-3 shrink-0" />
+                    )}
+                    {modelName || model || agentName}
+                  </p>
+                  <p>{agentDetail}</p>
+                  <p>{statusDetail}</p>
+                  {task.statusCheckpoint?.summary && (
+                    <p className="line-clamp-3 break-words text-foreground">
+                      {task.statusCheckpoint.summary}
+                    </p>
+                  )}
+                  {waitingFor && (
+                    <p className="line-clamp-4 break-words text-foreground">{waitingFor}</p>
+                  )}
+                  {linkedPulls.map((pull) => (
+                    <p
+                      key={pull.url}
+                      className={cn(
+                        'flex items-center gap-2',
+                        pullRequestIconTone(
+                          taskPullStatusFor(task, pull.url)?.state,
+                          taskPullStatusFor(task, pull.url)?.draft,
+                        ),
+                      )}
+                    >
+                      <PullRequestIcon
+                        size={14}
+                        state={taskPullStatusFor(task, pull.url)?.state}
+                        draft={taskPullStatusFor(task, pull.url)?.draft}
+                      />
+                      <span>
+                        #{pull.number} · {pull.title}
+                      </span>
+                    </p>
+                  ))}
+                  {isSnoozed(task, now) && (
+                    <p className="flex items-center gap-2">
+                      <AlarmClock className="size-3 shrink-0" aria-hidden="true" />
+                      Snoozed until {formatDateTime(task.snoozedUntil ?? now)}
+                    </p>
+                  )}
+                  <p>
+                    {activeTerminals} terminal {activeTerminals === 1 ? 'session' : 'sessions'}{' '}
+                    running
+                  </p>
+                </div>
+              </>
+            )}
           </TooltipContent>
         </Tooltip>
         {pullShortcut}

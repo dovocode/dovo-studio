@@ -149,11 +149,15 @@ try {
   assert.equal(await desktop.getByRole('button', { name: 'Features', exact: true }).count(), 0)
   await desktop.getByRole('button', { name: 'Tests 1', exact: true }).click()
   assert.equal(
-    await desktop.getByRole('button', { name: 'src/view.test.ts, unviewed', exact: true }).count(),
+    await desktop
+      .getByRole('button', { name: 'src/view.test.ts, Tests, unviewed', exact: true })
+      .count(),
     1,
   )
   assert.equal(
-    await desktop.getByRole('button', { name: 'src/view.tsx, unviewed', exact: true }).count(),
+    await desktop
+      .getByRole('button', { name: 'src/view.tsx, Code, unviewed', exact: true })
+      .count(),
     0,
   )
   await desktop.getByRole('button', { name: 'All 3', exact: true }).click()
@@ -170,7 +174,7 @@ try {
   )
   await desktop.getByRole('button', { name: 'Next unviewed', exact: true }).click()
   assert.equal(await desktop.locator('[data-diff]').textContent(), 'src/view.test.ts')
-  await desktop.getByRole('button', { name: 'src/view.tsx, unviewed', exact: true }).click()
+  await desktop.getByRole('button', { name: 'src/view.tsx, Code, unviewed', exact: true }).click()
   await desktop.getByRole('checkbox', { name: 'File viewed', exact: true }).check()
   await page.getByRole('button', { name: 'Reopen desktop' }).click()
   await page.getByRole('button', { name: 'Reopen desktop' }).click()
@@ -192,7 +196,7 @@ try {
     .filter({ hasText: /^Changed since viewed$/ })
     .waitFor()
   await desktop
-    .getByRole('button', { name: 'types.ts, changed since viewed', exact: true })
+    .getByRole('button', { name: 'types.ts, Code, changed since viewed', exact: true })
     .waitFor()
   await mobile.getByText('Changed since viewed', { exact: true }).waitFor()
   assert.equal(await mobile.evaluate((element) => element.scrollWidth <= element.clientWidth), true)
@@ -250,7 +254,7 @@ try {
   await mobile.getByRole('checkbox', { name: 'File viewed', checked: true }).waitFor()
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
   await desktop.getByRole('searchbox', { name: 'Search changed files' }).fill('')
-  await desktop.getByRole('button', { name: 'types.ts, viewed', exact: true }).waitFor()
+  await desktop.getByRole('button', { name: 'types.ts, Code, viewed', exact: true }).waitFor()
   await desktop.locator('summary').filter({ hasText: 'Organize review' }).click()
   assert.equal(
     await desktop

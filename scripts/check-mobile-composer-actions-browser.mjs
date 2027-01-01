@@ -902,7 +902,7 @@ try {
         stopIcon: icon.classList.contains('lucide-square'),
       }
     }),
-    { width: '32px', height: '32px', background: 'rgb(217, 48, 54)', fill: '#fff', stopIcon: true },
+    { width: '36px', height: '36px', background: 'rgb(217, 48, 54)', fill: '#fff', stopIcon: true },
   )
   await stopButton.click()
   assert.deepEqual(await page.evaluate(() => window.calls.at(-1)), { mode: 'stop' })
@@ -1011,7 +1011,7 @@ try {
   const pauseQueue = page.getByRole('button', { name: 'Pause queue', exact: true })
   assert.equal(await pauseQueue.isEnabled(), true)
   const pauseBounds = await pauseQueue.boundingBox()
-  assert.ok(pauseBounds && pauseBounds.width === 44 && pauseBounds.height === 44)
+  assert.ok(pauseBounds && pauseBounds.width === 48 && pauseBounds.height === 48)
   assert.ok(pauseBounds.x >= 0 && pauseBounds.x + pauseBounds.width <= 320)
   assert.equal(
     await queuedMessages.getByText('1 queued · Runs after this turn', { exact: true }).count(),
@@ -1035,7 +1035,7 @@ try {
   const firstRow = page.getByTestId('Queued message row 1')
   assert.deepEqual(
     [await centre(number), await centre(button('Actions for queued message 1'))],
-    [(await box(firstRow)).x + 26, (await box(firstRow)).x + (await box(firstRow)).width - 26],
+    [(await box(firstRow)).x + 28, (await box(firstRow)).x + (await box(firstRow)).width - 28],
     'Queue rows start and end on the composer button columns',
   )
   assert.equal(await centre(pauseQueue), await centre(button('Actions for queued message 1')))
@@ -1728,7 +1728,7 @@ try {
   )
   const row = page.getByTestId('Queued message row 1')
   const rowBounds = await row.boundingBox()
-  assert.ok(rowBounds.height >= 44 && rowBounds.height <= 48, JSON.stringify(rowBounds))
+  assert.ok(rowBounds.height >= 48 && rowBounds.height <= 52, JSON.stringify(rowBounds))
   assert.ok(rowBounds.x >= 0 && rowBounds.x + rowBounds.width <= 320)
   const preview = row.getByText(/Review all changed files/)
   assert.equal(await preview.evaluate((element) => getComputedStyle(element).whiteSpace), 'nowrap')

@@ -3,6 +3,7 @@ import { useRef, useState, type ComponentRef } from 'react'
 import { Pressable, View } from 'react-native'
 import { ActionMenu, type MenuAction, type MenuAnchor } from '../../ui/controls/action-menu'
 import { Icon } from '../../ui/controls/icon'
+import { touchTarget } from '../../ui/touch-target'
 import { useTheme } from '../../ui/theme'
 
 export type QueueMenuProps = { label: string; actions: MenuAction[] }
@@ -15,7 +16,11 @@ export function QueueMenu({ label, actions }: QueueMenuProps) {
   const trigger = useRef<ComponentRef<typeof View>>(null)
   const [anchor, setAnchor] = useState<MenuAnchor | null>(null)
   return (
-    <View ref={trigger} collapsable={false} style={{ width: 44, height: 44, flexShrink: 0 }}>
+    <View
+      ref={trigger}
+      collapsable={false}
+      style={{ width: touchTarget, height: touchTarget, flexShrink: 0 }}
+    >
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={label}
@@ -25,7 +30,12 @@ export function QueueMenu({ label, actions }: QueueMenuProps) {
             setAnchor({ x, y, width, height }),
           )
         }
-        style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}
+        style={{
+          width: touchTarget,
+          height: touchTarget,
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
       >
         <Icon name="more" size={20} color={colors.muted} />
       </Pressable>
