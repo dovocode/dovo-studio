@@ -2,7 +2,7 @@ import { raceComparisonFixture, scriptedTeam } from './ci/race-comparison-fixtur
 import { mobileSmokeRuntime } from './ci/mobile-smoke-runtime.mjs'
 import { preparePairingFlow, startPairingControl } from './ci/mobile-pairing.mjs'
 import { startMobileRecoveryNetwork } from './ci/mobile-recovery-network.mjs'
-import { runAndroidSmoke } from './ci/android-smoke.mjs'
+import { runAndroidSmoke, waitForAndroidDevice } from './ci/android-smoke.mjs'
 import { threadReferenceLink } from '../packages/protocol/dist/index.js'
 import { mkdtemp, mkdir, readdir, readFile, writeFile, rm } from 'node:fs/promises'
 import { tmpdir, networkInterfaces } from 'node:os'
@@ -359,7 +359,13 @@ try {
       })
     const codeResult = androidRecovery
       ? await runAndroidSmoke(diagnostics, runMaestro, () =>
-          promisify(execFile)('adb', ['-s', device, 'wait-for-device'], { timeout: 20000 }),
+          waitForAndroidDevice(async (args, timeout) => {
+            const { stdout } = await promisify(execFile)('adb', ['-s', device, ...args], {
+              encoding: 'utf8',
+              timeout,
+            })
+            return stdout
+          }),
         )
       : await runMaestro(join(diagnostics, 'maestro'))
     if (codeResult !== 0) {
