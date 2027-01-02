@@ -1,3 +1,4 @@
+import { DECISION_DECK_PAUSE_ERROR } from '../../decision-deck/decision-deck.js'
 import { localThreadMessageSource } from './message-source.js'
 import {
   checkoutPathsOverlap,
@@ -6348,6 +6349,68 @@ export class Tasks {
             this.activity?.add('task', id, 'Held work could not start after the spend pause', {
               error: errorMessage(error),
             })
+          }),
+        ),
+      ),
+    )
+  }
+  /** Resumes queued work that was held specifically by a Decision Deck loop-breaker pause. */
+  resumeDecisionDeckPause(id: string) {
+    const existing = this.store.get().tasks.find((item) => item.id === id)
+    if (!existing) return
+    const hadPauseError =
+      typeof existing.error === 'string' && existing.error.includes(DECISION_DECK_PAUSE_ERROR)
+    if (hadPauseError) {
+      this.store.updateTask(id, (current) => {
+        const stillPauseError =
+          typeof current.error === 'string' && current.error.includes(DECISION_DECK_PAUSE_ERROR)
+        if (!stillPauseError) return current
+        return {
+          ...current,
+          error: undefined,
+          ...(current.queuePaused ? { queuePaused: false } : {}),
+          ...(current.restartRecovery?.kind === 'queue' ? { restartRecovery: undefined } : {}),
+        }
+      })
+    }
+    const ready = () => {
+      const task = this.store.get().tasks.find((item) => item.id === id)
+      return (
+        !!task &&
+        !task.queuePaused &&
+        !botPaused(task) &&
+        !task.archived &&
+        !task.archivedAt &&
+        !this.running.has(id) &&
+        hasAgentInput(task)
+      )
+    }
+    if (!hadPauseError || !ready()) return
+    this.executor.runFork(
+      this.startEffect(
+        id,
+        false,
+        ready,
+        undefined,
+        false,
+        undefined,
+        'ready',
+        undefined,
+        true,
+      ).pipe(
+        Effect.tap(() => Effect.sync(() => this.clearWakeRetry(id))),
+        Effect.catch((error) =>
+          Effect.sync(() => {
+            if (this.running.has(id)) {
+              this.clearWakeRetry(id)
+              return
+            }
+            if (this.scheduleWakeRetry(id, error, () => this.resumeDecisionDeckPause(id))) return
+            this.store.updateTask(id, (current) => ({
+              ...current,
+              queuePaused: true,
+              error: `Message saved in the queue. Could not start: ${errorMessage(error)}`,
+            }))
           }),
         ),
       ),

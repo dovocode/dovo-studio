@@ -22,6 +22,7 @@ import { agentSecretReferencesSchema } from './tasks/secret-references.js'
 import { botSchema } from './tasks/bots.js'
 import { captainSchema } from './tasks/captain-schema.js'
 import { spendPauseSchema } from './tasks/spend-limit.js'
+import { taskDecisionDeckPauseSchema } from './tasks/decision-deck.js'
 import { threadGroupedParentSchema } from './tasks/thread-groups.js'
 import { sideConversationsSchema } from './tasks/side-conversations.js'
 import { taskStatusCheckpointSchema } from './tasks/task-checkpoints.js'
@@ -1283,6 +1284,8 @@ export const taskSchema = mutableStruct({
   ),
   /** Runtime-owned: new unattended work waits because the spend limit was reached. */
   spendPause: Schema.optional(spendPauseSchema),
+  /** Runtime-owned: unattended turns or verification are paused in the Decision Deck. */
+  decisionDeckPause: Schema.optional(taskDecisionDeckPauseSchema),
   /** Lightweight agent- or human-updated milestone status shown in sidebar rows. */
   statusCheckpoint: Schema.optional(taskStatusCheckpointSchema),
   /** Shared identifier linking parallel Best-of-N Model Race competitor threads. */

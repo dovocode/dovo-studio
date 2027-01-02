@@ -21,6 +21,7 @@ import {
   decode,
   type RuntimeSnapshot,
   type Task,
+  type TaskDecisionDeckPause,
   type Workspace,
 } from '@dovo/protocol'
 import type { Services } from '../../services.js'
@@ -75,9 +76,33 @@ function sameRepository(
   return countA === countB
 }
 const tasksWithArtifactCount = new WeakMap<Task, { count: number; task: Task }>()
-function withArtifactCount(task: Task, count: number, services?: Services): Task {
+function sameDecisionDeckPause(
+  a: TaskDecisionDeckPause | undefined,
+  b: TaskDecisionDeckPause | undefined,
+) {
+  if (a === b) return true
+  if (!a || !b) return false
+  return (
+    a.itemId === b.itemId &&
+    a.title === b.title &&
+    a.summary === b.summary &&
+    a.createdAt === b.createdAt
+  )
+}
+function withArtifactCount(
+  task: Task,
+  count: number,
+  services?: Services,
+  decisionDeckPause?: TaskDecisionDeckPause,
+  priorTask?: Task,
+): Task {
   const postTurn = services?.checkoutCoordinator.listPostTurnChanges(task.id) ?? []
-  if (postTurn.length === 0 && !task.postTurnChangedFiles) {
+  if (
+    postTurn.length === 0 &&
+    !task.postTurnChangedFiles &&
+    !decisionDeckPause &&
+    !task.decisionDeckPause
+  ) {
     if (task.artifactCount === count) return task
     const cached = tasksWithArtifactCount.get(task)
     if (cached && cached.count === count) return cached.task
@@ -92,13 +117,34 @@ function withArtifactCount(task: Task, count: number, services?: Services): Task
     ...(item.afterTurnId ? { afterTurnId: item.afterTurnId } : {}),
     recordedAt: item.recordedAt,
   }))
-  return {
+  const next: Task = {
     ...task,
     artifactCount: count,
     ...(mappedPostTurn.length
       ? { postTurnChangedFiles: mappedPostTurn }
       : { postTurnChangedFiles: undefined }),
+    ...(decisionDeckPause ? { decisionDeckPause } : { decisionDeckPause: undefined }),
   }
+  if (
+    priorTask &&
+    priorTask.id === task.id &&
+    priorTask.artifactCount === count &&
+    !mappedPostTurn.length &&
+    !priorTask.postTurnChangedFiles &&
+    sameDecisionDeckPause(priorTask.decisionDeckPause, decisionDeckPause) &&
+    priorTask.updatedAt === task.updatedAt &&
+    priorTask.status === task.status &&
+    priorTask.error === task.error &&
+    priorTask.queuePaused === task.queuePaused
+  ) {
+    const baseKeysMatch = Object.keys(task).every((key) => {
+      if (key === 'artifactCount' || key === 'postTurnChangedFiles' || key === 'decisionDeckPause')
+        return true
+      return (task as Record<string, unknown>)[key] === (priorTask as Record<string, unknown>)[key]
+    })
+    if (baseKeysMatch) return priorTask
+  }
+  return next
 }
 /** Derived Git/forge/icon fields can change independently of the stored workspace.
  * Reconcile them on every refresh, but reuse the immutable projection while unchanged. */
@@ -121,9 +167,16 @@ function projectWorkspace(
       ? priorRepositories
       : items
   const artifactCounts = services.artifacts.countsByTask()
+  const activePauses = services.decisionDeck.activeTaskPauses()
   const priorTasks = previousWorkspace?.tasks ?? source.tasks
-  const nextTasks = source.tasks.map((task) =>
-    withArtifactCount(task, artifactCounts.get(task.id) ?? 0, services),
+  const nextTasks = source.tasks.map((task, index) =>
+    withArtifactCount(
+      task,
+      artifactCounts.get(task.id) ?? 0,
+      services,
+      activePauses.get(task.id),
+      priorTasks[index],
+    ),
   )
   const stableTasks =
     nextTasks.length === priorTasks.length &&

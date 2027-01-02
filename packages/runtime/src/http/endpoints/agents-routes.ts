@@ -10,6 +10,7 @@ import {
   agentSchema,
   executionSchema,
 } from '@dovo/protocol'
+import { DECISION_DECK_PAUSE_ERROR } from '../../decision-deck/decision-deck.js'
 import { SharedSkillBundles } from '../../agents/configuration/shared-skill-bundles.js'
 import { executeHook } from '../../agents/execution/agent-hooks.js'
 import type { Agent } from '@dovo/protocol'
@@ -1123,7 +1124,10 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
               409,
               'Update Dovo or refresh this thread before steering its current run',
             )
-          if (owner) s.tasks.resetSpendLimit(input.id, input.messageId)
+          if (owner) {
+            s.tasks.resetSpendLimit(input.id, input.messageId)
+            s.decisionDeck.clearTaskPause(input.id)
+          }
           const steered = yield* s.tasks
             .steerEffect(
               input.id,
@@ -1168,7 +1172,10 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
           })
         const before = s.store.taskSummary(input.id)
         // A message from a paired human resets unattended spend before it is queued.
-        if (owner) s.tasks.resetSpendLimit(input.id, input.messageId)
+        if (owner) {
+          s.tasks.resetSpendLimit(input.id, input.messageId)
+          if (!input.queueOnly && !input.preserveQueuePause) s.decisionDeck.clearTaskPause(input.id)
+        }
         const firstSubmission =
           !taskHistoryCounts(before).messages &&
           !before.queue?.length &&
@@ -1387,6 +1394,7 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
         } else if (input.action === 'send-now') {
           if (!resolvedMessageId || !input.expectedVersion)
             throw new HttpError(400, 'Choose a queued message and its current version.')
+          if (owner) s.decisionDeck.clearTaskPause(targetId)
           yield* s.tasks.sendQueuedNowEffect(
             targetId,
             resolvedMessageId,
@@ -1400,6 +1408,7 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
               'Update Dovo or refresh this thread before steering its current run',
             )
           if (!resolvedMessageId) throw new HttpError(400, 'Choose a queued message to steer')
+          if (owner) s.decisionDeck.clearTaskPause(targetId)
           yield* s.tasks.steerQueuedEffect(targetId, resolvedMessageId, input.runId)
         } else if (input.action === 'pause-message') {
           if (!resolvedMessageId) throw new HttpError(400, 'Choose a queued message to pause')
@@ -1415,14 +1424,24 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
               return yield* serviceResult({ ok: true })
             }
           }
+          if (owner) s.decisionDeck.clearTaskPause(targetId)
           if (!nextQueuedMessage(s.store.taskSummary(targetId))) {
-            s.store.updateTask(targetId, (task) => ({ ...task, queuePaused: false }))
+            s.store.updateTask(targetId, (task) => ({
+              ...task,
+              queuePaused: false,
+              ...(typeof task.error === 'string' && task.error.includes(DECISION_DECK_PAUSE_ERROR)
+                ? { error: undefined }
+                : {}),
+            }))
             return yield* serviceResult({ ok: true })
           }
           if (s.store.taskSummary(targetId).status === 'running')
             s.store.updateTask(targetId, (t) => ({
               ...t,
               queuePaused: false,
+              ...(typeof t.error === 'string' && t.error.includes(DECISION_DECK_PAUSE_ERROR)
+                ? { error: undefined }
+                : {}),
             }))
           else yield* s.tasks.startEffect(targetId)
         } else
@@ -1682,6 +1701,7 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
           }),
           yield* serviceResult(body(request)),
         )
+        if (owner) s.decisionDeck.clearTaskPause(input.id)
         return yield* s.tasks.retryTurnEffect(input.id, input.turnId, input.model)
       }
       if (method === 'POST' && path === '/api/tasks/fork') {
@@ -2177,7 +2197,10 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
         if (saveOnly && !saving) return yield* serviceResult({ ok: true })
         // Run and Retry from a paired human are consent, like a message: they reset unattended
         // spend and start this thread now. An agent's request still waits at the limit.
-        if (owner && !saving) s.tasks.resetSpendLimit(targetId, undefined, true)
+        if (owner && !saving) {
+          s.tasks.resetSpendLimit(targetId, undefined, true)
+          s.decisionDeck.clearTaskPause(targetId)
+        }
         const retryFailed =
           path === '/api/tasks/retry-failed' ||
           (task.status === 'failed' && !!task.preparation?.failed)

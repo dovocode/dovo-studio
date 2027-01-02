@@ -56,6 +56,14 @@ export const decisionDeckItemSchema = mutableStruct({
 })
 export type DecisionDeckItem = Schema.Schema.Type<typeof decisionDeckItemSchema>
 
+export const taskDecisionDeckPauseSchema = mutableStruct({
+  itemId: id,
+  title: shortText,
+  summary: maxValue(Schema.String, 2000),
+  createdAt: isoDateTime(Schema.String),
+})
+export type TaskDecisionDeckPause = Schema.Schema.Type<typeof taskDecisionDeckPauseSchema>
+
 export const decisionDeckResolutionSchema = mutableStruct({
   itemId: id,
   requestId: id,

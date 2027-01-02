@@ -64,6 +64,7 @@ import { Composer } from '../chat/composer/composer'
 import { MachineHandoffNotice } from './machine-handoff-notice'
 import { ScheduledMoveNotice, SideConversationsElsewhere } from './thread-move-notices'
 import { SpendPauseNotice } from './spend-pause-notice'
+import { DecisionDeckPauseNotice } from './decision-deck-pause-notice'
 import { QuotaResumeNotice } from './quota-resume-notice'
 import type { SelectRemoteProject } from '../chat/composer/composer-project'
 import type { StartupLaunch } from '../task-creation/startup-draft'
@@ -1017,6 +1018,12 @@ export function TaskConversation({
               rankedNotices.push({
                 key: 'spend-pause',
                 node: <SpendPauseNotice task={task} />,
+              })
+            }
+            if (task.decisionDeckPause) {
+              rankedNotices.push({
+                key: 'decision-deck-pause',
+                node: <DecisionDeckPauseNotice task={task} />,
               })
             }
             if (task.quotaContinuation || task.turns?.at(-1)?.quotaRetryAt) {

@@ -217,7 +217,7 @@ import { ClientVaults } from './vaults/client-vaults.js'
 import { Missions } from './missions/mission-programs.js'
 import { KnowledgeBrain } from './memory/knowledge-brain.js'
 import { BugCapsules } from './previews/bug-capsules.js'
-import { DecisionDeck } from './decision-deck/decision-deck.js'
+import { DECISION_DECK_PAUSE_ERROR, DecisionDeck } from './decision-deck/decision-deck.js'
 import { Frontier } from './workflows/frontier-workflows.js'
 import { TacticCommons } from './tactics/tactic-commons.js'
 import { CounterfactualSovereignty } from './sovereignty/counterfactual-sovereignty.js'
@@ -1507,8 +1507,9 @@ export function createServices(
       const failed = store.taskSummary(id)
       const paused = decisionDeck.record(
         id,
-        failed.history.latestTurn?.error ?? failed.error,
+        failed.history.latestTurn?.error ?? failed.error ?? 'Turn failed',
         failed.history.latestTurn?.estimatedCostUsd,
+        'turn',
       )
       if (!paused) await applyBotBackup(services, id, turnId)
     } finally {
@@ -1555,7 +1556,7 @@ export function createServices(
             console.warn('Could not index completed turn', id, turnId),
           )
       })
-      decisionDeck.record(id, undefined, completedTask.history.latestTurn?.estimatedCostUsd)
+      decisionDeck.record(id, undefined, completedTask.history.latestTurn?.estimatedCostUsd, 'turn')
       const model = completedTask.harness?.model
       for (const f of completedTask.files) {
         if (typeof f.after === 'string' && !f.after.includes('\0') && f.after.length <= 512_000) {
@@ -1592,11 +1593,7 @@ export function createServices(
   tasks.spendLimit.limitUsd()
   const pendingChanges = new Map<string, Promise<void>>()
   tasks.onBeforeStart = (id) => {
-    if (decisionDeck.paused(id))
-      throw new HttpError(
-        409,
-        'Review this task’s pause in the Decision Deck before starting another turn.',
-      )
+    if (decisionDeck.paused(id)) throw new HttpError(409, DECISION_DECK_PAUSE_ERROR)
     if (!sessionLifecycle.canSendStructuredMessage(id)) {
       throw new HttpError(
         409,

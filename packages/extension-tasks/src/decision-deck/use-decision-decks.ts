@@ -62,6 +62,7 @@ export function useFleetDecks(
   const signal = JSON.stringify(
     readable.map(({ runtimeId, snapshot }) => [
       runtimeId,
+      snapshot?.pendingDecisionCount,
       snapshot?.approvals?.map(({ id }) => id),
       snapshot?.questions?.map(({ id }) => id),
     ]),

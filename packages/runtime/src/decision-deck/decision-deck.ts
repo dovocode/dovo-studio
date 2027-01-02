@@ -12,12 +12,16 @@ import {
   sortDecisionDeckItems,
   type DecisionDeckItem,
   type DecisionDeckToolInput,
+  type TaskDecisionDeckPause,
 } from '@dovo/protocol'
 import type { Services } from '../services.js'
 import { egressPromptSchema, type EgressPrompt } from '../policy/egress-proxy.js'
 import { HttpError } from '../errors.js'
 import { now, required, sha256, type RuntimeRecordStore } from '../storage/runtime-records.js'
 import { workStats } from '../vaults/client-vaults.js'
+
+export const DECISION_DECK_PAUSE_ERROR =
+  'Review this task’s pause in the Decision Deck before starting another turn.'
 
 const loopSchema = Schema.Struct({
   errors: Schema.Array(Schema.String),
@@ -60,28 +64,95 @@ export class DecisionDeck {
     this.onChange?.()
     return budget
   }
-  paused(taskId: string) {
-    return this.budget().active && !!this.loops.get(taskId)?.paused
+  private pendingBudgetPauses(taskId: string) {
+    return this.pending
+      .list()
+      .filter((item) => item.kind === 'budget_pause' && item.taskId === taskId)
   }
-  record(taskId: string, error?: string, spent = 0) {
+  paused(taskId: string) {
+    return (
+      this.budget().active &&
+      !!this.loops.get(taskId)?.paused &&
+      this.pendingBudgetPauses(taskId).length > 0
+    )
+  }
+  activeTaskPauses(): Map<string, TaskDecisionDeckPause> {
+    const result = new Map<string, TaskDecisionDeckPause>()
+    if (!this.budget().active) return result
+    for (const item of this.pending.list()) {
+      if (item.kind !== 'budget_pause' || !item.taskId) continue
+      if (!this.loops.get(item.taskId)?.paused) continue
+      result.set(item.taskId, {
+        itemId: item.id,
+        title: item.title,
+        summary: item.summary,
+        createdAt: item.createdAt,
+      })
+    }
+    return result
+  }
+  clearTaskPause(taskId: string) {
+    const previous = this.loops.get(taskId)
+    const items = this.pendingBudgetPauses(taskId)
+    if (!previous?.paused && !items.length) return false
+    this.store.db.transaction(() => {
+      if (previous) this.loops.remove(taskId)
+      for (const item of items) this.pending.remove(item.id)
+    })()
+    this.onChange?.()
+    return true
+  }
+  record(
+    taskId: string,
+    error?: string,
+    spent = 0,
+    source: 'turn' | 'verification' = 'verification',
+  ) {
     const budget = this.budget()
     const previous = this.loops.get(taskId)
-    if (previous?.paused && budget.active) return true
-    const errors = error?.trim()
-      ? [...(previous?.errors ?? []), sha256(error.trim())].slice(-20)
-      : []
+    const trimmedError = error?.trim()
     const exceeded = budget.maxSpendUsd !== undefined && spent >= budget.maxSpendUsd
+    if (!trimmedError && !exceeded) {
+      const pendingItems = this.pendingBudgetPauses(taskId)
+      const hadPause = !!previous?.paused || pendingItems.length > 0
+      const hadErrors = (previous?.errors.length ?? 0) > 0
+      if (hadPause || hadErrors) {
+        this.store.db.transaction(() => {
+          this.loops.put(taskId, { errors: [], paused: false, updatedAt: now() })
+          for (const item of pendingItems) this.pending.remove(item.id)
+        })()
+        if (hadPause) this.onChange?.()
+      }
+      return false
+    }
+    if (previous?.paused && budget.active && this.pendingBudgetPauses(taskId).length > 0)
+      return true
+    const errors = trimmedError
+      ? [...(previous?.errors ?? []), sha256(trimmedError)].slice(-20)
+      : []
     const paused =
       budget.active &&
       (exceeded || shouldTriggerRunawayLoopBreaker(errors, budget.maxRepeatedErrorCount))
     this.store.db.transaction(() => {
       this.loops.put(taskId, { errors, paused, updatedAt: now() })
       if (paused) {
+        const title = exceeded
+          ? 'Spend ceiling reached'
+          : source === 'turn'
+            ? 'Repeated turn error'
+            : 'Repeated verification error'
+        const summary = exceeded
+          ? `Estimated spend $${spent.toFixed(2)} reached the $${budget.maxSpendUsd!.toFixed(2)} ceiling.`
+          : trimmedError
+            ? trimmedError.slice(0, 500)
+            : title
         const item = this.addPending(
           'budget_pause',
           taskId,
-          exceeded ? 'Spend ceiling reached' : 'Repeated verification error',
+          title,
           choices('approve', 'snooze'),
+          undefined,
+          summary,
         )
         this.pauses.put(item.id, item)
       }
@@ -294,12 +365,19 @@ export class DecisionDeck {
     }
     const saved = receipt()
     if (saved) return saved
-    const item = this.list(s).find(
-      (i) =>
-        i.id === itemId ||
-        ((i.kind === 'approval' || i.kind === 'question') &&
-          itemId.endsWith(':' + i.kind + ':' + i.id + ':' + i.createdAt)),
-    )
+    const item =
+      this.list(s).find(
+        (i) =>
+          i.id === itemId ||
+          ((i.kind === 'approval' || i.kind === 'question') &&
+            itemId.endsWith(':' + i.kind + ':' + i.id + ':' + i.createdAt)),
+      ) ??
+      (decision !== 'snooze'
+        ? (() => {
+            const pending = this.pending.get(itemId)
+            return pending?.kind === 'budget_pause' ? pending : undefined
+          })()
+        : undefined)
     if (!item) throw new HttpError(409, 'Decision expired or resolved')
     if (!item.actionChoices.some((c) => c.id === decision) && decision !== 'pause_all')
       throw new HttpError(400, 'Invalid decision for this item')
@@ -353,7 +431,12 @@ export class DecisionDeck {
             botId: required(item.botId, 'botId'),
           })
         }
-        if (item.kind === 'budget_pause' && item.taskId) this.loops.remove(item.taskId)
+        if (item.kind === 'budget_pause' && item.taskId) {
+          this.loops.remove(item.taskId)
+          for (const extra of this.pendingBudgetPauses(item.taskId)) {
+            if (extra.id !== itemId) this.pending.remove(extra.id)
+          }
+        }
         if (item.kind === 'egress_prompt') {
           if (decision === 'approve')
             s.egressProxy.approveDomain(this.egressPrompts.require(item.id))
@@ -386,6 +469,9 @@ export class DecisionDeck {
       })
     })()
     this.onChange?.()
+    if (item.kind === 'budget_pause' && item.taskId && decision === 'approve') {
+      s.tasks.resumeDecisionDeckPause(item.taskId)
+    }
     return resolution
   }
   brief(s: Services, periodHours = 24, taskId?: string) {

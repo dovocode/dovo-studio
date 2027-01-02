@@ -1326,6 +1326,7 @@ export async function runVerifyRunTool(
     taskId,
     failure,
     summary?.history?.latestTurn?.estimatedCostUsd,
+    'verification',
   )
   const recalledFixes =
     failure && s.knowledgeBrain && s.clientVaults && repositoryId

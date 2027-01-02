@@ -53,6 +53,7 @@ export function RunControls({
     actionApprovalsSupported,
     editableApprovalArgsSupported,
     atomicEditApproveSupported,
+    decisionDeckSupported,
     otherWaitingCount,
   } = useSelectedWorkspace((store: WorkspaceContextValue) => {
     const snap = store.snapshot
@@ -100,6 +101,7 @@ export function RunControls({
         visibleApprovals.length > 0 && snap?.editableApprovalArgsSupported === true,
       atomicEditApproveSupported:
         visibleApprovals.length > 0 && snap?.atomicEditApproveSupported === true,
+      decisionDeckSupported: snap?.decisionDeckSupported === true,
       otherWaitingCount: otherWaitingTaskIds.size,
     }
   })
@@ -579,6 +581,20 @@ export function RunControls({
               {alert}
             </p>
           )}
+          {alert &&
+            decisionDeckSupported &&
+            !task.decisionDeckPause &&
+            alert.includes('Decision Deck') && (
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => host.navigate({ viewId: 'decision-deck' })}
+                >
+                  {uiText('Open Decision Deck')}
+                </Button>
+              </div>
+            )}
           {failed && !task.archived && !task.archivedAt && !task.restartRecovery && (
             <div className="flex flex-wrap items-center gap-2">
               <Button

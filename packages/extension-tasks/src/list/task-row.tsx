@@ -283,6 +283,7 @@ function TaskRowView({
     Number.isFinite(finished) ? `Finished ${formatDateTime(finished)}` : '',
     queue ? `${queue} queued` : '',
     task.spendPause ? uiText('Paused: spend limit') : '',
+    task.decisionDeckPause ? uiText('Paused: Decision Deck') : '',
     task.queuePaused
       ? 'Queue paused'
       : task.queue?.some((message) => message.paused)
