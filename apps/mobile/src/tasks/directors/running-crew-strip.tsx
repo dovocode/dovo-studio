@@ -111,7 +111,6 @@ export function RunningCrewStrip({ task }: { task: Task }) {
     <View testID="Running crew strip" style={{ marginBottom: 4 }}>
       <ScrollView
         horizontal
-        showsHorizontalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ gap: 6, paddingVertical: 2, alignItems: 'center' }}
       >

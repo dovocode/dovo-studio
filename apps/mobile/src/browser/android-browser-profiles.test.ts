@@ -194,6 +194,7 @@ export const WebView=forwardRef(({source,userAgent,onMessage,onLoad,onNavigation
 });
 export const Surface=View;
 export const Icon=()=>null;
+export const SectionFilterEditor=()=>null;
 export const IconButton=Action;
 export const TextInput=({accessibilityLabel,placeholder,value,onChangeText,onSubmitEditing,onFocus,onBlur,style,ref,testID})=><input ref={ref} data-testid={testID} aria-label={accessibilityLabel} placeholder={placeholder} value={value} onChange={e=>onChangeText(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')onSubmitEditing?.()}} onFocus={onFocus} onBlur={onBlur} style={css(style)}/>;
 export const Keyboard={dismiss:()=>{},addListener:()=>({remove(){}})};

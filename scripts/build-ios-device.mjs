@@ -34,23 +34,29 @@ const mobile = join(root, 'apps/mobile')
 
 function summarizeXcodeFailure(lines) {
   const clean = lines.map((line) => line.trim()).filter(Boolean)
-  const triggerIndex =
-    clean.findLastIndex((line) => /exited with non-zero code:/i.test(line)) >= 0
-      ? clean.findLastIndex((line) => /exited with non-zero code:/i.test(line))
-      : clean.findLastIndex((line) =>
-          /Command PhaseScriptExecution failed|BUILD FAILED/i.test(line),
-        )
-  const windowLines =
-    triggerIndex >= 0
-      ? clean.slice(Math.max(0, triggerIndex - 12), triggerIndex + 1)
-      : clean.slice(-10)
+  const errorLines = clean.filter(
+    (line) =>
+      !line.startsWith('note:') &&
+      /(?:^|\s)(?:error:|❌|Command .* failed|The following build commands failed|exited with non-zero code:|No profiles for|No signing certificate|Provisioning profile|Signing for .* requires|User interaction is not allowed|errSec|BUILD FAILED)/i.test(
+        line,
+      ),
+  )
+  const failedSectionIndex = clean.findLastIndex((line) =>
+    /The following build commands failed:/i.test(line),
+  )
+  const trailingFailure =
+    failedSectionIndex >= 0 ? clean.slice(failedSectionIndex, failedSectionIndex + 6) : []
+  const chosen =
+    errorLines.length || trailingFailure.length
+      ? Array.from(new Set([...errorLines.slice(-8), ...trailingFailure]))
+      : clean.filter((line) => !line.startsWith('note:')).slice(-10)
   const summary = []
-  for (const line of windowLines) {
+  for (const line of chosen) {
     if (/^at\s+/.test(line)) continue
     const compact = line.length > 160 ? `${line.slice(0, 159)}…` : line
     summary.push(compact)
   }
-  return summary.slice(-8)
+  return summary.slice(-10)
 }
 
 function runXcodeBuild(args, cwd, extraEnv = undefined) {
@@ -68,7 +74,7 @@ function runXcodeBuild(args, cwd, extraEnv = undefined) {
       carries.set(stream, parts.pop() ?? '')
       for (const line of parts) {
         recent.push(line)
-        if (recent.length > 400) recent.shift()
+        if (recent.length > 2000) recent.shift()
       }
     }
     child.stdout.on('data', capture(process.stdout))

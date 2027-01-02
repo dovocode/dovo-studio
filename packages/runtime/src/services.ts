@@ -11,7 +11,12 @@ import { DirectorStore } from './storage/directors.js'
 import { CaptainReceiptStore } from './storage/captain-receipts.js'
 import { CaptainWakeCoordinator } from './agents/tasks/captain-wake.js'
 import { runClientEffect } from '@dovo/client-runtime'
-import { forgeWorkOptionsSchema, forgeWorkResultSchema, SCRATCH_PROJECT_ID } from '@dovo/protocol'
+import {
+  forgeWorkOptionsSchema,
+  forgeWorkResultSchema,
+  isDirector,
+  SCRATCH_PROJECT_ID,
+} from '@dovo/protocol'
 import { QueueTemplates } from './agents/tasks/queue-templates.js'
 import { piSessionStorage, recoverPiSessionCopies } from './agents/providers/pi/session-copies.js'
 import { reconcileTransferOwnership } from './scm/repositories/project-transfer-fences.js'
@@ -1146,17 +1151,22 @@ export function createServices(
       lastApprovalRevision = approvalRevision
       lastQuestionRevision = questionRevision
       lastSecureInputRevision = secureInputRevision
-      const inputs = [
-        ...questions.list().filter((q) => q.routing !== 'parent'),
-        ...approvals.list(),
-        ...secureInputs.list(),
-      ]
-      const previous = actionableInputs
-      actionableInputs = new Set(inputs.map((input) => input.id))
-      for (const input of inputs) {
-        if (previous.has(input.id)) continue
-        const task = store.get().tasks.find((t) => t.id === input.taskId)
-        if (task) notifyDirectors(services, task, input.id, 'needs-input')
+      const currentTasks = store.get().tasks
+      if (currentTasks.some((t) => isDirector(t) && !t.archived && !t.archivedAt && !t.replica)) {
+        const inputs = [
+          ...questions.list().filter((q) => q.routing !== 'parent'),
+          ...approvals.list(),
+          ...secureInputs.list(),
+        ]
+        const previous = actionableInputs
+        actionableInputs = new Set(inputs.map((input) => input.id))
+        for (const input of inputs) {
+          if (previous.has(input.id)) continue
+          const task = currentTasks.find((t) => t.id === input.taskId)
+          if (task) notifyDirectors(services, task, input.id, 'needs-input')
+        }
+      } else if (actionableInputs.size > 0) {
+        actionableInputs = new Set()
       }
       pushNotifications.notifyInputChange()
       liveActivities.notifyInputChange()

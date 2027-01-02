@@ -40,6 +40,7 @@ let prefs={ready:true,timeFormat:'auto',workspaceRowLayouts:{},browserProfiles:[
 export const readMobilePreferences=()=>prefs;export const formatTime=(date,options)=>date.toLocaleTimeString([],options);
 export const useWorkspaceRowLayout=kind=>useMobilePreferences().workspaceRowLayouts?.[kind];
 export const SettingsSheet=Sheet, useSettingsTheme=useTheme, SettingsAction=Action, SettingsChoice=Choice;
+export const SectionFilterEditor=()=>null;
 export const SettingsSwitchRow=({label,value,onValueChange})=><Switch accessibilityLabel={label} value={value} onValueChange={onValueChange}/>;
 
 const profiles=[{id:'lan',name:'LAN computer'},{id:'mac',name:'Mac computer'}].map(profile=>({...profile,connection:{address:'http://'+profile.id+'.fixture',token:'paired'}}));

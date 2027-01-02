@@ -69,6 +69,7 @@ const mocks = {
     export const Pressable=({children,onPress,disabled,accessibilityRole,accessibilityLabel})=><button role={accessibilityRole} aria-label={accessibilityLabel} onClick={onPress} disabled={disabled}>{children}</button>;
     export const View=({children,style,accessibilityLabel})=><div aria-label={accessibilityLabel} style={Array.isArray(style)?Object.assign({},...style):style}>{children}</div>;
     export const ScrollView=({children})=><div>{children}</div>;
+    export const Switch=({accessibilityLabel,value,onValueChange})=><input aria-label={accessibilityLabel} type="checkbox" checked={!!value} onChange={event=>onValueChange?.(event.target.checked)}/>;
     export const Text=({children,accessibilityLabel,accessibilityRole})=><span role={accessibilityRole} aria-label={accessibilityLabel}>{children}</span>;
     export const ActivityIndicator=()=> <span>Loading</span>;
     export const Keyboard={dismiss:()=>{}};
