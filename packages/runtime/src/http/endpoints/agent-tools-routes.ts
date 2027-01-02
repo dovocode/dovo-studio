@@ -33,6 +33,7 @@ import {
 } from '../../agent-tools/workflow-tools.js'
 import { runThreadWaitBarrierTool } from '../../agents/tasks/thread-barriers.js'
 import { runThreadGroupingTool } from '../../agents/tasks/thread-grouping.js'
+import { runSettleThreadTool } from '../../agents/tasks/settle-thread.js'
 import { runOverviewSectionsTool } from '../../agents/tasks/overview-sections.js'
 import {
   runAnalyzeBlastRadiusTool,
@@ -86,6 +87,7 @@ const AGENT_TOOLS_ROUTE_PATHS = new Set([
   '/api/agent/model-race',
   '/api/agent/thread-wait-barrier',
   '/api/agent/thread-grouping',
+  '/api/agent/settle-thread',
   '/api/agent/overview-sections',
   '/api/agent/widgets',
   '/api/agent/mdx-signals',
@@ -137,6 +139,7 @@ export function agentToolsRoute(
   request: IncomingMessage,
   path: string,
   run: (RunPolicy & { signal?: AbortSignal }) | undefined,
+  authorize?: () => void,
 ) {
   return routeProgram(
     Effect.gen(function* () {
@@ -207,6 +210,17 @@ export function agentToolsRoute(
           run.taskId,
           yield* serviceResult(body(request, 64 * 1024)),
           Boolean(run.readOnly),
+        )
+      }
+      if (path === '/api/agent/settle-thread') {
+        if (!run) throw new HttpError(403, 'Settling threads requires an active agent run.')
+        return yield* serviceResult(
+          runSettleThreadTool(
+            s,
+            run,
+            yield* serviceResult(body(request, 32 * 1024)),
+            authorize ?? (() => {}),
+          ),
         )
       }
       if (path === '/api/agent/overview-sections') {

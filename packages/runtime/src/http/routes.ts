@@ -1135,7 +1135,9 @@ export function route(
         )
       }
       if (isAgentToolsRoute(method, path)) {
-        return yield* agentToolsRoute(request, path, run)
+        return yield* agentToolsRoute(request, path, run, () =>
+          authenticateRuntimeOperation(s, token),
+        )
       }
       if (
         run &&

@@ -165,6 +165,7 @@ export * from './runtime/connection/mobile-preview.js'
 export * from './tasks/thread-actions.js'
 export * from './tasks/thread-action-requests.js'
 export * from './tasks/thread-promotion.js'
+export * from './tasks/settle-thread.js'
 
 export * from './shared/resources.js'
 export * from './shared/mcp-presets.js'

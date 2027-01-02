@@ -265,6 +265,13 @@ export const AGENT_ENDPOINT_POLICIES: readonly AgentOperationPolicy[] = [
     readOnlyActions: ['list_tree'],
   },
   {
+    endpoint: '/api/agent/settle-thread',
+    tool: 'settle_thread',
+    access: 'write',
+    scope: 'task',
+    approval: 'none',
+  },
+  {
     endpoint: '/api/agent/overview-sections',
     tool: 'overview_sections',
     access: 'mixed',

@@ -122,6 +122,7 @@ export const studioThreadsCommandSchema = Schema.Union([
     ),
     bot: Schema.optional(Schema.Boolean),
     archived: Schema.optional(Schema.Boolean),
+    settled: Schema.optional(Schema.Boolean),
     limit: listLimit,
   }),
   mutableStruct({
@@ -154,7 +155,16 @@ export const studioThreadsCommandSchema = Schema.Union([
     progress: Schema.optional(Schema.Literal(true)),
   }),
   mutableStruct({
-    action: Schema.Literals(['watch', 'unwatch', 'stop', 'archive', 'unarchive', 'detach']),
+    action: Schema.Literals([
+      'watch',
+      'unwatch',
+      'stop',
+      'archive',
+      'unarchive',
+      'settle',
+      'unsettle',
+      'detach',
+    ]),
     id,
   }),
   mutableStruct({

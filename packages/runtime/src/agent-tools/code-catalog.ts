@@ -164,6 +164,9 @@ const SYNONYMS: Record<string, readonly string[]> = {
   sidebar: ['section', 'overview', 'filter', 'group'],
   overview: ['section', 'filter', 'sidebar', 'organize'],
   organize: ['section', 'overview', 'filter', 'group'],
+  settle: ['thread', 'done', 'close', 'reopen', 'unsettle'],
+  unsettle: ['settle', 'reopen', 'thread'],
+  reopen: ['unsettle', 'settle', 'thread'],
 }
 
 function stemToken(token: string): string {
@@ -874,6 +877,7 @@ const DEFERRED_TOOL_GROUPS: ReadonlyArray<{
       'studio_ui',
       'studio_diagnostics',
       'studio_extensions',
+      'settle_thread',
       'overview_sections',
       'dashboards',
       'brief',
@@ -971,7 +975,8 @@ const DEFERRED_TOOL_GROUPS: ReadonlyArray<{
 ]
 
 const DEFERRED_TOOL_HINTS: Readonly<Record<string, string>> = {
-  studio_threads: 'command:{action:list/read/create/queue_add/steer/fork/handoff_prepare/detach}',
+  studio_threads:
+    'command:{action:list/read/create/queue_add/steer/fork/handoff_prepare/settle/unsettle/detach}',
   studio_automations: 'command:{action:create/list/validate/run/draft/explain}',
   studio_browsers: 'command:{action:list/snapshot/upload/dialog/logs/batch}',
   studio_ui: 'command:{action:list/snapshot/theme-read}',
@@ -1008,6 +1013,7 @@ const DEFERRED_TOOL_HINTS: Readonly<Record<string, string>> = {
   subagent_spawn_many: 'children:[...]',
   subagent_detach: 'promote child to normal thread',
   thread_grouping: 'link/unlink/list_tree/groups',
+  settle_thread: 'settle/unsettle (omit id for this thread after turn, or pass id)',
   overview_sections:
     'list/create_section/update_section/remove_section/move_section/apply_preset/reset',
   workflow: 'create/read/list/attach',
@@ -1221,6 +1227,7 @@ export function lazyCompactDeferredToolsNotice(options: {
       if (options.readOnly && deviceWriteSet.has(name)) continue
       if (!options.artifactsEnabled && artifactSet.has(name)) continue
       if (options.readOnly && (name === 'artifact_create' || name === 'artifact_update')) continue
+      if (options.readOnly && name === 'settle_thread') continue
       if (!options.linkedProjectsEnabled && name === 'linked_projects') continue
       if (options.terminalsDisabled && name.startsWith('terminal_')) continue
       if (!options.pipelineWatchingEnabled && name === 'pipeline_ci') continue

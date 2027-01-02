@@ -151,6 +151,7 @@ type Running = {
   runId: string
   retiring?: boolean
   preserveNativeSession?: boolean
+  settleAfterTurn?: boolean
   shutdownUnconfirmed?: OwnedProcessShutdownError
   controller: AbortController
   followUpsAfterStop?: Set<string>
@@ -166,6 +167,7 @@ export class Tasks {
   onTurnFailed?: (id: string, turnId: string) => Promise<void>
   onTurnCompleted?: (id: string, turnId: string) => Promise<void>
   onTurnCancelled?: (id: string, turnId: string) => Promise<void>
+  onSettleAfterTurn?: (id: string) => Promise<void> | void
   onBeforeStart?: (id: string) => Promise<void>
   /** Optional computer-wide limit on estimated cost of unattended work. */
   spendLimit?: UnattendedSpend
@@ -517,6 +519,13 @@ export class Tasks {
   private taskTools?: { port: number; host: string }
   setClaudePlugins(paths: NonNullable<TaskTurnRunner['claudePlugins']>) {
     this.runner.claudePlugins = paths
+  }
+  setSettleAfterTurn(id: string, runId: string | undefined, settle: boolean): boolean {
+    const active = this.running.get(id)
+    if (!active) return false
+    if (runId && active.id !== runId) return false
+    active.settleAfterTurn = settle
+    return true
   }
   setTaskTools(port: number, token: string, host: string) {
     this.taskTools = { port, host }
@@ -3365,6 +3374,7 @@ export class Tasks {
                 run.id = randomUUID()
                 run.runId = randomUUID()
                 run.sharedCheckout = false
+                run.settleAfterTurn = undefined
                 this.markSharedCheckouts(id, run)
               }
               run.retiring = false
@@ -3694,6 +3704,29 @@ export class Tasks {
                       )
                     }
                   }
+                } else if (
+                  run.settleAfterTurn &&
+                  !this.stopping &&
+                  !run.controller.signal.aborted &&
+                  !run.shutdownUnconfirmed &&
+                  next.status === 'review' &&
+                  !next.error &&
+                  !next.runPhase &&
+                  !next.activeRunId &&
+                  !next.archived &&
+                  !next.archivedAt &&
+                  !next.bot &&
+                  !next.replica &&
+                  !hasAgentInput(next) &&
+                  !this.hasWorkingFamily(id) &&
+                  this.onSettleAfterTurn
+                ) {
+                  const onSettleAfterTurn = this.onSettleAfterTurn
+                  yield* runtimeOperation(() => onSettleAfterTurn(id)).pipe(
+                    Effect.catch((error) =>
+                      Effect.logWarning('Could not settle thread after turn', error),
+                    ),
+                  )
                 }
               }),
             ),

@@ -98,6 +98,7 @@ import { RuntimeDefaults } from './storage/runtime-defaults.js'
 import { RuntimePreferences } from './storage/runtime-preferences.js'
 import { releaseManagement } from './agents/tasks/director-claims.js'
 import { notifyDirectors } from './agents/tasks/director-attention.js'
+import { settleThread } from './agents/tasks/settle-thread.js'
 import { PushNotifications } from './notifications/push.js'
 import { LiveActivities } from './notifications/live-activities.js'
 import { TitleGeneration } from './agents/tasks/title-generation.js'
@@ -1630,6 +1631,9 @@ export function createServices(
   tasks.onTurnCancelled = async (id) => {
     completeBotRoomDispatchOnTurnEnd(services, id)
     runAutoWaitReconcile()
+  }
+  tasks.onSettleAfterTurn = (id) => {
+    settleThread(services, id)
   }
   tasks.spendLimit = new UnattendedSpend(db, store, () => {
     const prefs = preferences.get()

@@ -90,6 +90,7 @@ import {
   mdxSignalsToolInputSchema,
   prStackMergeToolInputSchema,
   threadGroupingToolInputSchema,
+  settleThreadToolInputSchema,
   threadWaitBarrierToolInputSchema,
   overviewSectionsToolInputSchema,
   operationToolInputSchema,
@@ -1827,6 +1828,12 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
     ...(!readOnly
       ? [
           {
+            name: 'settle_thread',
+            description:
+              'Settle or unsettle (reopen) a thread when the user asks. Omit id to settle this thread once the turn finishes cleanly; pass id for another thread when Studio Tools: Threads is enabled.',
+            inputSchema: strictCommandInput(settleThreadToolInputSchema),
+          },
+          {
             name: 'device_install',
             description:
               "Install this checkout's APK or signed iOS .app on a discovered device. Match simulator/iphoneos. Keep Mac signing/login shell; Device Hub handles GUI fallback. Verify launch. No local Xcode/adb needed.",
@@ -2421,6 +2428,17 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
           if (command.action !== 'list_tree') writable()
           return text(
             await post('/api/agent/thread-grouping', {
+              taskId: task,
+              parentRunId,
+              command,
+            }),
+          )
+        }
+        case 'settle_thread': {
+          writable()
+          const command = decode(settleThreadToolInputSchema, input)
+          return text(
+            await post('/api/agent/settle-thread', {
               taskId: task,
               parentRunId,
               command,

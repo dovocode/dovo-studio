@@ -4,6 +4,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { sendingReply } from '../agents/tasks/message-source.js'
 import { forkFromMessage } from '../agents/tasks/message-fork.js'
 import { promoteSubthreadsToNormal } from '../agents/tasks/thread-grouping.js'
+import { scheduleSelfSettle, settleThread, unsettleThread } from '../agents/tasks/settle-thread.js'
 import { automationWorkspace, runtimeAutomationIssues } from '../jobs/validation.js'
 import { restorableAutomation } from '@dovo/protocol'
 import { nextQueuedMessage } from '@dovo/protocol'
@@ -80,7 +81,7 @@ import { describeEffectiveAgentCapabilities } from '../auth/agent-operation-poli
 import { agentPrimitiveStore } from '../agent-tools/operation-store.js'
 
 export type StudioPolicy = Pick<RunPolicy, 'permissions' | 'readOnly' | 'studioTools'> &
-  Partial<Pick<RunPolicy, 'taskId' | 'codeDirectories'>> & {
+  Partial<Pick<RunPolicy, 'taskId' | 'runId' | 'codeDirectories'>> & {
     signal?: AbortSignal
     crew?: CrewContext
   }
@@ -175,7 +176,20 @@ function threadAccess(s: Services, task: TaskSummary) {
 }
 
 function threadBrief(s: Services, task: TaskSummary) {
-  const { id, title, status, repositoryId, agentId, historyRevision, updatedAt, error, bot } = task
+  const {
+    id,
+    title,
+    status,
+    repositoryId,
+    agentId,
+    historyRevision,
+    updatedAt,
+    error,
+    bot,
+    archived,
+    archivedAt,
+    settledAt,
+  } = task
   return {
     id,
     title,
@@ -186,6 +200,7 @@ function threadBrief(s: Services, task: TaskSummary) {
     updatedAt,
     error: error?.slice(0, 1000),
     bot: bot ? true : undefined,
+    ...(archived && !archivedAt ? { settled: true, settledAt } : {}),
     reference: safeReference(s, 'thread', id),
   }
 }
@@ -721,6 +736,11 @@ export async function studioTool(
           Boolean(task.archivedAt || task.archived) !== command.archived
         )
           return false
+        if (
+          command.settled !== undefined &&
+          Boolean(task.archived && !task.archivedAt) !== command.settled
+        )
+          return false
         return true
       })
       const index = command.before ? rows.findIndex((task) => task.id === command.before) : -1
@@ -735,7 +755,9 @@ export async function studioTool(
             status,
             repositoryId,
             agentId,
+            archived,
             archivedAt,
+            settledAt,
             updatedAt,
             activeRunId,
             history,
@@ -752,6 +774,7 @@ export async function studioTool(
             updatedAt,
             messageCount: history.messages,
             archivedAt,
+            ...(archived && !archivedAt ? { settled: true, settledAt } : {}),
             error: error?.slice(0, 500),
             bot: bot ? true : undefined,
           }),
@@ -1039,6 +1062,13 @@ export async function studioTool(
         proposal: proposal.payload,
         note: 'Handoff card staged. Credentials, pairings, and secrets are never transferred.',
       }
+    }
+    if (
+      !forwardedCaller &&
+      command.id === taskId &&
+      (command.action === 'settle' || command.action === 'unsettle')
+    ) {
+      return scheduleSelfSettle(s, taskId, policy?.runId, command.action === 'settle')
     }
     if (command.id === taskId && !(command.action === 'send' && target.bot))
       throw new HttpError(
@@ -1436,6 +1466,8 @@ export async function studioTool(
         policy?.permissions,
       )
     }
+    if (command.action === 'settle') return settleThread(s, command.id)
+    if (command.action === 'unsettle') return unsettleThread(s, command.id)
     if (target.bot)
       throw new HttpError(403, 'Only a person can archive or restore a Bot from Dovo.')
     return runClientEffect(

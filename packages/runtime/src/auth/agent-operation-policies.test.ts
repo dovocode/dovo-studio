@@ -76,6 +76,7 @@ describe('agent-operation-policies', () => {
     const previouslyMissing = [
       '/api/agent/thread-wait-barrier',
       '/api/agent/thread-grouping',
+      '/api/agent/settle-thread',
       '/api/agent/overview-sections',
       '/api/agent/widgets',
       '/api/agent/pr-stack-merge',
