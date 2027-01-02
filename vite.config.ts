@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vite-plus'
 import { freeCores } from './scripts/ci/local-capacity.mjs'
 
@@ -195,6 +196,10 @@ export default defineConfig({
       ],
     },
     setupFiles: ['./scripts/test-runtime-environment.ts'],
+    alias: {
+      // Prevent unmocked transitive `electron` imports from downloading the binary in unit tests.
+      electron: fileURLToPath(new URL('./scripts/test-electron-stub.cjs', import.meta.url)),
+    },
     include: [
       'packages/**/*.test.ts',
       'apps/mobile/src/**/*.test.ts',

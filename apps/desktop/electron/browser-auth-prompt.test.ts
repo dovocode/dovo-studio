@@ -81,8 +81,8 @@ describe('browser-auth-prompt', () => {
     })
 
     const wc = new FakeWebContents(42)
-    const prevent1 = vi.fn()
-    const cb1 = vi.fn()
+    const prevent1 = vi.fn<() => void>()
+    const cb1 = vi.fn<(username?: string, password?: string) => void>()
     expect(
       coordinator.handleLogin(
         { preventDefault: prevent1 },
@@ -109,9 +109,9 @@ describe('browser-auth-prompt', () => {
 
     // Second consecutive 401 on same realm increments attempt to 2.
     clock += 1000
-    const cb2 = vi.fn()
+    const cb2 = vi.fn<(username?: string, password?: string) => void>()
     coordinator.handleLogin(
-      { preventDefault: vi.fn() },
+      { preventDefault: vi.fn<() => void>() },
       wc,
       { url: 'https://staging.example.com/app' },
       { isProxy: false, scheme: 'basic', host: 'staging.example.com', port: 443, realm: 'Staging' },
@@ -131,12 +131,17 @@ describe('browser-auth-prompt', () => {
     const wc2 = new FakeWebContents(43)
     expect(
       coordinator.handleLogin(
-        { preventDefault: vi.fn() },
+        { preventDefault: vi.fn<() => void>() },
         wc2,
         { url: 'file:///tmp/test.html' },
         { isProxy: false, scheme: 'basic', host: '', port: 0, realm: '' },
-        vi.fn(),
+        vi.fn<(username?: string, password?: string) => void>(),
       ),
     ).toBe(false)
+  })
+
+  it('stubs electron in unit tests instead of loading the real electron package entry point', async () => {
+    const electronModule = (await import('electron')) as { default?: unknown }
+    expect(typeof electronModule.default).not.toBe('string')
   })
 })
