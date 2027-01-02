@@ -45,44 +45,46 @@ const message = (input: Pick<AgentInput, 'prompt' | 'attachments'>) => [
 
 export function vibeSessionOptions(run: AgentRun) {
   const policy = effectivePermissionPolicy(run.agent)
-  const enabledTools = policy.readOnly
-    ? ['read_file', 'grep', 'skill', 'ask_user_question']
-    : undefined
+  const readOnly = run.coordinatorOnly || policy.readOnly
+  const enabledTools = readOnly ? ['read_file', 'grep', 'skill', 'ask_user_question'] : undefined
   return {
     cwd: run.cwd,
     workspaceRoots: [run.cwd, ...(run.linkedDirectories ?? []).map((link) => link.path)],
     // Avoid native auto-review bypassing Dovo's supervised decisions. Auto falls back to ask.
-    agent: policy.readOnly
+    agent: readOnly
       ? 'plan'
       : policy.approvalPolicy === 'never'
         ? 'auto-approve'
         : policy.autoAcceptEdits
           ? 'accept-edits'
           : 'ask',
-    autoApprove: !policy.readOnly && policy.approvalPolicy === 'never',
+    autoApprove: !readOnly && policy.approvalPolicy === 'never',
     headless: true,
     trustWorkspace: true,
     enabledTools,
-    mcpServers: policy.readOnly
-      ? []
-      : (run.agent.resources?.mcpServers ?? [])
-          .filter((server) => server.enabled)
-          .map((server) =>
-            server.transport === 'stdio' && !usesInProcessHttpMcp(server)
-              ? {
-                  transport: 'stdio',
-                  name: server.name,
-                  command: server.command,
-                  args: server.args,
-                  env: mcpServerEnvironment(server),
-                }
-              : {
-                  transport: 'http',
-                  name: server.name,
-                  url: server.url,
-                  headers: mcpHeaders(server),
-                },
-          ),
+    mcpServers:
+      policy.readOnly && !run.coordinatorOnly
+        ? []
+        : (run.agent.resources?.mcpServers ?? [])
+            .filter(
+              (server) => server.enabled && (!run.coordinatorOnly || server.name === 'dovo_task'),
+            )
+            .map((server) =>
+              server.transport === 'stdio' && !usesInProcessHttpMcp(server)
+                ? {
+                    transport: 'stdio',
+                    name: server.name,
+                    command: server.command,
+                    args: server.args,
+                    env: mcpServerEnvironment(server),
+                  }
+                : {
+                    transport: 'http',
+                    name: server.name,
+                    url: server.url,
+                    headers: mcpHeaders(server),
+                  },
+            ),
   }
 }
 

@@ -1,6 +1,7 @@
 import { Schema } from 'effect'
 import { maxValue, minValue, mutableArray, mutableStruct } from '../shared/schema.js'
-import type { Task } from '../workspace.js'
+import { latestTaskTurn, type Task } from '../workspace.js'
+import { taskPullStatusFor } from './task-pull-links.js'
 import type { TaskMetadata } from './task-summary.js'
 import type { Approval, RuntimeSnapshot } from '../runtime/connection/runtime.js'
 import type { PendingQuestion } from '../conversation/workflow/questions.js'
@@ -10,37 +11,26 @@ import { taskFamilyIds } from './delegation.js'
 import { taskIsWorking } from './task-working.js'
 import {
   CAPTAIN_MAX_ATTACHED,
+  CAPTAIN_MAX_DESCRIPTION_CHARS,
+  CAPTAIN_MAX_INSTRUCTIONS_CHARS,
   CAPTAIN_MAX_RULES_CHARS,
   captainCrewRefInputSchema,
-  captainCrewRefSchema,
   captainSchema,
-  captainStartIntentSchema,
   captainWakeModeSchema,
-  type CaptainConfig,
+  directorCrewDefaultsSchema,
+  directorExecutionModeSchema,
+  directorGoalInputSchema,
+  directorPresetSchema,
   type CaptainCrewRef,
   type CaptainCrewRefInput,
-  type CaptainStartIntent,
-  type CaptainWakeMode,
+  type DirectorCrewLinkMode,
 } from './captain-schema.js'
 
-export {
-  CAPTAIN_MAX_ATTACHED,
-  CAPTAIN_MAX_RULES_CHARS,
-  captainCrewRefInputSchema,
-  captainCrewRefSchema,
-  captainSchema,
-  captainStartIntentSchema,
-  captainWakeModeSchema,
-  type CaptainConfig,
-  type CaptainCrewRef,
-  type CaptainCrewRefInput,
-  type CaptainStartIntent,
-  type CaptainWakeMode,
-}
+export * from './captain-schema.js'
 
-const id = maxValue(minValue(Schema.String, 1), 200)
-const shortId = maxValue(minValue(Schema.String, 1), 100)
-const rulesText = maxValue(Schema.String, 4000)
+const id = captainCrewRefInputSchema.fields.threadId
+const shortId = captainSchema.fields.revision
+const rulesText = maxValue(Schema.String, CAPTAIN_MAX_RULES_CHARS)
 
 export const captainSetRequestSchema = mutableStruct({
   taskId: id,
@@ -49,6 +39,16 @@ export const captainSetRequestSchema = mutableStruct({
   wake: Schema.optional(captainWakeModeSchema),
   briefId: Schema.optional(Schema.NullOr(id)),
   missionProgramId: Schema.optional(Schema.NullOr(id)),
+  description: Schema.optional(
+    Schema.NullOr(maxValue(Schema.String, CAPTAIN_MAX_DESCRIPTION_CHARS)),
+  ),
+  preset: Schema.optional(Schema.NullOr(directorPresetSchema)),
+  instructions: Schema.optional(
+    Schema.NullOr(maxValue(Schema.String, CAPTAIN_MAX_INSTRUCTIONS_CHARS)),
+  ),
+  executionMode: Schema.optional(Schema.NullOr(directorExecutionModeSchema)),
+  crewDefaults: Schema.optional(Schema.NullOr(directorCrewDefaultsSchema)),
+  goal: Schema.optional(Schema.NullOr(directorGoalInputSchema)),
   expectedRevision: Schema.optional(shortId),
 })
 export type CaptainSetRequest = Schema.Schema.Type<typeof captainSetRequestSchema>
@@ -145,6 +145,88 @@ export const captainPeerGrantResultSchema = mutableStruct({
 })
 export type CaptainPeerGrantResult = Schema.Schema.Type<typeof captainPeerGrantResultSchema>
 
+export const directorClaimRequestSchema = mutableStruct({
+  taskId: id,
+  targets: maxValue(minValue(mutableArray(captainCrewRefInputSchema), 1), CAPTAIN_MAX_ATTACHED),
+  forceTransfer: Schema.optional(Schema.Boolean),
+  expectedRevision: Schema.optional(shortId),
+})
+export type DirectorClaimRequest = Schema.Schema.Type<typeof directorClaimRequestSchema>
+
+export const directorClaimItemResultSchema = Schema.Union([
+  mutableStruct({
+    ...captainCrewRefInputSchema.fields,
+    ok: Schema.Literal(true),
+    claimId: shortId,
+    generation: Schema.Int,
+  }),
+  mutableStruct({
+    ...captainCrewRefInputSchema.fields,
+    ok: Schema.Literal(false),
+    reason: Schema.String,
+  }),
+])
+export type DirectorClaimItemResult = Schema.Schema.Type<typeof directorClaimItemResultSchema>
+
+export const directorClaimResultSchema = mutableStruct({
+  ...captainResultSchema.fields,
+  results: mutableArray(directorClaimItemResultSchema),
+})
+export type DirectorClaimResult = Schema.Schema.Type<typeof directorClaimResultSchema>
+
+export const directorReleaseRequestSchema = mutableStruct({
+  taskId: Schema.optional(id),
+  target: captainCrewRefInputSchema,
+  claimId: Schema.optional(shortId),
+  reason: Schema.optional(Schema.String),
+})
+export type DirectorReleaseRequest = Schema.Schema.Type<typeof directorReleaseRequestSchema>
+
+/** Workers can release locally even when the Director cannot return its updated record. */
+export const directorReleaseResultSchema = mutableStruct({
+  ok: Schema.Literal(true),
+  released: Schema.Boolean,
+  taskId: Schema.optional(id),
+  revision: Schema.optional(shortId),
+  captain: Schema.optional(captainSchema),
+})
+export type DirectorReleaseResult = Schema.Schema.Type<typeof directorReleaseResultSchema>
+
+export const directorQuietRequestSchema = mutableStruct({
+  taskId: id,
+  action: Schema.Literals(['quiet', 'reopen', 'acknowledge']),
+})
+export type DirectorQuietRequest = Schema.Schema.Type<typeof directorQuietRequestSchema>
+export const directorQuietResultSchema = captainResultSchema
+export type DirectorQuietResult = CaptainResult
+
+export const directorInitBriefRequestSchema = mutableStruct({
+  taskId: id,
+  title: Schema.optional(Schema.String),
+})
+export type DirectorInitBriefRequest = Schema.Schema.Type<typeof directorInitBriefRequestSchema>
+export const directorInitBriefResultSchema = mutableStruct({
+  ...captainResultSchema.fields,
+  briefId: id,
+})
+export type DirectorInitBriefResult = Schema.Schema.Type<typeof directorInitBriefResultSchema>
+
+export const directorNotesRequestSchema = mutableStruct({
+  taskId: id,
+  action: Schema.Literals(['read', 'replace']),
+  expectedRevision: Schema.optional(Schema.Int),
+  markdown: Schema.optional(Schema.String),
+})
+export type DirectorNotesRequest = Schema.Schema.Type<typeof directorNotesRequestSchema>
+export const directorNotesResultSchema = mutableStruct({
+  ok: Schema.Literal(true),
+  taskId: id,
+  briefId: Schema.optional(id),
+  revision: Schema.Int,
+  markdown: Schema.String,
+})
+export type DirectorNotesResult = Schema.Schema.Type<typeof directorNotesResultSchema>
+
 export function isCaptain(task: Pick<TaskMetadata, 'captain' | 'bot'> | null | undefined): boolean {
   return Boolean(task?.captain?.enabled && !task.bot)
 }
@@ -181,6 +263,19 @@ export type CaptainMemberPhase =
 export type CaptainCrewMember = {
   readonly key: string
   readonly tier: 'crew' | 'watching'
+  readonly mode?: 'crew' | DirectorCrewLinkMode
+  readonly provider?: string
+  readonly model?: string
+  readonly startedAt?: string
+  readonly finishedAt?: string
+  readonly pausedByUser?: boolean
+  readonly claimId?: string
+  readonly pull?: {
+    readonly number: number
+    readonly title?: string
+    readonly url?: string
+    readonly state?: string
+  }
   readonly runtimeId: string
   readonly profileId?: string
   readonly computerName: string
@@ -226,6 +321,24 @@ export type CaptainCrewSource = {
   > | null
 }
 
+/** Fleet overviews can carry pending inputs before the task list is available. */
+export type DirectorCrewSource = Omit<CaptainCrewSource, 'snapshot'> & {
+  readonly snapshot:
+    | (Pick<RuntimeSnapshot, 'runtimeId' | 'approvals' | 'questions' | 'secureInputs'> & {
+        readonly workspace?: Partial<RuntimeSnapshot['workspace']>
+      })
+    | null
+}
+
+type CrewInput = {
+  readonly captainTask: TaskMetadata
+  readonly localRuntimeId: string
+  readonly localComputerName: string
+  readonly localProfileId?: string
+  readonly localSnapshot: DirectorCrewSource['snapshot']
+  readonly fleetSources?: readonly DirectorCrewSource[]
+}
+
 export type CaptainCrewDecisionKind = 'approval' | 'question' | 'secure-input'
 
 export type CaptainCrewDecision = {
@@ -268,10 +381,16 @@ function phaseFromTask(
   return 'completed'
 }
 
-function phaseFromWatch(watch: ThreadWatchSummary, needsInputCount: number): CaptainMemberPhase {
+function phaseFromWatch(
+  watch: ThreadWatchSummary | undefined,
+  needsInputCount: number,
+  live: boolean,
+): CaptainMemberPhase {
+  if (!watch) return needsInputCount > 0 ? 'needs-input' : 'offline'
   if (watch.status === 'stopped') return 'stopped'
-  if (watch.offline) return 'offline'
-  if (needsInputCount > 0 || watch.snapshot?.phase === 'needs-input') return 'needs-input'
+  if (!live && watch.offline) return 'offline'
+  if (needsInputCount > 0 || (!live && watch.snapshot?.phase === 'needs-input'))
+    return 'needs-input'
   if (watch.snapshot?.status === 'failed') return 'failed'
   if (watch.snapshot?.phase === 'running') return 'running'
   if (watch.snapshot?.phase === 'waiting') return 'waiting'
@@ -280,30 +399,60 @@ function phaseFromWatch(watch: ThreadWatchSummary, needsInputCount: number): Cap
   return 'waiting'
 }
 
-function countTaskPendingInputs(snapshot: CaptainCrewSource['snapshot'], taskId: string): number {
+function countTaskPendingInputs(snapshot: DirectorCrewSource['snapshot'], taskId: string): number {
   if (!snapshot) return 0
   let total = 0
-  for (const item of snapshot.approvals) if (item.taskId === taskId) total++
-  for (const item of snapshot.questions)
+  for (const item of snapshot.approvals ?? []) if (item.taskId === taskId) total++
+  for (const item of snapshot.questions ?? [])
     if (item.taskId === taskId && item.routing !== 'parent') total++
   for (const item of snapshot.secureInputs ?? []) if (item.taskId === taskId) total++
   return total
 }
 
-function countWatchPendingInputs(watch: ThreadWatchSummary): number {
+function watchFallback(watch: ThreadWatchSummary, live: DirectorCrewSource['snapshot']) {
+  const snapshot = watch.snapshot
+  const owner = snapshot?.runtimeId ?? live?.runtimeId ?? watch.runtimeId
+  // A watch can also relay requests from delegated threads on other computers.
+  return {
+    humanInputs: (snapshot?.humanInputs ?? []).filter((item) => !live || item.runtimeId !== owner),
+    questions: live ? [] : (snapshot?.questions ?? []),
+    secureInputs: live ? [] : (snapshot?.secureInputs ?? []),
+  }
+}
+
+function countWatchPendingInputs(
+  watch: ThreadWatchSummary,
+  live: DirectorCrewSource['snapshot'],
+): number {
   if (watch.offline || watch.paused) return 0
+  const fallback = watchFallback(watch, live)
   const ids = new Set<string>()
-  for (const item of watch.snapshot?.humanInputs ?? []) ids.add(`${item.kind}:${item.id}`)
-  for (const item of watch.snapshot?.questions ?? [])
+  for (const item of fallback.humanInputs) ids.add(`${item.kind}:${item.id}`)
+  for (const item of fallback.questions)
     if (item.routing !== 'parent') ids.add(`question:${item.id}`)
-  for (const item of watch.snapshot?.secureInputs ?? []) ids.add(`secure-input:${item.id}`)
+  for (const item of fallback.secureInputs) ids.add(`secure-input:${item.id}`)
   return ids.size
 }
 
+function remoteMemberState(
+  source: DirectorCrewSource | undefined,
+  threadId: string,
+  watch?: ThreadWatchSummary,
+) {
+  const remoteTask = source?.snapshot?.workspace?.tasks?.find((task) => task.id === threadId)
+  const live = source?.online ? source.snapshot : null
+  const needsInputCount =
+    countTaskPendingInputs(live, threadId) + (watch ? countWatchPendingInputs(watch, live) : 0)
+  const phase = remoteTask
+    ? phaseFromTask(remoteTask, needsInputCount)
+    : phaseFromWatch(watch, needsInputCount, !!live)
+  return { remoteTask, needsInputCount, phase }
+}
+
 function findSourceForRuntime(
-  sources: readonly CaptainCrewSource[],
+  sources: readonly DirectorCrewSource[],
   runtimeId: string,
-): CaptainCrewSource | undefined {
+): DirectorCrewSource | undefined {
   return sources.find(
     (source) =>
       source.runtimeId === runtimeId ||
@@ -312,16 +461,56 @@ function findSourceForRuntime(
   )
 }
 
-/** Pure two-tier Captain roster separating owned Crew (delegated children + delegated remote
- * watches) from Watching (attached independent threads that never share Stop or parent policy). */
-export function captainCrewMembers(input: {
-  readonly captainTask: TaskMetadata
-  readonly localRuntimeId: string
-  readonly localComputerName: string
-  readonly localProfileId?: string
-  readonly localSnapshot: CaptainCrewSource['snapshot']
-  readonly fleetSources?: readonly CaptainCrewSource[]
-}): {
+function memberDetails(task: Task | undefined) {
+  const turn = task && latestTaskTurn(task)
+  const pull =
+    task?.pullRequest ??
+    task?.pullStatus ??
+    task?.linkedPullRequests?.[0] ??
+    task?.pullStatuses?.[0]
+  const status = task && pull && taskPullStatusFor(task, pull.url)
+  return {
+    provider: turn?.provider ?? task?.providerLock ?? task?.harness?.provider,
+    model:
+      turn?.executedModel ||
+      turn?.model ||
+      task?.agentOverrides?.model ||
+      task?.harness?.model ||
+      undefined,
+    startedAt: task?.preparation?.startedAt ?? turn?.startedAt,
+    finishedAt: task?.preparation ? undefined : turn?.finishedAt,
+    pull: pull && {
+      number: pull.number,
+      url: pull.url,
+      title: status?.title ?? ('title' in pull ? pull.title : undefined),
+      state: status?.state,
+    },
+    activity: task?.activity,
+    branch: task?.checkoutBranch,
+    fileCount: task?.files?.length,
+  }
+}
+
+function attachedMemberDetails(input: CrewInput, ref: CaptainCrewRef, task: Task | undefined) {
+  const mode = ref.mode ?? 'watch'
+  const claim = task?.directorClaim
+  // A transfer can reach the worker before the old Director receives its updated links.
+  const managedHere =
+    mode === 'managed' &&
+    claim?.directorTaskId === input.captainTask.id &&
+    (claim.directorRuntimeId === input.localRuntimeId ||
+      claim.directorRuntimeId === input.localSnapshot?.runtimeId) &&
+    (!ref.claimId || ref.claimId === claim.claimId)
+  return {
+    ...memberDetails(task),
+    mode,
+    claimId: ref.claimId ?? (managedHere ? claim.claimId : undefined),
+    pausedByUser: managedHere ? claim.pausedByUser : undefined,
+  }
+}
+
+/** Only delegated Crew share Stop and parent policy with the Director. */
+export function captainCrewMembers(input: CrewInput): {
   readonly crew: readonly CaptainCrewMember[]
   readonly watching: readonly CaptainCrewMember[]
   readonly counts: CaptainCrewCounts
@@ -334,7 +523,7 @@ export function captainCrewMembers(input: {
     localSnapshot,
     fleetSources = [],
   } = input
-  const localTasks = localSnapshot?.workspace.tasks ?? []
+  const localTasks = localSnapshot?.workspace?.tasks ?? []
   const familyIds = taskFamilyIds(localTasks, captainTask.id)
   const crew: CaptainCrewMember[] = []
   const crewKeys = new Set<string>()
@@ -348,6 +537,7 @@ export function captainCrewMembers(input: {
     crew.push({
       key,
       tier: 'crew',
+      mode: 'crew',
       runtimeId: localRuntimeId,
       profileId: localProfileId,
       computerName: localComputerName,
@@ -355,9 +545,7 @@ export function captainCrewMembers(input: {
       title: child.title,
       phase: phaseFromTask(child, needsInputCount),
       status: child.status,
-      activity: child.activity,
-      branch: child.checkoutBranch,
-      fileCount: child.files?.length ?? 0,
+      ...memberDetails(child),
       needsInputCount,
       offline: false,
       local: true,
@@ -370,29 +558,23 @@ export function captainCrewMembers(input: {
   const watches = captainTask.threadWatches ?? []
   for (const watch of watches) {
     if (!watch.delegated) continue
-    const source = findSourceForRuntime(fleetSources, watch.runtimeId)
-    const remoteTask = source?.snapshot?.workspace.tasks.find((t) => t.id === watch.threadId)
-    const needsInputCount = remoteTask
-      ? countTaskPendingInputs(source?.snapshot ?? null, remoteTask.id)
-      : countWatchPendingInputs(watch)
+    const source = findSourceForRuntime(fleetSources, watch.snapshot?.runtimeId ?? watch.runtimeId)
+    const { remoteTask, needsInputCount, phase } = remoteMemberState(source, watch.threadId, watch)
     const key = `${watch.runtimeId}:${watch.threadId}`
     if (crewKeys.has(key)) continue
     crewKeys.add(key)
     crew.push({
       key,
       tier: 'crew',
+      mode: 'crew',
       runtimeId: watch.runtimeId,
       profileId: source?.profileId,
       computerName: source?.name ?? watch.computerName,
       threadId: watch.threadId,
       title: remoteTask?.title ?? watch.snapshot?.title ?? watch.threadId,
-      phase: remoteTask
-        ? phaseFromTask(remoteTask, needsInputCount)
-        : phaseFromWatch(watch, needsInputCount),
+      phase,
       status: remoteTask?.status ?? watch.snapshot?.status,
-      activity: remoteTask?.activity,
-      branch: remoteTask?.checkoutBranch,
-      fileCount: remoteTask?.files?.length,
+      ...memberDetails(remoteTask),
       needsInputCount,
       offline: watch.offline && !source?.online,
       offlineReason: watch.offlineReason,
@@ -420,9 +602,7 @@ export function captainCrewMembers(input: {
     )
     if (isLocal) {
       const localTarget = localTasks.find((t) => t.id === ref.threadId)
-      const needsInputCount = localTarget
-        ? countTaskPendingInputs(localSnapshot, localTarget.id)
-        : 0
+      const needsInputCount = countTaskPendingInputs(localSnapshot, ref.threadId)
       watching.push({
         key,
         tier: 'watching',
@@ -433,13 +613,9 @@ export function captainCrewMembers(input: {
         title: localTarget?.title ?? watch?.snapshot?.title ?? ref.threadId,
         phase: localTarget
           ? phaseFromTask(localTarget, needsInputCount)
-          : watch
-            ? phaseFromWatch(watch, countWatchPendingInputs(watch))
-            : 'offline',
+          : phaseFromWatch(watch, needsInputCount, !!localSnapshot),
         status: localTarget?.status ?? watch?.snapshot?.status,
-        activity: localTarget?.activity,
-        branch: localTarget?.checkoutBranch,
-        fileCount: localTarget?.files?.length,
+        ...attachedMemberDetails(input, ref, localTarget),
         needsInputCount,
         offline: !localTarget,
         offlineReason: localTarget ? undefined : 'not-found',
@@ -451,13 +627,8 @@ export function captainCrewMembers(input: {
       continue
     }
 
-    const source = findSourceForRuntime(fleetSources, ref.runtimeId)
-    const remoteTask = source?.snapshot?.workspace.tasks.find((t) => t.id === ref.threadId)
-    const needsInputCount = remoteTask
-      ? countTaskPendingInputs(source?.snapshot ?? null, remoteTask.id)
-      : watch
-        ? countWatchPendingInputs(watch)
-        : 0
+    const source = findSourceForRuntime(fleetSources, watch?.snapshot?.runtimeId ?? ref.runtimeId)
+    const { remoteTask, needsInputCount, phase } = remoteMemberState(source, ref.threadId, watch)
     const offline = source ? !source.online && (watch?.offline ?? true) : (watch?.offline ?? true)
     watching.push({
       key,
@@ -467,15 +638,9 @@ export function captainCrewMembers(input: {
       computerName: source?.name ?? watch?.computerName ?? ref.runtimeId,
       threadId: ref.threadId,
       title: remoteTask?.title ?? watch?.snapshot?.title ?? ref.threadId,
-      phase: remoteTask
-        ? phaseFromTask(remoteTask, needsInputCount)
-        : watch
-          ? phaseFromWatch(watch, needsInputCount)
-          : 'offline',
+      phase,
       status: remoteTask?.status ?? watch?.snapshot?.status,
-      activity: remoteTask?.activity,
-      branch: remoteTask?.checkoutBranch,
-      fileCount: remoteTask?.files?.length,
+      ...attachedMemberDetails(input, ref, remoteTask),
       needsInputCount,
       offline,
       offlineReason: watch?.offlineReason ?? (offline ? 'offline' : undefined),
@@ -526,20 +691,13 @@ export function captainCrewMembers(input: {
   }
 }
 
-/** Dedicated selector for actionable Captain crew and watching decisions.
- * Deliberately separate from `taskInputVisible` so non-Captain threads keep exact blocking
- * composer semantics and keyboard shortcuts, while Captains surface approvals, questions, and
- * sealed-box secure inputs routed directly to each owning runtime client. */
-export function captainCrewDecisions(input: {
-  readonly captainTask: TaskMetadata
-  readonly localRuntimeId: string
-  readonly localComputerName: string
-  readonly localProfileId?: string
-  readonly localSnapshot: CaptainCrewSource['snapshot']
-  readonly fleetSources?: readonly CaptainCrewSource[]
-  readonly includeSelf?: boolean
-  readonly includeWatching?: boolean
-}): readonly CaptainCrewDecision[] {
+/** Route Director decisions to each owning runtime without changing which inputs block the composer. */
+export function captainCrewDecisions(
+  input: CrewInput & {
+    readonly includeSelf?: boolean
+    readonly includeWatching?: boolean
+  },
+): readonly CaptainCrewDecision[] {
   const {
     captainTask,
     localRuntimeId,
@@ -559,7 +717,7 @@ export function captainCrewDecisions(input: {
   }
 
   const collectFromSnapshot = (
-    snapshot: CaptainCrewSource['snapshot'],
+    snapshot: DirectorCrewSource['snapshot'],
     taskIds: ReadonlySet<string>,
     tier: 'crew' | 'watching',
     runtimeId: string,
@@ -568,8 +726,8 @@ export function captainCrewDecisions(input: {
     local: boolean,
   ) => {
     if (!snapshot) return
-    const titles = new Map(snapshot.workspace.tasks.map((task) => [task.id, task.title]))
-    for (const approval of snapshot.approvals) {
+    const titles = new Map(snapshot.workspace?.tasks?.map((task) => [task.id, task.title]))
+    for (const approval of snapshot.approvals ?? []) {
       if (!taskIds.has(approval.taskId)) continue
       push({
         key: `${runtimeId}:approval:${approval.id}`,
@@ -586,7 +744,7 @@ export function captainCrewDecisions(input: {
         local,
       })
     }
-    for (const question of snapshot.questions) {
+    for (const question of snapshot.questions ?? []) {
       if (!taskIds.has(question.taskId) || question.routing === 'parent') continue
       push({
         key: `${runtimeId}:question:${question.id}`,
@@ -623,7 +781,7 @@ export function captainCrewDecisions(input: {
   }
 
   // 1. Owned local delegated children (and optionally self).
-  const localTasks = localSnapshot?.workspace.tasks ?? []
+  const localTasks = localSnapshot?.workspace?.tasks ?? []
   const localFamily = taskFamilyIds(localTasks, captainTask.id)
   if (!includeSelf) localFamily.delete(captainTask.id)
   collectFromSnapshot(
@@ -641,15 +799,12 @@ export function captainCrewDecisions(input: {
   const watches = captainTask.threadWatches ?? []
   const collectWatch = (watch: ThreadWatchSummary, tier: 'crew' | 'watching') => {
     if (watch.status !== 'watching' || watch.paused) return
-    const source = findSourceForRuntime(fleetSources, watch.runtimeId)
-    if (source?.online && source.snapshot) {
-      const targetIds = new Set<string>([watch.threadId])
-      // Also include any local delegated children of the remote thread if visible in its snapshot.
-      for (const descendantId of taskFamilyIds(source.snapshot.workspace.tasks, watch.threadId)) {
-        targetIds.add(descendantId)
-      }
+    const source = findSourceForRuntime(fleetSources, watch.snapshot?.runtimeId ?? watch.runtimeId)
+    const live = source?.online ? source.snapshot : null
+    if (source && live) {
+      const targetIds = taskFamilyIds(live.workspace?.tasks ?? [], watch.threadId)
       collectFromSnapshot(
-        source.snapshot,
+        live,
         targetIds,
         tier,
         watch.runtimeId,
@@ -660,7 +815,8 @@ export function captainCrewDecisions(input: {
     }
     if (watch.offline || !watch.snapshot) return
     const watchRuntime = watch.snapshot.runtimeId ?? watch.runtimeId
-    for (const secureInput of watch.snapshot.secureInputs ?? []) {
+    const fallback = watchFallback(watch, live)
+    for (const secureInput of fallback.secureInputs) {
       push({
         key: `${watchRuntime}:secure-input:${secureInput.id}`,
         kind: 'secure-input',
@@ -676,7 +832,7 @@ export function captainCrewDecisions(input: {
         local: false,
       })
     }
-    for (const question of watch.snapshot.questions ?? []) {
+    for (const question of fallback.questions) {
       if (question.routing === 'parent') continue
       push({
         key: `${watchRuntime}:question:${question.id}`,
@@ -693,7 +849,7 @@ export function captainCrewDecisions(input: {
         local: false,
       })
     }
-    for (const inputItem of watch.snapshot.humanInputs ?? []) {
+    for (const inputItem of fallback.humanInputs) {
       push({
         key: `${inputItem.runtimeId}:${inputItem.kind}:${inputItem.id}`,
         kind: inputItem.kind,
@@ -742,7 +898,7 @@ export function captainCrewDecisions(input: {
       }
       const source = findSourceForRuntime(fleetSources, ref.runtimeId)
       if (source?.online && source.snapshot) {
-        const ids = taskFamilyIds(source.snapshot.workspace.tasks, ref.threadId)
+        const ids = taskFamilyIds(source.snapshot.workspace?.tasks ?? [], ref.threadId)
         collectFromSnapshot(
           source.snapshot,
           ids,
@@ -772,10 +928,12 @@ export function formatCaptainOfflineReason(
     case 'not-found':
       return 'Thread was deleted or moved'
     case 'unsupported':
-      return 'Update the remote computer to support Captain watching'
+      return 'Update the remote computer to support Director Watching'
     default:
       return undefined
   }
 }
 
 export type CaptainTaskLike = Pick<Task, 'id' | 'captain' | 'bot' | 'status'>
+
+export { captainCrewMembers as collectCaptainCrew, captainCrewDecisions as collectCaptainDecisions }

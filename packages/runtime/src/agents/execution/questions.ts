@@ -90,7 +90,10 @@ function answerFingerprint(
 }
 export class Questions {
   /** Recent answers with the identity of the prompt they answered. */
-  private answered = new Map<string, { fingerprint: string; prompt: string }>()
+  private answered = new Map<
+    string,
+    { fingerprint: string; prompt: string; directorChild?: string }
+  >()
   private _revision = 0
   get revision() {
     return this._revision
@@ -114,11 +117,24 @@ export class Questions {
   setAttachments(attachments: Pick<Attachments, 'metadata' | 'materialize'>) {
     this.attachments = attachments
   }
-  private route?: (taskId: string) => boolean
+  private route?: (taskId: string) => boolean | 'director' | 'human'
+  private readonly grace = new Map<string, ReturnType<typeof setTimeout>>()
+  private endGrace(id: string) {
+    clearTimeout(this.grace.get(id))
+    this.grace.delete(id)
+  }
+  alreadyAnswered(id: string, taskId?: string) {
+    const child =
+      this.answered.get(id)?.directorChild ??
+      (this.responding.has(id) && this.grace.has(id)
+        ? this.requests.get(id)?.info.taskId
+        : undefined)
+    return Boolean(child && (!taskId || child === taskId))
+  }
   private notificationOwner?: (taskId: string) => string
   private routed?: (question: PendingQuestion) => void
   setRouting(
-    route: (taskId: string) => boolean,
+    route: (taskId: string) => boolean | 'director' | 'human',
     routed: (question: PendingQuestion) => void,
     notificationOwner?: (taskId: string) => string,
   ) {
@@ -128,6 +144,8 @@ export class Questions {
   }
   /** Only ordinary questions may be answered by a coordinating agent. */
   answerByParent(taskId: string, id: string, answers?: QuestionAnswers) {
+    if ((answers || !this.requests.has(id)) && this.alreadyAnswered(id, taskId))
+      return 'already-answered'
     const request = this.requests.get(id)
     if (!request && answers) {
       this.respond(id, answers)
@@ -140,7 +158,13 @@ export class Questions {
       throw new HttpError(403, 'This question requires a human response')
     if (answers) this.respond(id, answers)
     else {
-      request.info = { ...request.info, routing: 'human' }
+      this.endGrace(id)
+      request.info = {
+        ...request.info,
+        routing: 'human',
+        directorAnswering: undefined,
+        graceEndsAt: undefined,
+      }
       this._revision++
       this.activity.add(
         'question',
@@ -201,22 +225,26 @@ export class Questions {
         return Promise.resolve(null)
       }
     }
+    const route = this.route?.(taskId)
+    const human = route === 'human' || prompt.questions.some((q) => q.secret)
+    const now = Date.now()
     const info: PendingQuestion = {
       id,
       taskId,
       prompt,
-      createdAt: new Date().toISOString(),
+      createdAt: new Date(now).toISOString(),
       ...(this.secrets && prompt.questions.some((q) => q.secret && q.custom)
         ? { secretReferences: true }
         : {}),
       ...(this.attachments && prompt.questions.some(questionAllowsAttachments)
         ? { attachments: true }
         : {}),
-      ...(this.route?.(taskId)
+      ...(route === 'director' && !human
+        ? { directorAnswering: true, graceEndsAt: new Date(now + 30_000).toISOString() }
+        : {}),
+      ...(route
         ? {
-            routing: prompt.questions.some((q) => q.secret)
-              ? ('human' as const)
-              : ('parent' as const),
+            routing: human ? ('human' as const) : ('parent' as const),
           }
         : {}),
     }
@@ -279,10 +307,15 @@ export class Questions {
           console.error('Could not record question response', error)
         }
         if (status !== 'cancelled') {
-          this.answered.set(id, { fingerprint: accepted.fingerprint, prompt: identity })
+          this.answered.set(id, {
+            fingerprint: accepted.fingerprint,
+            prompt: identity,
+            directorChild: info.directorAnswering ? taskId : undefined,
+          })
           if (this.answered.size > 256) this.answered.delete(this.answered.keys().next().value!)
         }
         if (status !== 'cancelled') onUnanswered?.(unanswered)
+        this.endGrace(id)
         this.requests.delete(id)
         this._revision++
         signal.removeEventListener('abort', abort)
@@ -310,18 +343,24 @@ export class Questions {
       if (signal.aborted) abort()
       else if (info.routing === 'parent') {
         try {
+          if (info.directorAnswering) {
+            const timer = setTimeout(() => {
+              if (this.requests.get(id)?.info === info) this.answerByParent(taskId, id)
+            }, 30_000)
+            timer.unref?.()
+            this.grace.set(id, timer)
+          }
           this.routed?.(info)
         } catch (error) {
           // A full/stopped coordinator must never strand a question hidden from the human.
-          this.requests.get(id)!.info = { ...info, routing: 'human' }
-          this._revision++
-          this.onRequested?.(taskId, id)
+          this.answerByParent(taskId, id)
           console.error('Could not route child question to parent', error)
         }
       }
     })
   }
   respond(id: string, value: QuestionAnswers | null, outcomes?: QuestionOutcomes) {
+    if (this.alreadyAnswered(id)) return
     if (this.responding.has(id)) throw new HttpError(409, 'This question is already being answered')
     const request = this.requests.get(id)
     const answers = value === null ? null : decode(questionAnswersSchema, value)
@@ -351,6 +390,7 @@ export class Questions {
     rawOutcomes?: QuestionOutcomes,
     rawReferences: QuestionSecretReferences = {},
   ) {
+    if (this.alreadyAnswered(id)) return
     const outcomes = rawOutcomes && decode(questionOutcomesSchema, rawOutcomes)
     const references = decode(questionSecretReferencesSchema, rawReferences)
     const ids = decode(questionAttachmentIdsSchema, files)

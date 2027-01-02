@@ -3,21 +3,28 @@ import { Pressable, View } from 'react-native'
 import {
   addThreadOverviewSection,
   applyThreadOverviewPreset,
+  cloneSectionFilter,
   cloneThreadOverviewSections,
   defaultThreadOverviewSections,
   deriveLegacyThreadSectionOrder,
+  isSectionFilterDraftValid,
   moveThreadOverviewSection,
   removeThreadOverviewSection,
   resolveThreadOverviewSections,
   sameThreadOverviewSections,
   statusThreadOverviewSections,
+  summarizeSectionFilter,
+  threadSectionFilterFieldDefs,
   threadSectionItemKindLabels,
   threadSectionItemKinds,
   threadSectionStatusFilterLabels,
   threadSectionStatusFilters,
   updateThreadOverviewSection,
+  type SectionFilterSuggestions,
   type ThreadOverviewSection,
   type ThreadOverviewSectionsConfig,
+  type ThreadSectionFilter,
+  type ThreadSectionFilterField,
   type ThreadSectionItemKind,
   type ThreadSectionStatusFilter,
 } from '@dovo/protocol'
@@ -31,6 +38,7 @@ import { Action } from '../../ui/controls/action'
 import { Choice } from '../../ui/controls/choice'
 import { Field } from '../../ui/controls/field'
 import { Icon } from '../../ui/controls/icon'
+import { SectionFilterEditor } from '../../ui/controls/section-filter-editor'
 import { Switch } from '../../ui/controls/switch'
 import { Sheet } from '../../ui/layout/sheet'
 import { useTheme } from '../../ui/theme'
@@ -39,12 +47,14 @@ type SectionDraft = {
   name: string
   kinds: ThreadSectionItemKind[]
   status: ThreadSectionStatusFilter
+  filter?: ThreadSectionFilter
 }
 
 const emptyDraft = (): SectionDraft => ({
   name: '',
   kinds: ['thread'],
   status: 'all',
+  filter: undefined,
 })
 
 function toggleKind(
@@ -58,6 +68,7 @@ function SectionDraftEditor({
   draft,
   nameLabel,
   submitLabel,
+  suggestions,
   onChange,
   onSubmit,
   onCancel,
@@ -65,13 +76,17 @@ function SectionDraftEditor({
   draft: SectionDraft
   nameLabel: string
   submitLabel: string
+  suggestions?: SectionFilterSuggestions<ThreadSectionFilterField>
   onChange: (next: SectionDraft) => void
   onSubmit: () => void
   onCancel: () => void
 }) {
   const uiText = useInterfaceText()
   const { colors, styles } = useTheme()
-  const valid = draft.name.trim().length > 0 && draft.kinds.length > 0
+  const valid =
+    draft.name.trim().length > 0 &&
+    draft.kinds.length > 0 &&
+    isSectionFilterDraftValid(draft.filter, threadSectionFilterFieldDefs)
 
   return (
     <View
@@ -86,7 +101,7 @@ function SectionDraftEditor({
     >
       <Field
         label={nameLabel}
-        placeholder={uiText('e.g. Active Captains')}
+        placeholder={uiText('e.g. Active Directors')}
         value={draft.name}
         onChangeText={(name) => onChange({ ...draft, name })}
       />
@@ -135,6 +150,12 @@ function SectionDraftEditor({
           }
         }}
       />
+      <SectionFilterEditor
+        fields={threadSectionFilterFieldDefs}
+        value={draft.filter}
+        suggestions={suggestions}
+        onChange={(filter) => onChange({ ...draft, filter })}
+      />
       <View style={{ flexDirection: 'row', gap: 8 }}>
         <View style={{ flex: 1 }}>
           <Action secondary label={uiText('Cancel')} onPress={onCancel} />
@@ -147,7 +168,13 @@ function SectionDraftEditor({
   )
 }
 
-export function SectionOrderSheet({ onClose }: { onClose: () => void }) {
+export function SectionOrderSheet({
+  onClose,
+  suggestions,
+}: {
+  onClose: () => void
+  suggestions?: SectionFilterSuggestions<ThreadSectionFilterField>
+}) {
   const uiText = useInterfaceText()
   const { colors, styles } = useTheme()
   const preferences = useMobilePreferences()
@@ -186,8 +213,16 @@ export function SectionOrderSheet({ onClose }: { onClose: () => void }) {
       section.kinds.length === threadSectionItemKinds.length
         ? uiText('All types')
         : section.kinds.map((kind) => uiText(threadSectionItemKindLabels[kind])).join(', ')
-    if (section.status === 'all') return kindsText
-    return `${kindsText} · ${uiText(threadSectionStatusFilterLabels[section.status])}`
+    const parts = [kindsText]
+    if (section.status !== 'all')
+      parts.push(uiText(threadSectionStatusFilterLabels[section.status]))
+    const filterSummary = summarizeSectionFilter(
+      section.filter,
+      threadSectionFilterFieldDefs,
+      uiText,
+    )
+    if (filterSummary) parts.push(filterSummary)
+    return parts.join(' · ')
   }
 
   return (
@@ -195,7 +230,7 @@ export function SectionOrderSheet({ onClose }: { onClose: () => void }) {
       <View style={{ gap: 14 }}>
         <Text style={styles.muted}>
           {uiText(
-            'Choose how Captains and Threads are grouped. Items appear in the first matching section, empty sections stay hidden, and project grouping uses Open’s position.',
+            'Choose how Directors and Threads are grouped. Items appear in the first matching section, empty sections stay hidden, and project grouping uses Open’s position.',
           )}
         </Text>
 
@@ -263,6 +298,7 @@ export function SectionOrderSheet({ onClose }: { onClose: () => void }) {
                     draft={editDraft}
                     nameLabel={uiText('Edit section name')}
                     submitLabel={uiText('Save')}
+                    suggestions={suggestions}
                     onChange={setEditDraft}
                     onSubmit={() => {
                       save(
@@ -270,6 +306,7 @@ export function SectionOrderSheet({ onClose }: { onClose: () => void }) {
                           name: editDraft.name,
                           kinds: editDraft.kinds,
                           status: editDraft.status,
+                          filter: editDraft.filter,
                         }),
                       )
                       setEditingId(null)
@@ -346,6 +383,7 @@ export function SectionOrderSheet({ onClose }: { onClose: () => void }) {
                             name: section.name,
                             kinds: [...section.kinds],
                             status: section.status,
+                            filter: cloneSectionFilter(section.filter),
                           })
                         }}
                         style={{
@@ -385,12 +423,14 @@ export function SectionOrderSheet({ onClose }: { onClose: () => void }) {
             draft={addDraft}
             nameLabel={uiText('New section name')}
             submitLabel={uiText('Add section')}
+            suggestions={suggestions}
             onChange={setAddDraft}
             onSubmit={() => {
               const next = addThreadOverviewSection(config, {
                 name: addDraft.name,
                 kinds: addDraft.kinds,
                 status: addDraft.status,
+                filter: addDraft.filter,
               })
               if (next !== config) {
                 save(next)

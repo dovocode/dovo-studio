@@ -182,9 +182,8 @@ export function StartupDraft({
     (selection?.runtimeId === store.activeRuntimeId ? selection.task : undefined) ??
     initialTask
   useLayoutEffect(() => {
-    if (consumeArmedStartupCaptain()) {
-      setCaptainDraft(task.id, { enabled: true })
-    }
+    const armed = consumeArmedStartupCaptain()
+    if (armed) setCaptainDraft(task.id, { ...armed, enabled: true })
   }, [task.id])
   const owner = useRef<{ taskId: string; runtimeId: string | null } | null>(null)
   useLayoutEffect(() => {

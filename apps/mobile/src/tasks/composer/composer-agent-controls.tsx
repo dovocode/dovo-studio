@@ -242,6 +242,10 @@ export function ComposerAgentLine({
 function TrayButton({
   label,
   value,
+  hint,
+  role = 'button',
+  checked,
+  active = false,
   disabled,
   onPress,
   onFocusChange,
@@ -251,6 +255,10 @@ function TrayButton({
 }: {
   label: string
   value: string
+  hint?: string
+  role?: 'button' | 'switch'
+  checked?: boolean
+  active?: boolean
   disabled: boolean
   onPress: () => void
   onFocusChange: (focused: boolean) => void
@@ -259,6 +267,7 @@ function TrayButton({
   shrink?: boolean
   children: ReactNode
 }) {
+  const { colors } = useTheme()
   const { leaveLine, joinLine, showText } = useMorph()
   return (
     <Animated.View
@@ -267,10 +276,14 @@ function TrayButton({
       style={{ flexShrink: shrink ? 1 : 0, minWidth: 0 }}
     >
       <Pressable
-        accessibilityRole="button"
+        accessibilityRole={role}
         accessibilityLabel={label}
+        accessibilityHint={hint}
         accessibilityValue={{ text: value }}
-        accessibilityState={{ disabled }}
+        accessibilityState={{
+          disabled,
+          ...(role === 'switch' ? { checked } : {}),
+        }}
         disabled={disabled}
         onPressIn={() => onFocusChange(true)}
         onPressOut={() => onFocusChange(false)}
@@ -279,7 +292,14 @@ function TrayButton({
         onPress={onPress}
         style={{ minHeight: 44, minWidth: 44, justifyContent: 'center' }}
       >
-        <Surface glass interactive={!disabled} borderRadius={999}>
+        <Surface
+          glass
+          interactive={!disabled}
+          borderRadius={999}
+          style={
+            active ? { backgroundColor: colors.selection, borderColor: colors.accent } : undefined
+          }
+        >
           <Animated.View
             entering={showText}
             style={{
@@ -300,7 +320,15 @@ function TrayButton({
   )
 }
 
-/** The model and access buttons under an engaged composer. */
+export type ComposerDirectorControl = {
+  enabled: boolean
+  setupAdded: boolean
+  disabled: boolean
+  onToggle: () => void
+  onOpenSetup: () => void
+}
+
+/** The model, access, and new-thread Director buttons under an engaged composer. */
 export function ComposerAgentTray({
   summary,
   nextTurn,
@@ -310,6 +338,7 @@ export function ComposerAgentTray({
   accessAgent,
   accessDisabled,
   onOpenAccess,
+  director,
   onFocusChange,
 }: {
   summary: ComposerAgentSummary
@@ -323,6 +352,8 @@ export function ComposerAgentTray({
   accessAgent?: Agent
   accessDisabled: boolean
   onOpenAccess: () => void
+  /** Set on new threads when this computer supports Director mode. */
+  director?: ComposerDirectorControl
   onFocusChange: (focused: boolean) => void
 }) {
   const uiText = useInterfaceText()
@@ -331,15 +362,32 @@ export function ComposerAgentTray({
   useEffect(() => () => onFocusChange(false), [onFocusChange])
   const access = accessAgent && uiText(permissionPolicyLabel(accessAgent))
   const accessColor = accessAgent?.permission === 'full-access' ? colors.warning : colors.muted
+  const accessButton = accessAgent && access && (
+    <TrayButton
+      origin={replacesLine ? 'besideLine' : 'composer'}
+      label={uiText('Configure thread permissions')}
+      value={access}
+      disabled={accessDisabled}
+      onPress={onOpenAccess}
+      onFocusChange={onFocusChange}
+    >
+      <Icon name={accessPermissionIcon(accessAgent.permission)} size={13} color={accessColor} />
+      <Text numberOfLines={1} style={{ fontSize: 12, fontWeight: '500', color: accessColor }}>
+        {access}
+      </Text>
+    </TrayButton>
+  )
   return (
     <View
       pointerEvents="box-none"
       testID="Composer AI tray"
       style={{
         flexDirection: 'row',
+        flexWrap: director ? 'wrap' : 'nowrap',
         alignItems: 'center',
         justifyContent: 'space-between',
-        gap: 8,
+        columnGap: 8,
+        rowGap: 0,
         paddingHorizontal: 2,
         paddingTop: 4,
         minHeight: 40,
@@ -357,20 +405,72 @@ export function ComposerAgentTray({
         <SummaryText summary={summary} />
         <Icon name="down" size={10} color={colors.muted} />
       </TrayButton>
-      {accessAgent && access && (
-        <TrayButton
-          origin={replacesLine ? 'besideLine' : 'composer'}
-          label={uiText('Configure thread permissions')}
-          value={access}
-          disabled={accessDisabled}
-          onPress={onOpenAccess}
-          onFocusChange={onFocusChange}
+      {director ? (
+        <View
+          pointerEvents="box-none"
+          style={{
+            flexDirection: 'row',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            columnGap: 6,
+            rowGap: 0,
+            flexShrink: 1,
+          }}
         >
-          <Icon name={accessPermissionIcon(accessAgent.permission)} size={13} color={accessColor} />
-          <Text numberOfLines={1} style={{ fontSize: 12, fontWeight: '500', color: accessColor }}>
-            {access}
-          </Text>
-        </TrayButton>
+          <TrayButton
+            origin="composer"
+            role="switch"
+            checked={director.enabled}
+            active={director.enabled}
+            label={uiText('Director')}
+            hint={
+              director.enabled
+                ? uiText('Director mode is on: this thread runs its crew and watches threads')
+                : uiText('Start this thread as a Director that runs crew and watches threads')
+            }
+            value={director.enabled ? uiText('On') : uiText('Off')}
+            disabled={director.disabled}
+            onPress={director.onToggle}
+            onFocusChange={onFocusChange}
+          >
+            <Icon name="agents" size={13} color={director.enabled ? colors.accent : colors.muted} />
+            <Text
+              numberOfLines={1}
+              style={{
+                fontSize: 12,
+                fontWeight: director.enabled ? '600' : '500',
+                color: director.enabled ? colors.accent : colors.muted,
+              }}
+            >
+              {uiText('Director')}
+            </Text>
+          </TrayButton>
+          {director.enabled && (
+            <TrayButton
+              origin="composer"
+              label={director.setupAdded ? uiText('Setup added') : uiText('Setup')}
+              hint={uiText('Director setup')}
+              value={director.setupAdded ? uiText('Setup added') : uiText('Setup')}
+              disabled={director.disabled}
+              onPress={director.onOpenSetup}
+              onFocusChange={onFocusChange}
+            >
+              <Text
+                numberOfLines={1}
+                style={{
+                  fontSize: 12,
+                  fontWeight: director.setupAdded ? '600' : '500',
+                  color: director.setupAdded ? colors.accent : colors.muted,
+                }}
+              >
+                {director.setupAdded ? uiText('Setup added') : uiText('Setup')}
+              </Text>
+            </TrayButton>
+          )}
+          {accessButton}
+        </View>
+      ) : (
+        accessButton
       )}
     </View>
   )

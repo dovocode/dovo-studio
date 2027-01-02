@@ -29,6 +29,7 @@ mocks['../chat/composer/composer-activity'] =
   `import {providerStartupLabel} from '@dovo/protocol';export const ComposerActivity=({task})=>{const label=providerStartupLabel(task);return label?<div role="status">{label}</div>:null};`
 for (const [path, name] of [
   ['../chat/thread/task-questions', 'TaskQuestions'],
+  ['../directors/director-requests', 'DirectorRequests'],
   ['../chat/thread/review-comments-tray', 'ReviewCommentsTray'],
   ['../chat/thread/plan-approval', 'PlanApproval'],
   ['../chat/thread/native-todos', 'NativeTodos'],
@@ -615,6 +616,7 @@ async function checkSteerScroll(browser, css) {
       'export const ChatImageEditProvider=({children})=>children;',
     '../chat/composer/composer-activity': 'export const ComposerActivity=()=>null;',
     '../chat/thread/task-questions': 'export const TaskQuestions=()=>null;',
+    '../directors/director-requests': 'export const DirectorRequests=()=>null;',
     '../chat/thread/task-secure-inputs': 'export const TaskSecureInputs=()=>null;',
     '../chat/actions/run-controls': 'export const RunControls=()=>null;',
     '../chat/thread/plan-approval': 'export const PlanApproval=()=>null;',
@@ -894,6 +896,7 @@ async function checkSendFollowAndHistoryRetention(browser, css) {
       'export const ChatImageEditProvider=({children})=>children;',
     '../chat/composer/composer-activity': 'export const ComposerActivity=()=>null;',
     '../chat/thread/task-questions': 'export const TaskQuestions=()=>null;',
+    '../directors/director-requests': 'export const DirectorRequests=()=>null;',
     '../chat/thread/task-secure-inputs': 'export const TaskSecureInputs=()=>null;',
     '../chat/actions/run-controls': 'export const RunControls=()=>null;',
     '../chat/thread/plan-approval': 'export const PlanApproval=()=>null;',

@@ -14,9 +14,7 @@ import {
   responseReply,
   responseSelectionReply,
   parseUserMessageQuotes,
-  artifactReferences,
   watchMessage,
-  hasToolImages,
   turnSummary,
   type ConversationTurn,
   type PendingMessage,
@@ -37,13 +35,10 @@ import { RetryTurn } from '../actions/retry-turn'
 import { TaskActivity } from './task-activity'
 import { ProofReceiptCard } from './proof-receipt-card'
 import { QuoteSelection } from './quote-selection'
-import { soundClips } from './sound-clips'
+import { hasRichResult } from './rich-result'
 import { inlineCodeAt, selectContents, trimCopiedSelection } from './message-gestures'
 
 const streamingPreferenceKeys = ['responseStreaming'] as const
-/** Artifacts, images and sound clips stay visible while the work of a turn is folded. */
-const hasRichResult = ({ payload }: { payload: string }) =>
-  artifactReferences(payload).length > 0 || hasToolImages(payload) || soundClips(payload).length > 0
 const QUOTE_MENU_HEIGHT = 28
 const QUOTE_MENU_WIDTH = 84
 const QUOTE_MENU_GAP = 8

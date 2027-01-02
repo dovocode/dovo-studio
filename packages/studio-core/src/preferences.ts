@@ -51,6 +51,8 @@ import {
   emptySharedPinnedTabs,
   sharedBrowserProfilesSchema,
   emptySharedBrowserProfiles,
+  sharedOverviewSectionsSchema,
+  emptySharedOverviewSections,
 } from '@dovo/protocol'
 import { useMemo, useSyncExternalStore } from 'react'
 import { Schema } from 'effect'
@@ -94,6 +96,7 @@ const schema = mutableStruct({
   autoSyncPinnedTabs: Schema.Boolean,
   sharedBrowserProfiles: sharedBrowserProfilesSchema,
   autoSyncBrowserProfiles: Schema.Boolean,
+  sharedOverviewSections: sharedOverviewSectionsSchema,
   globalModelPreferencesUpdatedAt: Schema.Number,
   globalModelPreferences: Schema.NullOr(modelPreferencesSchema),
   globalAgentPresets: mutableArray(agentPresetSchema),
@@ -299,6 +302,7 @@ export const defaultAppPreferences: AppPreferences = {
   autoSyncPinnedTabs: true,
   sharedBrowserProfiles: emptySharedBrowserProfiles(),
   autoSyncBrowserProfiles: true,
+  sharedOverviewSections: emptySharedOverviewSections(),
   globalModelPreferencesUpdatedAt: 0,
   globalModelPreferences: null,
   globalAgentPresets: [],

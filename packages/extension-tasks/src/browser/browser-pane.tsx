@@ -122,8 +122,11 @@ import {
   browserOverviewItemKind,
   browserTabCategory,
   browserTabKeepsAwake,
+  collectFieldFilterSuggestions,
+  extractUrlHostname,
   groupBrowserOverviewItems,
   normalizeBrowserOverviewSections,
+  type BrowserSectionFilterField,
   wakeBrowserTab,
   settleBrowserTab,
   snoozeBrowserTab,
@@ -3690,12 +3693,61 @@ function BrowserContent({
   const browserSectionsConfig = normalizeBrowserOverviewSections(
     preferences.browserOverviewSections,
   )
+  const describeBrowserTabMeta = (tab: BrowserTab) => {
+    const live = tabStateById.get(tab.id)
+    const url = live?.url || tab.url
+    const title = live?.title || tab.title
+    const profile = profiles.find((entry) => entry.id === tab.profileId)?.name ?? tab.profileId
+    const ownerRuntime = tab.runtimeId
+      ? runtimes.find((entry) => entry.profile.id === tab.runtimeId)
+      : undefined
+    const computer = ownerRuntime ? runtimeComputerName(ownerRuntime) : undefined
+    const linkedThreadRuntime = tab.thread
+      ? runtimes.find(
+          (entry) =>
+            entry.profile.id === tab.thread?.runtimeId ||
+            entry.snapshot?.runtimeId === tab.thread?.runtimeId,
+        )
+      : undefined
+    const linkedTask = tab.thread
+      ? linkedThreadRuntime?.snapshot?.workspace.tasks.find((t) => t.id === tab.thread?.id)
+      : undefined
+    const project = linkedTask
+      ? linkedThreadRuntime?.snapshot?.workspace.repositories.find(
+          (r) => r.id === linkedTask.repositoryId,
+        )?.name
+      : undefined
+    return {
+      kind: browserOverviewItemKind(tab),
+      status: browserTabCategory(tab, clock),
+      pinned: !!tab.pinned,
+      url,
+      domain: extractUrlHostname(url),
+      title,
+      profile,
+      group: tab.groupName,
+      computer,
+      project,
+      hasThread: Boolean(tab.thread),
+      hasGroup: Boolean(tab.groupName?.trim()),
+    }
+  }
+  const browserFilterSuggestions = collectFieldFilterSuggestions<
+    BrowserSectionFilterField,
+    ReturnType<typeof describeBrowserTabMeta>
+  >(tabs.map(describeBrowserTabMeta), {
+    domain: (meta) => meta.domain,
+    profile: (meta) => meta.profile,
+    group: (meta) => meta.group,
+    computer: (meta) => meta.computer,
+    project: (meta) => meta.project,
+  })
   const tabDensity = preferences.threadDensity ?? 'compact'
-  const tabSectionGroups = groupBrowserOverviewItems(sidebarTabs, browserSectionsConfig, (tab) => ({
-    kind: browserOverviewItemKind(tab),
-    status: browserTabCategory(tab, clock),
-    pinned: !!tab.pinned,
-  }))
+  const tabSectionGroups = groupBrowserOverviewItems(
+    sidebarTabs,
+    browserSectionsConfig,
+    describeBrowserTabMeta,
+  )
   const pinnedSection = tabSectionGroups.find((group) => group.isPinnedSection)
   const nonPinnedSections = tabSectionGroups.filter((group) => !group.isPinnedSection)
   const isDeferredSection = (group: (typeof nonPinnedSections)[number]) =>
@@ -5956,7 +6008,11 @@ function BrowserContent({
                   </Button>
                   {newTabMenu}
                   <div className="studio-thread-toolbar flex shrink-0 items-center gap-0.5 [&_button]:size-7 [&_button]:text-muted-foreground [&_button:hover]:text-foreground">
-                    <BrowserSectionsDialog open={sectionsOpen} onOpenChange={setSectionsOpen} />
+                    <BrowserSectionsDialog
+                      open={sectionsOpen}
+                      onOpenChange={setSectionsOpen}
+                      suggestions={browserFilterSuggestions}
+                    />
                     <DensityMenu label={uiText('Tab density')} />
                     <WorkspaceRowLayoutSettings
                       initialKind="website"

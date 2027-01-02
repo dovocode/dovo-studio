@@ -3,26 +3,34 @@ import { ArrowDown, ArrowUp, ArrowUpDown, Pencil, Plus, RotateCcw, Trash2 } from
 import {
   addThreadOverviewSection,
   applyThreadOverviewPreset,
+  cloneSectionFilter,
   cloneThreadOverviewSections,
   defaultThreadOverviewSections,
   deriveLegacyThreadSectionOrder,
+  isSectionFilterDraftValid,
   moveThreadOverviewSection,
   removeThreadOverviewSection,
   resolveThreadOverviewSections,
   sameThreadOverviewSections,
   statusThreadOverviewSections,
+  summarizeSectionFilter,
+  threadSectionFilterFieldDefs,
   threadSectionItemKindLabels,
   threadSectionItemKinds,
   threadSectionStatusFilterLabels,
   threadSectionStatusFilters,
   updateThreadOverviewSection,
+  type SectionFilterSuggestions,
   type ThreadOverviewSection,
   type ThreadOverviewSectionsConfig,
+  type ThreadSectionFilter,
+  type ThreadSectionFilterField,
   type ThreadSectionItemKind,
   type ThreadSectionStatusFilter,
 } from '@dovo/protocol'
 import { updateAppPreferences, useAppPreferences, useStudioHost } from '@dovo/studio-core'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
+import { SectionFilterEditor } from '@dovo/studio-ui/section-filter-editor'
 import {
   Button,
   Checkbox,
@@ -43,12 +51,14 @@ type SectionDraft = {
   name: string
   kinds: ThreadSectionItemKind[]
   status: ThreadSectionStatusFilter
+  filter?: ThreadSectionFilter
 }
 
 const emptyDraft = (): SectionDraft => ({
   name: '',
   kinds: ['thread'],
   status: 'all',
+  filter: undefined,
 })
 
 function toggleKind(
@@ -64,6 +74,7 @@ function SectionDraftForm({
   draft,
   submitLabel,
   nameLabel,
+  suggestions,
   onChange,
   onSubmit,
   onCancel,
@@ -71,19 +82,23 @@ function SectionDraftForm({
   draft: SectionDraft
   submitLabel: string
   nameLabel: string
+  suggestions?: SectionFilterSuggestions<ThreadSectionFilterField>
   onChange: (next: SectionDraft) => void
   onSubmit: () => void
   onCancel: () => void
 }) {
   const uiText = useInterfaceText()
-  const valid = draft.name.trim().length > 0 && draft.kinds.length > 0
+  const valid =
+    draft.name.trim().length > 0 &&
+    draft.kinds.length > 0 &&
+    isSectionFilterDraftValid(draft.filter, threadSectionFilterFieldDefs)
   return (
     <div className="space-y-2.5 rounded-md border border-border-default bg-surface-inset/50 p-3">
       <div className="space-y-1">
         <label className="block text-xs font-medium text-ink-secondary">{uiText('Name')}</label>
         <Input
           aria-label={nameLabel}
-          placeholder={uiText('e.g. Active Captains')}
+          placeholder={uiText('e.g. Active Directors')}
           className="h-8 text-xs"
           value={draft.name}
           onChange={(event) => onChange({ ...draft, name: event.target.value })}
@@ -143,6 +158,12 @@ function SectionDraftForm({
           </SelectContent>
         </Select>
       </div>
+      <SectionFilterEditor
+        fields={threadSectionFilterFieldDefs}
+        value={draft.filter}
+        suggestions={suggestions}
+        onChange={(filter) => onChange({ ...draft, filter })}
+      />
       <div className="flex justify-end gap-2 pt-1">
         <Button type="button" size="sm" variant="ghost" onClick={onCancel}>
           {uiText('Cancel')}
@@ -158,9 +179,11 @@ function SectionDraftForm({
 export function SectionOrderDialog({
   menuItem = false,
   onOpen,
+  suggestions,
 }: {
   menuItem?: boolean
   onOpen?: () => void
+  suggestions?: SectionFilterSuggestions<ThreadSectionFilterField>
 } = {}) {
   const uiText = useInterfaceText()
   const [open, setOpen] = useState(false)
@@ -205,6 +228,7 @@ export function SectionOrderDialog({
       name: section.name,
       kinds: [...section.kinds],
       status: section.status,
+      filter: cloneSectionFilter(section.filter),
     })
   }
 
@@ -215,6 +239,7 @@ export function SectionOrderDialog({
         name: editDraft.name,
         kinds: editDraft.kinds,
         status: editDraft.status,
+        filter: editDraft.filter,
       }),
     )
     setEditingId(null)
@@ -225,6 +250,7 @@ export function SectionOrderDialog({
       name: addDraft.name,
       kinds: addDraft.kinds,
       status: addDraft.status,
+      filter: addDraft.filter,
     })
     if (next !== config) {
       save(next)
@@ -238,8 +264,16 @@ export function SectionOrderDialog({
       section.kinds.length === threadSectionItemKinds.length
         ? uiText('All types')
         : section.kinds.map((kind) => uiText(threadSectionItemKindLabels[kind])).join(', ')
-    if (section.status === 'all') return kindsText
-    return `${kindsText} · ${uiText(threadSectionStatusFilterLabels[section.status])}`
+    const parts = [kindsText]
+    if (section.status !== 'all')
+      parts.push(uiText(threadSectionStatusFilterLabels[section.status]))
+    const filterSummary = summarizeSectionFilter(
+      section.filter,
+      threadSectionFilterFieldDefs,
+      uiText,
+    )
+    if (filterSummary) parts.push(filterSummary)
+    return parts.join(' · ')
   }
 
   return (
@@ -271,7 +305,7 @@ export function SectionOrderDialog({
           <DialogTitle className="shrink-0">{uiText('Organize sections')}</DialogTitle>
           <DialogDescription className="shrink-0">
             {uiText(
-              'Choose how Captains and Threads are grouped in the thread overview. Items appear in the first matching section, empty sections stay hidden, and project grouping uses Open’s position.',
+              'Choose how Directors and Threads are grouped in the thread overview. Items appear in the first matching section, empty sections stay hidden, and project grouping uses Open’s position.',
             )}
           </DialogDescription>
 
@@ -342,6 +376,7 @@ export function SectionOrderDialog({
                       draft={editDraft}
                       nameLabel={uiText('Edit section name')}
                       submitLabel={uiText('Save')}
+                      suggestions={suggestions}
                       onChange={setEditDraft}
                       onSubmit={commitEdit}
                       onCancel={() => setEditingId(null)}
@@ -423,6 +458,7 @@ export function SectionOrderDialog({
                 draft={addDraft}
                 nameLabel={uiText('New section name')}
                 submitLabel={uiText('Add section')}
+                suggestions={suggestions}
                 onChange={setAddDraft}
                 onSubmit={commitAdd}
                 onCancel={() => {

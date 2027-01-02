@@ -10,6 +10,7 @@ import { TaskEmptyState } from '../creation/task-empty-state'
 import { WatchMessageCard } from './components/watch-message'
 import { MessageSource } from './components/message-source'
 import {
+  isDirector,
   watchMessage,
   checkpointFiles,
   sharedCheckoutCheckpointNotice,
@@ -106,6 +107,10 @@ import {
   turnPartBoundaries,
 } from './state/turn-parts'
 import { ConversationWorkGroup } from './components/work-group'
+import { DirectorStatusLine } from '../directors/director-status-line'
+
+/** Controls whether tool/reasoning noise and full watch cards render inside Director threads. */
+const DirectorActivityContext = createContext<boolean>(true)
 const checkpointSchema = mutableStruct({
   turnId: Schema.String,
   files: Schema.Number.pipe(Schema.check(Schema.isFinite())),
@@ -306,11 +311,13 @@ const toolSchema = mutableStruct({
   },
 })
 function ToolPart({ artifact }: ToolCallMessagePartProps<unknown, unknown>) {
-  if (useCarMode()) return null
+  const showDirectorActivity = useContext(DirectorActivityContext)
+  if (useCarMode() || !showDirectorActivity) return null
   return <ToolActivityRow event={decode(toolSchema, artifact)} />
 }
 function ReasoningPart({ data }: DataMessagePartProps<unknown>) {
-  if (useCarMode()) return null
+  const showDirectorActivity = useContext(DirectorActivityContext)
+  if (useCarMode() || !showDirectorActivity) return null
   return <ReasoningActivity events={decode(mutableArray(toolSchema), data)} />
 }
 function AssistantText({ text, status }: TextMessagePartProps) {
@@ -325,9 +332,10 @@ function AssistantText({ text, status }: TextMessagePartProps) {
     />
   )
 }
-/** Car mode hides each turn's commands, edits and searches; only what the agent says stays. */
+/** Car mode and clean Director view hide each turn's commands, edits and searches. */
 function WorkGroup(props: Parameters<typeof ConversationWorkGroup>[0]) {
-  return useCarMode() ? null : <ConversationWorkGroup {...props} />
+  const showDirectorActivity = useContext(DirectorActivityContext)
+  return useCarMode() || !showDirectorActivity ? null : <ConversationWorkGroup {...props} />
 }
 function WorkingIndicator({ turn }: { turn: TaskTurn }) {
   const uiText = useInterfaceText()
@@ -553,6 +561,7 @@ const Message = memo(function Message() {
   const card = useConversationSelector(useCallback((value) => value.cards?.get(id), [id]))
   const watch = card ?? (user ? watchMessage({ id, text, source }) : null)
   const car = useCarMode()
+  const showDirectorActivity = useContext(DirectorActivityContext)
   const [showActions, setShowActions] = useState(false)
   const time = createdAt && formatTime(createdAt, { hour: '2-digit', minute: '2-digit' })
   if (card === null || (!showContent && !presentation?.header)) return null
@@ -572,6 +581,7 @@ const Message = memo(function Message() {
         <WatchMessageCard
           update={watch}
           taskId={taskId}
+          compact={!showDirectorActivity}
           renderTitle={
             watch.kind === 'thread' && watch.thread
               ? (content) => (
@@ -801,6 +811,9 @@ export function Conversation({
   const setScrollFrozen = useConversationSelector((value) => value.setScrollFrozen)
   const bookmarks = history.bookmarks
   const car = useCarMode()
+  const directorActive = isDirector(task)
+  const [showDirectorActivity, setShowDirectorActivity] = useState(false)
+  const activityVisible = !directorActive || showDirectorActivity
   const {
     activeId,
     connected,
@@ -1620,11 +1633,20 @@ export function Conversation({
           </View>
         )}
         <ConversationThreadActions />
-        {!car && <TaskActivity task={task} events={legacyEvents} error={activityError} />}
+        {!car && activityVisible && (
+          <TaskActivity task={task} events={legacyEvents} error={activityError} />
+        )}
         {!car && visible && !task.replica && (
           <ThreadMcpSignIn taskId={task.id} status={task.status} />
         )}
         {showFailure && (task.error || task.status === 'failed') && <FailedTaskRetry task={task} />}
+        {directorActive && !car && (
+          <DirectorStatusLine
+            task={task}
+            showActivity={showDirectorActivity}
+            onToggleActivity={() => setShowDirectorActivity((value) => !value)}
+          />
+        )}
         {/* The inverted list's header follows the latest message. Expanded task panels
         share its scroll space, leaving the composer outside the scroll view. */}
         {children && <View style={{ marginHorizontal: -20, gap: 6 }}>{children}</View>}
@@ -1637,6 +1659,9 @@ export function Conversation({
       uiText,
       connected,
       car,
+      activityVisible,
+      directorActive,
+      showDirectorActivity,
       task,
       legacyEvents,
       activityError,
@@ -1758,51 +1783,53 @@ export function Conversation({
               )}
             </ScrollView>
           ) : (
-            <ConversationKeptOpenTurnsContext.Provider value={keptOpenTurns}>
-              <ClearScrollEdge bottom>
-                <FlatList
-                  key={positionKey}
-                  data={newestFirst}
-                  inverted
-                  renderItem={renderMessage}
-                  onViewableItemsChanged={viewability.current}
-                  keyExtractor={messageKey}
-                  maintainVisibleContentPosition={
-                    following || scrolling ? undefined : preserveReadingPosition
-                  }
-                  initialNumToRender={10}
-                  maxToRenderPerBatch={3}
-                  updateCellsBatchingPeriod={60}
-                  windowSize={7}
-                  removeClippedSubviews={Platform.OS === 'android'}
-                  onEndReached={handleEndReached}
-                  onEndReachedThreshold={0.5}
-                  ref={list}
-                  onScrollToIndexFailed={handleScrollToIndexFailed}
-                  testID="Conversation messages"
-                  // Offset zero is the latest reply, independent of older Markdown measurements.
-                  onContentSizeChange={handleContentSizeChange}
-                  onLayout={handleLayout}
-                  onScrollBeginDrag={handleScrollBeginDrag}
-                  onMomentumScrollBegin={handleMomentumScrollBegin}
-                  onScroll={recordScroll}
-                  onScrollEndDrag={handleScrollEndDrag}
-                  onMomentumScrollEnd={endInteraction}
-                  scrollEventThrottle={16}
-                  keyboardDismissMode="interactive"
-                  keyboardShouldPersistTaps="handled"
-                  contentContainerStyle={contentContainerStyle}
-                  // UIKit would inset the wrong ends of a flipped list, so both are set by hand.
-                  contentInsetAdjustmentBehavior="never"
-                  automaticallyAdjustContentInsets={false}
-                  automaticallyAdjustsScrollIndicatorInsets={false}
-                  scrollIndicatorInsets={{ top: listBottomInset, bottom: topInset, right: 1 }}
-                  ListEmptyComponent={listEmpty}
-                  ListFooterComponent={listFooter}
-                  ListHeaderComponent={listHeader}
-                />
-              </ClearScrollEdge>
-            </ConversationKeptOpenTurnsContext.Provider>
+            <DirectorActivityContext.Provider value={activityVisible}>
+              <ConversationKeptOpenTurnsContext.Provider value={keptOpenTurns}>
+                <ClearScrollEdge bottom>
+                  <FlatList
+                    key={positionKey}
+                    data={newestFirst}
+                    inverted
+                    renderItem={renderMessage}
+                    onViewableItemsChanged={viewability.current}
+                    keyExtractor={messageKey}
+                    maintainVisibleContentPosition={
+                      following || scrolling ? undefined : preserveReadingPosition
+                    }
+                    initialNumToRender={10}
+                    maxToRenderPerBatch={3}
+                    updateCellsBatchingPeriod={60}
+                    windowSize={7}
+                    removeClippedSubviews={Platform.OS === 'android'}
+                    onEndReached={handleEndReached}
+                    onEndReachedThreshold={0.5}
+                    ref={list}
+                    onScrollToIndexFailed={handleScrollToIndexFailed}
+                    testID="Conversation messages"
+                    // Offset zero is the latest reply, independent of older Markdown measurements.
+                    onContentSizeChange={handleContentSizeChange}
+                    onLayout={handleLayout}
+                    onScrollBeginDrag={handleScrollBeginDrag}
+                    onMomentumScrollBegin={handleMomentumScrollBegin}
+                    onScroll={recordScroll}
+                    onScrollEndDrag={handleScrollEndDrag}
+                    onMomentumScrollEnd={endInteraction}
+                    scrollEventThrottle={16}
+                    keyboardDismissMode="interactive"
+                    keyboardShouldPersistTaps="handled"
+                    contentContainerStyle={contentContainerStyle}
+                    // UIKit would inset the wrong ends of a flipped list, so both are set by hand.
+                    contentInsetAdjustmentBehavior="never"
+                    automaticallyAdjustContentInsets={false}
+                    automaticallyAdjustsScrollIndicatorInsets={false}
+                    scrollIndicatorInsets={{ top: listBottomInset, bottom: topInset, right: 1 }}
+                    ListEmptyComponent={listEmpty}
+                    ListFooterComponent={listFooter}
+                    ListHeaderComponent={listHeader}
+                  />
+                </ClearScrollEdge>
+              </ConversationKeptOpenTurnsContext.Provider>
+            </DirectorActivityContext.Provider>
           )}
         </View>
       </NotificationViewportContext.Provider>

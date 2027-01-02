@@ -5,7 +5,8 @@ import { Pressable, StyleSheet, View } from 'react-native'
 import { designTokens } from '@dovo/design'
 import {
   botResultSchema,
-  captainMigrateBotResultSchema,
+  directorMigrateBotResultSchema,
+  directorsSupported,
   groupBotItemsForHome,
   mutableStruct,
   projectBotHomeAttention,
@@ -409,7 +410,7 @@ export function MobileBotHome({
       const result = await call(
         '/api/tasks/captain/migrate-bot',
         { botTaskId: task.id },
-        captainMigrateBotResultSchema,
+        directorMigrateBotResultSchema,
       )
       onOpenTask?.(result.taskId)
     })
@@ -429,13 +430,13 @@ export function MobileBotHome({
           </Text>
           <Text style={styles.muted}>
             {uiText(
-              'Bot Orchestrator is replaced by Captain threads, which keep full project tools, crew delegation, and inline approvals. Your legacy list stays intact until you turn it off.',
+              'Bot Orchestrator is replaced by Director threads, which keep full project tools, crew delegation, and inline approvals. Your legacy list stays intact until you turn it off.',
             )}
           </Text>
-          {snapshot?.captainsSupported && (
+          {directorsSupported(snapshot) && (
             <Action
               disabled={!connected || busy}
-              label={uiText('Start a Captain with these threads')}
+              label={uiText('Start a Director with these threads')}
               onPress={() => void migrateLegacyOrchestrator()}
             />
           )}

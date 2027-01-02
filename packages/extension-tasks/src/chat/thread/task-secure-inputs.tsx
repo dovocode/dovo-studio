@@ -15,9 +15,12 @@ import { Input } from '@dovo/studio-ui'
 export function TaskSecureInputs({
   taskId,
   embedded = false,
+  ownOnly = false,
 }: {
   taskId: string
   embedded?: boolean
+  /** Leaves out child threads. A Director answers those in its request deck. */
+  ownOnly?: boolean
 }) {
   const { connection, connected, inputsKey } = useSelectedWorkspace(
     (store: WorkspaceContextValue) => {
@@ -25,7 +28,9 @@ export function TaskSecureInputs({
       const visible =
         store.connection && snap?.secureInputs?.length
           ? snap.secureInputs.filter((input) =>
-              taskInputVisible(snap.workspace.tasks, taskId, input),
+              ownOnly
+                ? input.taskId === taskId
+                : taskInputVisible(snap.workspace.tasks, taskId, input),
             )
           : []
       return {
@@ -41,7 +46,11 @@ export function TaskSecureInputs({
   if (!connection || !inputsKey) return null
   const snap = workspaceRef.current.snapshot
   return (snap?.secureInputs ?? [])
-    .filter((input) => taskInputVisible(snap?.workspace.tasks ?? [], taskId, input))
+    .filter((input) =>
+      ownOnly
+        ? input.taskId === taskId
+        : taskInputVisible(snap?.workspace.tasks ?? [], taskId, input),
+    )
     .map((input) => (
       <SecureInputCard
         key={`${input.id}:${input.publicKey}:${connection.address}`}

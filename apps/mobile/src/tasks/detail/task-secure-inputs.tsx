@@ -1,7 +1,8 @@
 import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useCallback, useLayoutEffect, useRef, useState, type ComponentRef } from 'react'
 import { AppState, TextInput, View } from 'react-native'
-import { taskInputVisible, type RuntimeConnection } from '@dovo/protocol'
+import type { RuntimeConnection } from '@dovo/protocol'
+import { isComposerActivityInputVisible } from '../directors/director-api'
 import {
   createRuntimeClient,
   sealSecureInput,
@@ -38,11 +39,12 @@ export function TaskSecureInputs({ taskId }: { taskId: string }) {
     runtimeProvider,
     useCallback(
       (runtime: Runtime): SecureInputsSlice => {
-        const list = runtime.snapshot?.secureInputs
+        const snap = runtime.snapshot
+        const list = snap?.secureInputs
+        const foundTask =
+          snap && list?.length ? snap.workspace.tasks.find((item) => item.id === taskId) : undefined
         const visible = list?.length
-          ? list.filter((input) =>
-              taskInputVisible(runtime.snapshot?.workspace.tasks ?? [], taskId, input),
-            )
+          ? list.filter((input) => isComposerActivityInputVisible(snap, foundTask, input, taskId))
           : EMPTY_SECURE_INPUTS
         return {
           profile: runtime.profile,

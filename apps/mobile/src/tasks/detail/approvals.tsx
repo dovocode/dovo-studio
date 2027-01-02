@@ -10,12 +10,13 @@ import {
   approvalRemainingMs,
   classifyApprovalFromDetail,
   formatApprovalCountdown,
+  isDirector,
   taskFamilyIds,
   taskInputOwner,
-  taskInputVisible,
   taskRemoteHumanInputs,
   type EditableApprovalField,
 } from '@dovo/protocol'
+import { isComposerActivityInputVisible } from '../directors/director-api'
 import { Pressable, TextInput, useWindowDimensions, View } from 'react-native'
 import { AppScrollView as ScrollView } from '../../ui/layout/scroll'
 import { taskHref } from '../../shell/task-route'
@@ -114,14 +115,17 @@ export function TaskApprovals({
   } = useSelectedRuntime(runtimeProvider, (runtime) => {
     const snap = runtime.snapshot
     const tasks = snap?.workspace.tasks ?? []
+    const foundTask = tasks.find((item) => item.id === taskId)
     const visibleApprovals = snap?.approvals.length
       ? selectTaskApprovals(
-          snap.approvals.filter((item) => taskInputVisible(tasks, taskId, item)),
+          snap.approvals.filter((item) =>
+            isComposerActivityInputVisible(snap, foundTask, item, taskId),
+          ),
           approvalId,
         )
       : []
-    const foundTask = tasks.find((item) => item.id === taskId)
-    const remote = !approvalId && foundTask ? taskRemoteHumanInputs(foundTask) : []
+    const remote =
+      !approvalId && foundTask && !isDirector(foundTask) ? taskRemoteHumanInputs(foundTask) : []
     const needFamily = !!approvalId && !visibleApprovals.length && !!foundTask
     return {
       connected: runtime.connected,
@@ -170,8 +174,11 @@ export function TaskApprovals({
   const snapshot = runtimeRef.current.snapshot
   const approvals = useMemo(() => {
     if (!approvalsKey || !snapshot?.approvals.length) return []
+    const foundTask = snapshot.workspace.tasks.find((item) => item.id === taskId)
     return selectTaskApprovals(
-      snapshot.approvals.filter((item) => taskInputVisible(snapshot.workspace.tasks, taskId, item)),
+      snapshot.approvals.filter((item) =>
+        isComposerActivityInputVisible(snapshot, foundTask, item, taskId),
+      ),
       approvalId,
     )
   }, [approvalsKey, snapshot, taskId, approvalId])
@@ -252,7 +259,7 @@ export function TaskApprovals({
           : uiText('This approval has already been resolved or is no longer pending.'))
   const task =
     remoteInputsKey && snapshot ? snapshot.workspace.tasks.find((t) => t.id === taskId) : undefined
-  const remoteInputs = !approvalId && task ? taskRemoteHumanInputs(task) : []
+  const remoteInputs = !approvalId && task && !isDirector(task) ? taskRemoteHumanInputs(task) : []
   const pendingCount = approvals.length + remoteInputs.length
   const [editingApprovalId, setEditingApprovalId] = useState<string | null>(null)
   const [draftValues, setDraftValues] = useState<Record<string, Record<string, string | boolean>>>(

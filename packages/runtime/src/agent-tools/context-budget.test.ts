@@ -296,7 +296,7 @@ it.each([false, true])(
       const extensionDescription = extensions?.description?.length ?? 0
       expect(extensionCharacters).toBeLessThanOrEqual(950)
       expect(extensionDescription).toBeLessThanOrEqual(300)
-      expect(tools).toHaveLength(full ? 101 : 77)
+      expect(tools).toHaveLength(full ? 102 : 78)
       const artifactComments = tools.find((tool) => tool.name === 'artifact_comments')
       expect(!!artifactComments).toBe(full)
       const artifactCommentsCharacters = artifactComments
@@ -357,6 +357,7 @@ it.each([false, true])(
       const efficiencyToolNames = [
         'thread_wait_barrier',
         'thread_grouping',
+        'overview_sections',
         'agent_widgets',
         'pr_stack_merge',
         'code_intel',

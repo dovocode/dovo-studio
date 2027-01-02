@@ -12,6 +12,7 @@ import {
   undoGroupChange,
   type GroupAction,
 } from './group-actions'
+import { MoveToDirectorMenu } from '../directors/move-to-director'
 import { taskActionClient, useTaskActionStore } from './task-row-actions'
 
 const menuClass =
@@ -157,6 +158,13 @@ export function ThreadGroupMenu({
               {uiText('Unsnooze group')}
             </DropdownMenu.Item>
           )}
+          <MoveToDirectorMenu
+            dropdown
+            label={uiText('Move group to Director')}
+            read={() => ({ entries, sources })}
+            itemClass={itemClass}
+            menuClass={menuClass}
+          />
         </DropdownMenu.Content>
       </DropdownMenu.Root>
     </span>

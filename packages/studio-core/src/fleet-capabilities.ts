@@ -22,6 +22,8 @@ export const fleetFeatures = [
   'peer-sync',
   'captains',
   'captain-attach',
+  'director-v2',
+  'director-takeover',
 ] as const
 export type FleetFeature = (typeof fleetFeatures)[number]
 
@@ -132,13 +134,23 @@ export function fleetFeatureAccess(
       return available
     case 'captains':
       if (!snapshot.captainsSupported)
-        return update(uiText('Update this computer to use Captains and crew coordination.'))
+        return update(uiText('Update this computer to use Directors and crew coordination.'))
       return available
     case 'captain-attach':
       if (!snapshot.captainAttachSupported)
         return update(
-          uiText('Update this computer to use Captain watching and headless peer grants.'),
+          uiText('Update this computer to use Director watching and headless peer grants.'),
         )
+      return available
+    case 'director-v2':
+      if (!snapshot.directorV2Supported)
+        return update(
+          uiText('Update this computer to use Director status, goals, and private notes.'),
+        )
+      return available
+    case 'director-takeover':
+      if (!snapshot.directorTakeoverSupported)
+        return update(uiText('Update this computer to use Directors that run existing threads.'))
       return available
   }
 }

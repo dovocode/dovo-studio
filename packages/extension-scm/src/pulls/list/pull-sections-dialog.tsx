@@ -4,9 +4,12 @@ import {
   addPullOverviewSection,
   applyPullOverviewPreset,
   clonePullOverviewSections,
+  cloneSectionFilter,
   defaultPullOverviewSections,
+  isSectionFilterDraftValid,
   movePullOverviewSection,
   normalizePullOverviewSections,
+  pullSectionFilterFieldDefs,
   pullSectionRoleLabels,
   pullSectionRoles,
   pullSectionStatusFilterLabels,
@@ -14,14 +17,19 @@ import {
   removePullOverviewSection,
   rolePullOverviewSections,
   samePullOverviewSections,
+  summarizeSectionFilter,
   updatePullOverviewSection,
   type PullOverviewSection,
   type PullOverviewSectionsConfig,
+  type PullSectionFilter,
+  type PullSectionFilterField,
   type PullSectionRole,
   type PullSectionStatusFilter,
+  type SectionFilterSuggestions,
 } from '@dovo/protocol'
 import { updateAppPreferences, useAppPreferences } from '@dovo/studio-core'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
+import { SectionFilterEditor } from '@dovo/studio-ui/section-filter-editor'
 import {
   Button,
   Checkbox,
@@ -41,12 +49,14 @@ type SectionDraft = {
   name: string
   roles: PullSectionRole[]
   status: PullSectionStatusFilter
+  filter?: PullSectionFilter
 }
 
 const emptyDraft = (): SectionDraft => ({
   name: '',
   roles: [...pullSectionRoles],
   status: 'open',
+  filter: undefined,
 })
 
 function toggleRole(
@@ -62,6 +72,7 @@ function SectionDraftForm({
   draft,
   submitLabel,
   nameLabel,
+  suggestions,
   onChange,
   onSubmit,
   onCancel,
@@ -69,12 +80,16 @@ function SectionDraftForm({
   draft: SectionDraft
   submitLabel: string
   nameLabel: string
+  suggestions?: SectionFilterSuggestions<PullSectionFilterField>
   onChange: (next: SectionDraft) => void
   onSubmit: () => void
   onCancel: () => void
 }) {
   const uiText = useInterfaceText()
-  const valid = draft.name.trim().length > 0 && draft.roles.length > 0
+  const valid =
+    draft.name.trim().length > 0 &&
+    draft.roles.length > 0 &&
+    isSectionFilterDraftValid(draft.filter, pullSectionFilterFieldDefs)
   return (
     <div className="space-y-2.5 rounded-md border border-border-default bg-surface-inset/50 p-3">
       <div className="space-y-1">
@@ -141,6 +156,12 @@ function SectionDraftForm({
           </SelectContent>
         </Select>
       </div>
+      <SectionFilterEditor
+        fields={pullSectionFilterFieldDefs}
+        value={draft.filter}
+        suggestions={suggestions}
+        onChange={(filter) => onChange({ ...draft, filter })}
+      />
       <div className="flex justify-end gap-2 pt-1">
         <Button type="button" size="sm" variant="ghost" onClick={onCancel}>
           {uiText('Cancel')}
@@ -153,7 +174,11 @@ function SectionDraftForm({
   )
 }
 
-export function PullSectionsDialog() {
+export function PullSectionsDialog({
+  suggestions,
+}: {
+  suggestions?: SectionFilterSuggestions<PullSectionFilterField>
+} = {}) {
   const uiText = useInterfaceText()
   const [open, setOpen] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -190,6 +215,7 @@ export function PullSectionsDialog() {
       name: section.name,
       roles: [...section.roles],
       status: section.status,
+      filter: cloneSectionFilter(section.filter),
     })
   }
 
@@ -200,6 +226,7 @@ export function PullSectionsDialog() {
         name: editDraft.name,
         roles: editDraft.roles,
         status: editDraft.status,
+        filter: editDraft.filter,
       }),
     )
     setEditingId(null)
@@ -210,6 +237,7 @@ export function PullSectionsDialog() {
       name: addDraft.name,
       roles: addDraft.roles,
       status: addDraft.status,
+      filter: addDraft.filter,
     })
     if (next !== config) {
       save(next)
@@ -223,8 +251,11 @@ export function PullSectionsDialog() {
       section.roles.length === pullSectionRoles.length
         ? uiText('All PRs')
         : section.roles.map((role) => uiText(pullSectionRoleLabels[role])).join(', ')
-    if (section.status === 'any') return rolesText
-    return `${rolesText} · ${uiText(pullSectionStatusFilterLabels[section.status])}`
+    const parts = [rolesText]
+    if (section.status !== 'any') parts.push(uiText(pullSectionStatusFilterLabels[section.status]))
+    const filterSummary = summarizeSectionFilter(section.filter, pullSectionFilterFieldDefs, uiText)
+    if (filterSummary) parts.push(filterSummary)
+    return parts.join(' · ')
   }
 
   return (
@@ -387,6 +418,7 @@ export function PullSectionsDialog() {
                           draft={editDraft}
                           nameLabel={uiText('Edit section name')}
                           submitLabel={uiText('Save changes')}
+                          suggestions={suggestions}
                           onChange={setEditDraft}
                           onSubmit={commitEdit}
                           onCancel={() => setEditingId(null)}
@@ -403,6 +435,7 @@ export function PullSectionsDialog() {
                 draft={addDraft}
                 nameLabel={uiText('New section name')}
                 submitLabel={uiText('Add section')}
+                suggestions={suggestions}
                 onChange={setAddDraft}
                 onSubmit={commitAdd}
                 onCancel={() => {

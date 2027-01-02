@@ -9,7 +9,7 @@ import type { TaskEntry, TaskSource } from '../list/task-collection'
 import { taskActionClient } from '../list/task-row-actions'
 import { canonicalRuntimeIdForSource, setCaptainMode, updateCaptainCrew } from './captain-actions'
 
-/** Create a new Captain on the active computer watching all selected threads. */
+/** Create a new Director on the active computer watching all selected threads. */
 export async function startCaptainWatchingThreads(input: {
   store: Pick<
     WorkspaceContextValue,
@@ -36,8 +36,8 @@ export async function startCaptainWatchingThreads(input: {
     activeSource.workspace.repositories[0]
   const title =
     eligible.length === 1
-      ? `Captain: ${eligible[0]!.task.title}`.slice(0, 80)
-      : `Captain (${eligible.length} threads)`
+      ? `Director: ${eligible[0]!.task.title}`.slice(0, 80)
+      : `Director (${eligible.length} threads)`
   const draft = createTask({
     title,
     objective: '',

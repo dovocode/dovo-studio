@@ -31,6 +31,7 @@ export function taskToolsServer(
   botSuggestEnabled = memoryScopes.includes('bot'),
   isSubagent = false,
   compactToolsProfile: CompactToolsProfile = 'standard',
+  director?: { director: boolean; coordinatorOnly: boolean },
 ): McpServer {
   const localHost = host === '0.0.0.0' || host === '::' ? '127.0.0.1' : host
   const urlHost = localHost.includes(':') ? `[${localHost}]` : localHost
@@ -47,6 +48,8 @@ export function taskToolsServer(
     envValues: {
       ELECTRON_RUN_AS_NODE: '1',
       DOVO_TASK_ID: taskId,
+      ...(director?.director ? { DOVO_TASK_DIRECTOR: '1' } : {}),
+      ...(director?.coordinatorOnly ? { DOVO_TASK_COORDINATOR_ONLY: '1' } : {}),
       DOVO_TASK_SKILLS_ENABLED: skillsEnabled ? '1' : '0',
       ...(compactTools ? { DOVO_TASK_COMPACT_TOOLS: '1' } : {}),
       ...(compactTools && compactToolsProfile === 'lazy'

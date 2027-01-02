@@ -29,6 +29,8 @@ import {
   useModelLabel,
 } from '@dovo/studio-ui'
 import { acpHarnessName, resolveTaskAgent, formatDateTime, useStudioHost } from '@dovo/studio-core'
+import { directorRowSummary } from '@dovo/studio-core/directors'
+import { droppedThread, requestDirectorMove } from '../directors/move-request'
 import { TaskLifecycleActions } from '../detail/task-lifecycle-actions'
 import { hasUnreadTaskActivity } from '@dovo/protocol'
 import { isSnoozed } from './task-priority'
@@ -93,6 +95,7 @@ function TaskRowView({
 }) {
   const uiText = useInterfaceText()
   const [tooltipOpen, setTooltipOpen] = useState(false)
+  const [dropping, setDropping] = useState(false)
   const layout = useWorkspaceRowLayout('thread')
   const prefetchTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const cancelPrefetch = () => {
@@ -435,10 +438,15 @@ function TaskRowView({
     ? uiText('Running subagents, {value0}', { value0: runningSubagents })
     : undefined
   const branchDisplay = branch ? branch.replace(/^dovo\//, '') : 'Local checkout'
-  const captain = isCaptain(task)
-  const captainIcon = captain ? (
+  const director = isCaptain(task)
+  const directorSummary = director
+    ? directorRowSummary(task, thread?.children ?? [], uiText)
+    : undefined
+  // The runtime checks takeover support. A Director on an older computer watches the thread.
+  const acceptsThreads = director && editable && !compact && owner.captainsSupported === true
+  const captainIcon = director ? (
     <Compass
-      aria-label={uiText('Captain')}
+      aria-label={uiText('Director')}
       data-row-captain=""
       className="size-3 shrink-0 text-primary"
     />
@@ -533,7 +541,30 @@ function TaskRowView({
       data-request={request}
       className="studio-thread-row group/task relative w-full min-w-0"
     >
-      <div className="relative">
+      <div
+        className={cn('relative', dropping && 'rounded-xl ring-2 ring-primary/50')}
+        data-director-drop={acceptsThreads || undefined}
+        onDragOver={(event) => {
+          if (!acceptsThreads || !event.dataTransfer.types.includes(DOVO_THREAD_DRAG_MIME)) return
+          event.preventDefault()
+          event.dataTransfer.dropEffect = 'copy'
+          setDropping(true)
+        }}
+        onDragLeave={() => setDropping(false)}
+        onDrop={(event) => {
+          setDropping(false)
+          const dropped = acceptsThreads
+            ? droppedThread(event.dataTransfer.getData(DOVO_THREAD_DRAG_MIME), owner.runtimeId)
+            : null
+          if (!dropped) return
+          event.preventDefault()
+          if (dropped.taskId === task.id && dropped.runtimeId === owner.runtimeId) return
+          requestDirectorMove({
+            director: { runtimeId: owner.runtimeId, taskId: task.id },
+            threads: [dropped],
+          })
+        }}
+      >
         <Tooltip
           delayDuration={450}
           disableHoverableContent
@@ -659,6 +690,25 @@ function TaskRowView({
                           >
                             {waitingFor}
                           </span>
+                        ) : directorSummary ? (
+                          <>
+                            <span
+                              className={cn(
+                                'min-w-0 flex-1 truncate text-left',
+                                directorSummary.tone === 'attention' && 'text-status-warning',
+                                directorSummary.tone === 'danger' && 'text-destructive',
+                              )}
+                              data-director-row-status={directorSummary.tone}
+                              data-thread-copy=""
+                            >
+                              {directorSummary.line}
+                            </span>
+                            {directorSummary.counts && (
+                              <span className="shrink-0 text-micro tabular-nums text-muted-foreground">
+                                {directorSummary.counts}
+                              </span>
+                            )}
+                          </>
                         ) : (
                           (!hideProject || task.bot || general) && (
                             <span
@@ -674,7 +724,7 @@ function TaskRowView({
                             </span>
                           )
                         )}
-                        {!waitingFor && !task.bot && !general && (
+                        {!waitingFor && !directorSummary && !task.bot && !general && (
                           <>
                             {!hideProject && (
                               <span
@@ -704,7 +754,7 @@ function TaskRowView({
                           )}
                           {subthreadIndicator}
                           {terminalIndicator}
-                          {!waitingFor && !workspaceType && executionIcons}
+                          {!waitingFor && !directorSummary && !workspaceType && executionIcons}
                           {workspaceType && showComputer && (
                             <RuntimeIcon
                               icon={owner.runtimeIcon}

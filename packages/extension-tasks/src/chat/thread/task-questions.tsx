@@ -1,11 +1,6 @@
 import { useQuestionRecovery } from '@dovo/studio-core'
-import { useRef, useState } from 'react'
-import { QuestionAttachments } from './question-attachments'
-import {
-  questionAllowsAttachments,
-  type PendingQuestion,
-  type QuestionAttachments as AnswerFiles,
-} from '@dovo/protocol'
+import { useState } from 'react'
+import { QuestionCard } from './question-card'
 import { taskInputVisible } from '@dovo/protocol'
 import {
   responses,
@@ -14,7 +9,7 @@ import {
   type WorkspaceContextValue,
 } from '@dovo/studio-core'
 import { useSelectedWorkspace, useWorkspaceLiveRef } from '../../workspace-selector'
-import { QuestionForm, Textarea } from '@dovo/studio-ui'
+import { Textarea } from '@dovo/studio-ui'
 import { VerifiedElicitationBadge } from '../round3-4-chat-cards'
 import { PromoteToBriefDialog } from '../../briefs/promote-to-brief-dialog'
 import { Schema } from 'effect'
@@ -34,8 +29,11 @@ export function TaskQuestions({
   questionNavigation,
   onUseDraft,
   embedded = false,
+  ownOnly = false,
 }: {
   taskId: string
+  /** Leaves out child threads. A Director answers those in its request deck. */
+  ownOnly?: boolean
   questionId?: string
   /** Changes with each explicit navigation, so a repeated link asks for consent again. */
   questionNavigation?: string
@@ -52,7 +50,9 @@ export function TaskQuestions({
     const snap = store.snapshot
     const tasks = snap?.workspace.tasks ?? []
     const visible = snap?.questions.length
-      ? snap.questions.filter((q) => taskInputVisible(tasks, taskId, q))
+      ? snap.questions.filter((q) =>
+          ownOnly ? q.taskId === taskId : taskInputVisible(tasks, taskId, q),
+        )
       : []
     return {
       connection: store.connection,
@@ -89,7 +89,9 @@ export function TaskQuestions({
   const snap = workspaceRef.current.snapshot
   const questions =
     questionsKey && snap?.questions.length
-      ? snap.questions.filter((q) => taskInputVisible(snap.workspace.tasks, taskId, q))
+      ? snap.questions.filter((q) =>
+          ownOnly ? q.taskId === taskId : taskInputVisible(snap.workspace.tasks, taskId, q),
+        )
       : []
   childTitleByIdKey
   const recovery = (
@@ -201,129 +203,6 @@ export function TaskQuestions({
         embedded={embedded}
       />
     </div>
-  )
-}
-
-const selectQuestionCardTransport = (value: WorkspaceContextValue) => ({
-  request: value.request,
-  connected: value.connected,
-})
-
-function QuestionCard({
-  pending,
-  embedded = false,
-}: {
-  pending: PendingQuestion
-  embedded?: boolean
-}) {
-  const { request, connected } = useWorkspaceSelector(
-    selectQuestionCardTransport,
-    sameWorkspaceFields,
-  )
-  const { scope, store } = useQuestionRecovery()
-  const saved = store
-    .entries(scope)
-    .find((entry) => entry.request.id === pending.id && entry.request.taskId === pending.taskId)
-  const files = saved?.files ?? {}
-  const setFiles = (update: (files: AnswerFiles) => AnswerFiles) =>
-    store.update(
-      scope,
-      pending,
-      undefined,
-      update(
-        store
-          .entries(scope)
-          .find(
-            (entry) => entry.request.id === pending.id && entry.request.taskId === pending.taskId,
-          )?.files ?? {},
-      ),
-    )
-  const preparations = useRef(new Map<string, () => Promise<void>>())
-  const [uploading, setUploading] = useState<Record<string, boolean>>({})
-  const ids = Object.fromEntries(
-    Object.entries(files).map(([id, files]) => [id, files.map((file) => file.id)]),
-  )
-  const count = Object.values(files).flat().length
-  return (
-    <QuestionForm
-      request={pending}
-      embedded={embedded}
-      savedDrafts={saved?.drafts}
-      onDraftsChange={(drafts) => store.update(scope, pending, drafts)}
-      onAnswered={() => {
-        if (
-          store
-            .entries(scope)
-            .find(
-              (entry) => entry.request.id === pending.id && entry.request.taskId === pending.taskId,
-            ) === saved
-        )
-          store.remove(scope, pending.taskId, pending.id, saved ?? null)
-      }}
-      connected={connected}
-      attachmentIdsByQuestion={ids}
-      attachmentsBusy={Object.values(uploading).some(Boolean)}
-      renderAttachments={(q, disabled) =>
-        pending.attachments && questionAllowsAttachments(q) ? (
-          <QuestionAttachments
-            onPrepare={(prepare) => {
-              if (prepare) preparations.current.set(q.id, prepare)
-              else preparations.current.delete(q.id)
-            }}
-            taskId={pending.taskId}
-            questionId={`${pending.id}:${q.id}`}
-            files={Object.hasOwn(files, q.id) ? files[q.id] : []}
-            count={count}
-            disabled={disabled}
-            onAdd={(file) => {
-              setFiles((current) => ({
-                ...current,
-                [q.id]: [...(Object.hasOwn(current, q.id) ? current[q.id] : []), file],
-              }))
-              return true
-            }}
-            onRemove={(id) =>
-              setFiles((current) => ({
-                ...current,
-                [q.id]: (Object.hasOwn(current, q.id) ? current[q.id] : []).filter(
-                  (file) => file.id !== id,
-                ),
-              }))
-            }
-            onBusy={(busy) =>
-              setUploading((current) =>
-                current[q.id] === busy ? current : { ...current, [q.id]: busy },
-              )
-            }
-          />
-        ) : null
-      }
-      onAnswer={async (answers, outcomes, references) => {
-        if (answers && !outcomes) {
-          await Promise.all([...preparations.current.values()].map((prepare) => prepare()))
-          const latest = store
-            .entries(scope)
-            .find(
-              (entry) => entry.request.id === pending.id && entry.request.taskId === pending.taskId,
-            )
-          if (latest !== saved)
-            throw new Error(
-              'The answer changed while preparing attachments. Review it and try again.',
-            )
-        }
-        await request(
-          '/api/tasks/answer',
-          {
-            id: pending.id,
-            answers,
-            outcomes,
-            secretReferencesByQuestion: references,
-            ...(answers && !outcomes ? { attachmentIdsByQuestion: ids } : {}),
-          },
-          responses.ok,
-        )
-      }}
-    />
   )
 }
 

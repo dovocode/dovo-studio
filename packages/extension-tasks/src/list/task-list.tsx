@@ -6,13 +6,16 @@ import { ThreadDisplayOptions } from './thread-display-options'
 import { SearchField } from '@dovo/studio-ui/search-field'
 import {
   addRecentSearch,
+  collectFieldFilterSuggestions,
   groupThreadOverviewItems,
+  hasUnviewedTaskCompletion,
   isCaptain,
   promoteSubthreadResultSchema,
   resolveThreadOverviewSections,
   taskHasParentLink,
   taskSnoozeMenuChoices,
   taskIsWorking,
+  threadOverviewItemRole,
   threadWaitBarrierListResponseSchema,
   threadWaitBarrierSingleResponseSchema,
   watchRuntimeSettled,
@@ -21,6 +24,7 @@ import {
   omittedSettledCount,
   type ThreadGroupColor,
   type ThreadOverviewItemStatus,
+  type ThreadSectionFilterField,
   type ThreadSectionStatusFilter,
   type ThreadWaitBarrier,
 } from '@dovo/protocol'
@@ -89,6 +93,7 @@ import { buildThreadTree, threadDescendants } from './thread-tree'
 import { useCommittedCallback } from '../detail/use-committed-callback'
 import { captainAttachSupported, captainsSupported } from '../captains/captain-actions'
 import { startCaptainWatchingThreads } from '../captains/start-captain-watching'
+import { MoveToDirectorButton, MoveToDirectorMenu } from '../directors/move-to-director'
 // Below this, every open row renders; above it, rows mount near the viewport.
 const windowedRowCount = 80
 const selectionActions = [
@@ -569,6 +574,10 @@ export function TaskList({
       if (mounted.current) setBulkBusy(false)
     }
   })
+  const readMoveSelection = useCommittedCallback(() => ({
+    entries: eligibleCaptainEntries,
+    sources,
+  }))
   const hasLinkedSelected = selectedEntries.some((entry) => taskHasParentLink(entry.task))
   const confirm = useConfirmation(
     JSON.stringify([scope, selectedEntries.map((entry) => entry.key)]),
@@ -705,6 +714,22 @@ export function TaskList({
       if (mounted.current) setBulkBusy(false)
     }
   }
+  const threadFilterSuggestions = useMemo(
+    () =>
+      collectFieldFilterSuggestions<ThreadSectionFilterField, TaskEntry>(tasks, {
+        project: (entry) => entry.projectName,
+        computer: (entry) => entry.source.name,
+        branch: (entry) => entry.task.checkoutBranch,
+        provider: (entry) =>
+          resolveTaskAgent(entry.task, entry.source.workspace.agents)?.provider ??
+          entry.task.harness?.provider ??
+          entry.task.harnessHandoff?.provider,
+        model: (entry) =>
+          resolveTaskAgent(entry.task, entry.source.workspace.agents)?.model ??
+          entry.task.harness?.model,
+      }),
+    [tasks],
+  )
   const revealedEntryKey =
     temporaryEntry?.key ?? (selectedEntry?.task.status === 'draft' ? selectedMainKey : undefined)
   const groups = useMemo(() => {
@@ -734,12 +759,27 @@ export function TaskList({
       return 'active'
     }
 
-    const classified = ungrouped.map((entry) => ({
-      entry,
-      kind: isCaptain(entry.task) ? ('captain' as const) : ('thread' as const),
-      pinned: Boolean(entry.task.pinned),
-      status: classifyStatus(entry),
-    }))
+    const classified = ungrouped.map((entry) => {
+      const agent = resolveTaskAgent(entry.task, entry.source.workspace.agents)
+      return {
+        entry,
+        kind: isCaptain(entry.task) ? ('captain' as const) : ('thread' as const),
+        pinned: Boolean(entry.task.pinned),
+        status: classifyStatus(entry),
+        project: entry.projectName,
+        computer: entry.source.name,
+        branch: entry.task.checkoutBranch,
+        provider:
+          agent?.provider ?? entry.task.harness?.provider ?? entry.task.harnessHandoff?.provider,
+        model: agent?.model ?? entry.task.harness?.model,
+        title: entry.task.title,
+        role: threadOverviewItemRole(entry.task),
+        hasPr: Boolean(entry.task.pullRequest),
+        unread: hasUnviewedTaskCompletion(entry.task),
+        failed: entry.task.status === 'failed',
+        offline: !entry.source.online,
+      }
+    })
     const waitingTaskKeySet = new Set(
       classified
         .filter((item) => item.status === 'waiting' && !(sectionConfig.pinAllOnTop && item.pinned))
@@ -1138,12 +1178,18 @@ export function TaskList({
           >
             <Compass className="size-3.5 text-primary" />
             {eligibleCaptainEntries.length === 1
-              ? uiText('Start a Captain with 1 thread')
-              : uiText('Start a Captain with {value0} threads', {
+              ? uiText('Start a Director with 1 thread')
+              : uiText('Start a Director with {value0} threads', {
                   value0: eligibleCaptainEntries.length,
                 })}
           </ContextMenu.Item>
         )}
+        <MoveToDirectorMenu
+          read={readMoveSelection}
+          itemClass="flex cursor-default items-center gap-1.5 rounded-lg px-2.5 py-2 text-xs font-medium outline-none data-[highlighted]:bg-accent/65 [&>svg]:size-3.5"
+          menuClass="studio-menu-surface z-50 max-h-[var(--available-height)] min-w-48 overflow-y-auto overscroll-contain rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1"
+          disabled={bulkBusy}
+        />
         {canCreateBarriers && (
           <ContextMenu.Item
             className="flex cursor-default items-center gap-1.5 rounded-lg px-2.5 py-2 text-xs font-medium outline-none data-[highlighted]:bg-accent/65"
@@ -1250,6 +1296,10 @@ export function TaskList({
     runBulk,
     preferences.taskSnoozeMinutes,
     preferences.taskSnoozeSchedule,
+    canStartCaptainSelection,
+    eligibleCaptainEntries.length,
+    bulkBusy,
+    readMoveSelection,
   ])
   let bottomSectionIndex = 0
   groups.forEach((group, index) => {
@@ -1303,7 +1353,7 @@ export function TaskList({
                     onChange={onProjectChange}
                     disabled={busy}
                   />
-                  <ThreadDisplayOptions />
+                  <ThreadDisplayOptions threadSuggestions={threadFilterSuggestions} />
                 </div>
                 <Button
                   size="icon"
@@ -1971,9 +2021,15 @@ export function TaskList({
                   onClick={() => void startCaptainFromSelection()}
                 >
                   <Compass className="size-3 text-primary" aria-hidden="true" />
-                  {uiText('Start Captain ({value0})', { value0: eligibleCaptainEntries.length })}
+                  {uiText('Start Director ({value0})', { value0: eligibleCaptainEntries.length })}
                 </Button>
               )}
+              <MoveToDirectorButton
+                entries={eligibleCaptainEntries}
+                sources={sources}
+                disabled={bulkBusy}
+                className="h-6.5 gap-1 px-2 text-micro"
+              />
               {canCreateBarriers && (
                 <Button
                   type="button"

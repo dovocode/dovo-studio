@@ -1,3 +1,4 @@
+import { humanPreemption } from '../../agents/tasks/director-claims.js'
 import {
   SCRATCH_PROJECT_ID,
   agentHookDryTestRequestSchema,
@@ -967,6 +968,7 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
         return yield* s.titles.cleanupEffect(yield* serviceResult(body(request)))
       if (method === 'POST' && path === '/api/tasks/answer') {
         const input = decode(questionReplySchema, yield* serviceResult(body(request)))
+        if (s.questions.alreadyAnswered(input.id)) return { ok: true, alreadyAnswered: true }
         yield* serviceResult(
           s.questions.respondWithAttachments(
             input.id,
@@ -1128,6 +1130,7 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
             s.tasks.resetSpendLimit(input.id, input.messageId)
             s.decisionDeck.clearTaskPause(input.id)
           }
+          const preempt = owner && !s.store.taskSubmission(input.id, input.messageId)
           const steered = yield* s.tasks
             .steerEffect(
               input.id,
@@ -1162,6 +1165,7 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
               }
             }
           }
+          if (preempt) humanPreemption(s, input.id, input.messageId, input.text)
           return steered
         }
         if (input.createTask)
@@ -1215,6 +1219,7 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
           s.runtimeId,
           draft,
           input.resumeStoppedChild,
+          owner ? () => humanPreemption(s, input.id, input.messageId, input.text) : undefined,
         )
         if (firstSubmission && input.initialTitle) {
           const expectedTitle = input.initialTitle.after

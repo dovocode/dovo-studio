@@ -36,12 +36,20 @@ export async function codeToolCommand(
       return {
         tools: [...codeFileTools, codeResultTool].filter(
           (tool) =>
-            !(grant.readOnly || effectivePermissionPolicy(grant.permissions).readOnly) ||
+            !(
+              grant.coordinatorOnly ||
+              grant.readOnly ||
+              effectivePermissionPolicy(grant.permissions).readOnly
+            ) ||
             (tool.name !== 'write_file' && tool.name !== 'edit' && tool.name !== 'multi_edit'),
         ),
       }
     if (call.name === 'read_tool_result') return retained.read(grant.taskId, call.arguments)
     return codeFileCall(s, grant, call.name, call.arguments, signal, authorize)
+  }
+  if (grant.coordinatorOnly) {
+    if (call.name === '__servers') return { servers: [] }
+    throw new Error('Coordinator mode only allows the Dovo task MCP server')
   }
   if (call.name === '__servers')
     return { servers: grant.codeDirectories?.mcp?.map((server) => server.name) ?? [] }

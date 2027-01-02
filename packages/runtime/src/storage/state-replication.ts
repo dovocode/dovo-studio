@@ -22,6 +22,8 @@ import {
   sharedPinnedTabsSchema,
   emptySharedBrowserProfiles,
   sharedBrowserProfilesSchema,
+  emptySharedOverviewSections,
+  sharedOverviewSectionsSchema,
   diffBrowserProfilesToShared,
   projectSharedBrowserProfiles,
   type SharedBrowserProfiles,
@@ -57,6 +59,10 @@ const browserProfilesExchangeSchema = Schema.Struct({
   targetRuntimeId: Schema.optional(Schema.String),
   browserProfiles: sharedBrowserProfilesSchema,
 })
+const overviewSectionsExchangeSchema = Schema.Struct({
+  targetRuntimeId: Schema.optional(Schema.String),
+  overviewSections: sharedOverviewSectionsSchema,
+})
 type Session = {
   name: string
   runtimeId: string
@@ -64,6 +70,7 @@ type Session = {
   organizationError?: string
   pinnedTabsError?: string
   browserProfilesError?: string
+  overviewSectionsError?: string
   connected: boolean
   lastSuccess: string | null
   connection: ReturnType<typeof startReplication<ScopedSettingsValue>>
@@ -229,6 +236,7 @@ export class SharedStateReplication {
                   organizationSync: true,
                   pinnedTabsSync: true,
                   browserProfilesSync: true,
+                  overviewSectionsSync: true,
                 },
                 Schema.Unknown,
                 {
@@ -245,6 +253,7 @@ export class SharedStateReplication {
                 organizationRevision: Schema.optional(Schema.String),
                 pinnedTabsRevision: Schema.optional(Schema.String),
                 browserProfilesRevision: Schema.optional(Schema.String),
+                overviewSectionsRevision: Schema.optional(Schema.String),
               }),
               result,
             )
@@ -330,6 +339,32 @@ export class SharedStateReplication {
             } catch (cause) {
               session.browserProfilesError = cause instanceof Error ? cause.message : String(cause)
             }
+            try {
+              const local = this.overviewSectionsState()
+              if (
+                identity.overviewSectionsRevision &&
+                identity.overviewSectionsRevision !== local.revision
+              ) {
+                const response = await runClientEffect(
+                  client.requestEffect(
+                    '/api/state/overview-sections',
+                    {
+                      targetRuntimeId: peer.connection.runtimeId,
+                      overviewSections: local.overviewSections,
+                    },
+                    Schema.Struct({ overviewSections: sharedOverviewSectionsSchema }),
+                    { method: 'POST', timeoutMs: 15000 },
+                  ),
+                  signal,
+                )
+                if (!signal.aborted && this.authorized(peer)) {
+                  this.defaults.mergeOverviewSections(response.overviewSections)
+                }
+              }
+              session.overviewSectionsError = undefined
+            } catch (cause) {
+              session.overviewSectionsError = cause instanceof Error ? cause.message : String(cause)
+            }
             return result
           },
           onError: (error) => {
@@ -362,6 +397,7 @@ export class SharedStateReplication {
         organizationSync: Schema.optional(Schema.Boolean),
         pinnedTabsSync: Schema.optional(Schema.Boolean),
         browserProfilesSync: Schema.optional(Schema.Boolean),
+        overviewSectionsSync: Schema.optional(Schema.Boolean),
       }),
       input,
     )
@@ -381,6 +417,9 @@ export class SharedStateReplication {
       ...(target.browserProfilesSync
         ? { browserProfilesRevision: this.browserProfilesState().revision }
         : {}),
+      ...(target.overviewSectionsSync
+        ? { overviewSectionsRevision: this.overviewSectionsState().revision }
+        : {}),
     }
   }
   private organizationState() {
@@ -398,6 +437,12 @@ export class SharedStateReplication {
       this.defaults.get().sharedBrowserProfiles ?? emptySharedBrowserProfiles()
     const revision = createHash('sha256').update(JSON.stringify(browserProfiles)).digest('hex')
     return { browserProfiles, revision }
+  }
+  private overviewSectionsState() {
+    const overviewSections =
+      this.defaults.get().sharedOverviewSections ?? emptySharedOverviewSections()
+    const revision = createHash('sha256').update(JSON.stringify(overviewSections)).digest('hex')
+    return { overviewSections, revision }
   }
   private applyBrowserProfiles(shared: SharedBrowserProfiles) {
     if (!this.preferences || !shared.entries.length) return
@@ -440,6 +485,12 @@ export class SharedStateReplication {
     const merged = this.defaults.mergeBrowserProfiles(input.browserProfiles)
     this.applyBrowserProfiles(merged)
     return { browserProfiles: merged }
+  }
+  exchangeOverviewSections(raw: unknown) {
+    const input = decode(overviewSectionsExchangeSchema, raw)
+    if (input.targetRuntimeId && input.targetRuntimeId !== this.runtimeId)
+      throw new HttpError(409, 'This state exchange targets a different runtime')
+    return { overviewSections: this.defaults.mergeOverviewSections(input.overviewSections) }
   }
   async history(key: string) {
     if (this.failure) throw new HttpError(503, this.failure)
@@ -505,6 +556,7 @@ export class SharedStateReplication {
           session.organizationError ??
           session.pinnedTabsError ??
           session.browserProfilesError ??
+          session.overviewSectionsError ??
           null,
         lastSuccess: session.lastSuccess,
       })),

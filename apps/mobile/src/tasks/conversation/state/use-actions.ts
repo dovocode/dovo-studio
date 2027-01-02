@@ -10,9 +10,11 @@ import { nativeEffect } from '../../../runtime/state/native-effect'
 import { useCallback, useEffect, useRef } from 'react'
 import { Effect } from 'effect'
 import {
-  captainResultSchema,
   conversationPageSchema,
-  isCaptain,
+  directorResultSchema,
+  directorV2Supported,
+  directorsSupported,
+  isDirector,
   type TurnSettings,
   sameTurnSettings,
   applyTurnSettings,
@@ -45,7 +47,12 @@ import * as runtimeProvider from '../../../runtime/connection/provider'
 import type { Runtime } from '../../../runtime/connection/provider'
 import { useRuntimeLiveRef, useSelectedRuntime } from '../../../runtime/connection/selector'
 import { readMobilePreferences } from '../../../runtime/preferences/app-preferences'
-import { clearMobileCaptainDraft, getMobileCaptainDraft } from '../../captains/captain-draft'
+import {
+  buildDirectorStartIntent,
+  clearMobileDirectorDraft,
+  getMobileDirectorDraft,
+  isTemporaryDirectorDraft,
+} from '../../directors/director-draft'
 import { useAction } from '../../../ui/controls/use-action'
 import { triggerImpactHaptic, triggerSelectionHaptic } from '../../../ui/haptics'
 import { composerActionHapticKind } from '../../composer/composer-haptics'
@@ -1035,33 +1042,28 @@ export function useConversationActions(task: Task, visible = true, historyLoaded
       return yield* mobileWorkflow(function* () {
         let messageAcknowledged = false
         if (stop) yield* nativeEffect(() => stop)
-        const captainDraft = firstMessage ? getMobileCaptainDraft(task.id) : null
-        const pendingCaptainStart =
+        const directorDraft = firstMessage ? getMobileDirectorDraft(task.id) : null
+        const liveRuntime = runtimeRef.current
+        const liveSnapshot = liveRuntime.snapshot
+        const pendingDirectorStart =
           firstMessage &&
           !task.bot &&
-          !isCaptain(task) &&
-          captainDraft?.enabled &&
-          snapshot?.captainsSupported === true
-            ? {
-                enabled: true as const,
-                ...(captainDraft.rules.trim() ? { rules: captainDraft.rules.trim() } : {}),
-                ...(captainDraft.wake !== 'manual' ? { wake: captainDraft.wake } : {}),
-              }
+          !isDirector(task) &&
+          directorDraft?.enabled &&
+          directorsSupported(liveSnapshot)
+            ? buildDirectorStartIntent(directorDraft, directorV2Supported(liveSnapshot))
             : undefined
-        const hosted =
-          pendingCaptainStart !== undefined &&
-          runtimeRef.current.snapshot?.workspace?.tasks?.some((item) => item.id === task.id) ===
-            true
-        if (pendingCaptainStart && hosted) {
+        const temporaryDirectorStart =
+          pendingDirectorStart !== undefined && isTemporaryDirectorDraft(liveRuntime, task.id)
+        if (pendingDirectorStart && !temporaryDirectorStart) {
           yield* callEffect(
             '/api/tasks/captain',
             {
+              ...pendingDirectorStart,
               taskId: task.id,
               enabled: true,
-              ...(pendingCaptainStart.rules ? { rules: pendingCaptainStart.rules } : {}),
-              ...(pendingCaptainStart.wake ? { wake: pendingCaptainStart.wake } : {}),
             },
-            captainResultSchema,
+            directorResultSchema,
           )
         }
         const sharedPayload = {
@@ -1079,7 +1081,9 @@ export function useConversationActions(task: Task, visible = true, historyLoaded
                 ...(task.autoProject ? { selectProject: true } : {}),
               }
             : {}),
-          ...(pendingCaptainStart && !hosted ? { captain: pendingCaptainStart } : {}),
+          ...(pendingDirectorStart && temporaryDirectorStart
+            ? { captain: pendingDirectorStart }
+            : {}),
           ...(attempt.resumeStoppedChild !== undefined
             ? { resumeStoppedChild: attempt.resumeStoppedChild }
             : {}),
@@ -1195,7 +1199,7 @@ export function useConversationActions(task: Task, visible = true, historyLoaded
           setStageIntents((current) => current.filter((intent) => intent.scope !== pendingScope))
         if (draftSync.enabled) draftSync.stop()
         yield* storedDraft.confirmEffect(attempt, clearDraft)
-        if (firstMessage) clearMobileCaptainDraft(task.id)
+        if (firstMessage) clearMobileDirectorDraft(task.id)
         if (firstMessage && !task.bot && messageAcknowledged && !snapshot?.messageSetupSupported)
           void runClientEffect(
             readEffect(

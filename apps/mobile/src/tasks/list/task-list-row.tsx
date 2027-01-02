@@ -8,9 +8,10 @@ import { HarnessIcon } from '../../agents/harness-icon'
 import { useCachedModelCatalog } from '../../agents/use-model-catalog'
 import { harnessNames } from '../creation/harness-choices'
 import {
+  directorWorkerClaim,
   hasUnreadTaskActivity,
   forgePullTarget,
-  isCaptain,
+  isDirector,
   pullRepositoryIdentity,
   pullStackLabel,
   taskPullLinks,
@@ -58,6 +59,10 @@ import { PullRequestIcon, usePullRequestColor } from '../../ui/content/pull-requ
 import { ActiveNestedSubagents } from './active-nested-subagents'
 import { DeviceLabel } from './device-label'
 import { TaskRowMenu } from './task-row-menu'
+import { useOptionalTaskListUndo } from './task-list-undo'
+import { listActiveDirectors } from '../directors/director-api'
+import { MoveToDirectorSheet } from '../directors/move-to-director-sheet'
+import { useRuntime } from '../../runtime/connection/provider'
 import { Sheet, type SheetHandle } from '../../ui/layout/sheet'
 import { pullHref } from '../../shell/source-route'
 import { TaskSwipeActions } from './task-swipe-actions'
@@ -203,6 +208,7 @@ function TaskListRowView({
   )
   const pullStatus = pulls[0] ? taskPullStatusFor(task, pulls[0].url) : undefined
   const [pullsOpen, setPullsOpen] = useState(false)
+  const [moveToDirectorOpen, setMoveToDirectorOpen] = useState(false)
   const [pullError, setPullError] = useState('')
   const pullSheet = useRef<SheetHandle>(null)
   const openPull = (url: string) => {
@@ -536,8 +542,8 @@ function TaskListRowView({
     showPinBadge && task.pinned ? (
       <Pin size={11} color={colors.muted} accessibilityLabel={uiText('Pinned')} />
     ) : null
-  const captainBadge = isCaptain(task) ? (
-    <Compass size={12} color={colors.accent} accessibilityLabel={uiText('Captain')} />
+  const captainBadge = isDirector(task) ? (
+    <Compass size={12} color={colors.accent} accessibilityLabel={uiText('Director')} />
   ) : null
   const titleText = (
     <Text
@@ -611,7 +617,7 @@ function TaskListRowView({
       text: task.title,
       dimmed: !selected && !current && !unread,
       bold: unread,
-      icon: isCaptain(task) ? (
+      icon: isDirector(task) ? (
         <Compass size={12} color={colors.accent} />
       ) : task.pinned ? (
         <Pin size={12} color={colors.muted} />
@@ -1102,15 +1108,25 @@ function TaskListRowView({
         />
       )}
       {menuOpen && !car && (
-        <TaskRowMenu
+        <TaskRowMenuWithDirector
           task={task}
+          profileId={owner.profile.id}
           runtimeIdentity={owner.runtimeIdentity}
           actions={actions}
           selected={selected}
           onSelect={commands.select ? onSelect : undefined}
           onOpen={selectionActive ? undefined : onOpen}
           onDetails={onDetails}
+          onMoveToDirector={() => setMoveToDirectorOpen(true)}
           onClose={() => setMenuOpen(false)}
+        />
+      )}
+      {moveToDirectorOpen && !car && (
+        <TaskRowMoveToDirectorSheet
+          task={task}
+          profileId={owner.profile.id}
+          runtimeIdentity={owner.runtimeIdentity}
+          onClose={() => setMoveToDirectorOpen(false)}
         />
       )}
       {pullsOpen && (
@@ -1202,6 +1218,91 @@ function TaskListRowView({
     >
       {content}
     </TaskSwipeActions>
+  )
+}
+
+function TaskRowMenuWithDirector({
+  task,
+  profileId,
+  runtimeIdentity,
+  actions,
+  selected,
+  onSelect,
+  onOpen,
+  onDetails,
+  onMoveToDirector,
+  onClose,
+}: {
+  task: RuntimeTask['task']
+  profileId: string
+  runtimeIdentity?: string
+  actions: ReturnType<typeof useTaskLifecycle>
+  selected: boolean
+  onSelect?: () => void
+  onOpen?: () => void
+  onDetails: () => void
+  onMoveToDirector: () => void
+  onClose: () => void
+}) {
+  const uiText = useInterfaceText()
+  const runtime = useRuntime()
+  const effectiveRuntimeId = runtimeIdentity ?? profileId
+  const directors =
+    !task.bot && !task.archivedAt && !task.replica && !isDirector(task)
+      ? listActiveDirectors(
+          runtime.overviews,
+          new Set([`${effectiveRuntimeId}:${task.id}`, `${profileId}:${task.id}`]),
+          [{ runtimeId: effectiveRuntimeId, profileId }],
+        )
+      : []
+  return (
+    <TaskRowMenu
+      task={task}
+      runtimeIdentity={runtimeIdentity}
+      actions={actions}
+      selected={selected}
+      onSelect={onSelect}
+      onOpen={onOpen}
+      onDetails={onDetails}
+      onMoveToDirector={directors.length > 0 ? onMoveToDirector : undefined}
+      moveToDirectorLabel={
+        directors.some((d) => d.takeoverSupported)
+          ? uiText('Move to Director')
+          : uiText('Watch in Director')
+      }
+      onClose={onClose}
+    />
+  )
+}
+
+function TaskRowMoveToDirectorSheet({
+  task,
+  profileId,
+  runtimeIdentity,
+  onClose,
+}: {
+  task: RuntimeTask['task']
+  profileId: string
+  runtimeIdentity?: string
+  onClose: () => void
+}) {
+  const taskListUndo = useOptionalTaskListUndo()
+  return (
+    <MoveToDirectorSheet
+      targets={[
+        {
+          runtimeId: runtimeIdentity ?? profileId,
+          profileId,
+          threadId: task.id,
+          title: task.title,
+          alreadyClaimed: Boolean(directorWorkerClaim(task)),
+        },
+      ]}
+      onCompleted={(undo) => {
+        taskListUndo?.showCustomUndo(undo)
+      }}
+      onClose={onClose}
+    />
   )
 }
 

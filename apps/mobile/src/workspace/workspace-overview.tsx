@@ -17,14 +17,21 @@ import {
 import { Platform, Pressable, View, useWindowDimensions } from 'react-native'
 import { router } from 'expo-router'
 import {
+  collectFieldFilterSuggestions,
+  extractUrlHostname,
   groupUnifiedWorkspaceItems,
+  hasUnviewedTaskCompletion,
   normalizeUnifiedWorkspaceSections,
   partitionBrowserTabGroups,
+  resolveTaskAgent,
   runtimeResourceKey,
   runtimeComputerName,
   threadDescendants,
+  threadOverviewItemRole,
   type BrowserTabGroupColor,
   type BrowserTabTreeRow,
+  type UnifiedSectionFilterField,
+  type UnifiedSectionGroupItem,
   type UnifiedSectionStatusFilter,
 } from '@dovo/protocol'
 import { matchesSidebarFocusFilter, type WorkHomeFocusFilter } from '@dovo/studio-core/work-home'
@@ -424,6 +431,66 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
         : [...current, tabId],
     })
   }
+  const overviewsById = useMemo(
+    () => new Map(runtime.overviews.map((overview) => [overview.profile.id, overview] as const)),
+    [runtime.overviews],
+  )
+  const describeWorkspaceItemFilterMeta = useCallback(
+    (item: WorkspaceItem): Omit<UnifiedSectionGroupItem, 'kind' | 'pinned' | 'status'> => {
+      if (item.kind === 'thread') {
+        const owner = overviewsById.get(item.runtimeId)
+        const agent = resolveTaskAgent(item.task, owner?.snapshot?.workspace.agents ?? [])
+        return {
+          project: item.repository?.name,
+          computer: owner ? runtimeComputerName(owner) : undefined,
+          title: item.title || item.task.title,
+          branch: item.task.checkoutBranch,
+          provider:
+            agent?.provider ?? item.task.harness?.provider ?? item.task.harnessHandoff?.provider,
+          role: threadOverviewItemRole(item.task),
+          hasPr: Boolean(item.task.pullRequest),
+          unread: hasUnviewedTaskCompletion(item.task),
+          offline: item.offline,
+        }
+      }
+      if (item.kind === 'browser') {
+        return {
+          project: item.linkedProject || undefined,
+          computer: item.computer,
+          title: item.title || item.tab.title,
+          url: item.tab.url,
+          domain: extractUrlHostname(item.tab.url),
+          browserGroup: item.tab.groupName,
+          offline: item.offline,
+        }
+      }
+      return {
+        project: item.repository?.name,
+        computer: item.computer,
+        title: item.title,
+        branch: item.terminal.checkoutBranch,
+        offline: item.offline,
+      }
+    },
+    [overviewsById],
+  )
+  const unifiedFilterSuggestions = useMemo(
+    () =>
+      collectFieldFilterSuggestions(allItems.map(describeWorkspaceItemFilterMeta), {
+        project: (meta) => meta.project,
+        computer: (meta) => meta.computer,
+        branch: (meta) => meta.branch,
+        provider: (meta) => meta.provider,
+        domain: (meta) => meta.domain ?? extractUrlHostname(meta.url),
+        'browser-group': (meta) => meta.browserGroup,
+      } satisfies Partial<
+        Record<
+          UnifiedSectionFilterField,
+          (meta: ReturnType<typeof describeWorkspaceItemFilterMeta>) => string | undefined
+        >
+      >),
+    [allItems, describeWorkspaceItemFilterMeta],
+  )
   const rows: Row[] = []
   if (unified) {
     const tagged = items.map((item) => ({
@@ -431,6 +498,7 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
       kind: workspaceItemUnifiedKind(item),
       pinned: item.section === 'pinned',
       status: workspaceItemUnifiedStatus(item),
+      ...describeWorkspaceItemFilterMeta(item),
     }))
     const grouped = groupUnifiedWorkspaceItems(tagged, sectionConfig, {
       groupWorking: preferences.workingSection !== false,
@@ -1058,7 +1126,12 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
           profile={unified ? tabProfile : undefined}
         />
       )}
-      {sectionsOpen && unified && <UnifiedSectionsSheet onClose={() => setSectionsOpen(false)} />}
+      {sectionsOpen && unified && (
+        <UnifiedSectionsSheet
+          onClose={() => setSectionsOpen(false)}
+          suggestions={unifiedFilterSuggestions}
+        />
+      )}
       {filtering && (
         <Sheet size="half" title={uiText('Workspace filters')} onClose={() => setFiltering(false)}>
           {unified && (

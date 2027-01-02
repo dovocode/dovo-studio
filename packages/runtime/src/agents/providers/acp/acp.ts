@@ -384,7 +384,13 @@ export function createAcpAdapter(options?: {
       const { model, reasoning, ...agentSettings } = run.agent
       const antigravity = permissionProvider === 'antigravity' ? run.agent : undefined
       const launchKey = JSON.stringify(
-        [launch, antigravity ? agentSettings : run.agent, run.tools, run.linkedDirectories],
+        [
+          launch,
+          antigravity ? agentSettings : run.agent,
+          run.tools,
+          run.coordinatorOnly,
+          run.linkedDirectories,
+        ],
         (key, value: unknown) =>
           key === 'DOVO_TASK_RUN_ID' || key === 'X-Dovo-Run-Id' ? undefined : value,
       )
@@ -1302,7 +1308,7 @@ export function createAcpAdapter(options?: {
             if (!configOptions || !option)
               throw new Error(`ACP configuration ${configId} is unavailable`)
             if (
-              (antigravity && acpPermissionModeOption(option, configId)) ||
+              ((run.coordinatorOnly || antigravity) && acpPermissionModeOption(option, configId)) ||
               (permissionProvider === 'kiro' && configId === 'autopilot') ||
               (run.agent.model && acpModelOption(configOptions)?.id === configId) ||
               (run.agent.reasoning && acpReasoningOption(configOptions)?.id === configId)

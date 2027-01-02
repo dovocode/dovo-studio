@@ -22,9 +22,9 @@ import {
   type ComposerPillToggle,
   type WorkspaceContextValue,
 } from '@dovo/studio-core'
+import { composerPillInputs } from '@dovo/studio-core/directors'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import {
-  captainCrewDecisions,
   captainCrewMembers,
   isCaptain,
   latestPlanMarkdown,
@@ -33,7 +33,6 @@ import {
   planAwaitingApproval,
   providerStartupLabel,
   responses,
-  taskInputVisible,
   taskRemoteHumanInputs,
   type PendingMessage,
   type Task,
@@ -41,7 +40,6 @@ import {
 import { useSelectedWorkspace } from '../../workspace-selector'
 import { useFleetSources } from '../../bots/orchestrator/use-orchestrator'
 import { localCaptainIdentity, toCaptainCrewSources } from '../../captains/captain-actions'
-import { CaptainDecisionList } from '../../captains/captain-decision-list'
 import { RunControls } from '../actions/run-controls'
 import { MessageQueue } from '../thread/message-queue'
 import { NativeTodos } from '../thread/native-todos'
@@ -150,6 +148,7 @@ export function ComposerActivity({
   const uiText = useInterfaceText()
   const frameRef = useRef<HTMLElement>(null)
   const panelId = useId()
+  const captainActive = isCaptain(task)
   const [toggle, setToggle] = useState<ComposerPillToggle | null>(null)
   const [selectedKind, setSelectedKind] = useState<ComposerPillKind | null>(null)
 
@@ -165,19 +164,12 @@ export function ComposerActivity({
   } = useSelectedWorkspace((store: WorkspaceContextValue) => {
     const snap = store.snapshot
     const tasks = snap?.workspace.tasks ?? []
-    const visibleQuestions = snap?.questions.length
-      ? snap.questions.filter((item) => taskInputVisible(tasks, task.id, item))
-      : []
+    const visibleQuestions = composerPillInputs(task, tasks, snap?.questions)
     const targetedQuestion = questionId
       ? visibleQuestions.find((item) => item.id === questionId)
       : (visibleQuestions.find((item) => item.prompt.blocking !== false) ?? visibleQuestions[0])
-    const visibleSecureInputs =
-      visible && snap?.secureInputs?.length
-        ? snap.secureInputs.filter((item) => taskInputVisible(tasks, task.id, item))
-        : []
-    const visibleApprovals = snap?.approvals?.length
-      ? snap.approvals.filter((item) => taskInputVisible(tasks, task.id, item))
-      : []
+    const visibleSecureInputs = visible ? composerPillInputs(task, tasks, snap?.secureInputs) : []
+    const visibleApprovals = composerPillInputs(task, tasks, snap?.approvals)
     const targetedApproval = approvalId
       ? visibleApprovals.find((item) => item.id === approvalId)
       : visibleApprovals[0]
@@ -193,7 +185,7 @@ export function ComposerActivity({
     }
   })
 
-  const remoteInputCount = taskRemoteHumanInputs(task).length
+  const remoteInputCount = captainActive ? 0 : taskRemoteHumanInputs(task).length
   const totalApprovals = approvalCount + remoteInputCount
   const hasQuestion = questionCount > 0 || Boolean(questionId)
   const hasSecureInput = secureInputCount > 0
@@ -231,7 +223,6 @@ export function ComposerActivity({
   const startedAtMs = runningTurn?.startedAt ? Date.parse(runningTurn.startedAt) : null
 
   const { sources, snapshot: fleetSnapshot, activeRuntimeId } = useFleetSources()
-  const captainActive = isCaptain(task)
   const { localRuntimeId, localComputerName, localProfileId } = useMemo(
     () => localCaptainIdentity(fleetSnapshot, activeRuntimeId, sources),
     [fleetSnapshot, activeRuntimeId, sources],
@@ -259,37 +250,14 @@ export function ComposerActivity({
       crewSources,
     ],
   )
-  const crewDecisions = useMemo(
-    () =>
-      captainActive
-        ? captainCrewDecisions({
-            captainTask: task,
-            localRuntimeId,
-            localComputerName,
-            localProfileId,
-            localSnapshot: fleetSnapshot,
-            fleetSources: crewSources,
-          })
-        : [],
-    [
-      captainActive,
-      task,
-      localRuntimeId,
-      localComputerName,
-      localProfileId,
-      fleetSnapshot,
-      crewSources,
-    ],
-  )
   const hasCrewActivity =
     captainActive &&
-    (crewDecisions.length > 0 ||
-      (captainRoster?.counts.crewRunning ?? 0) > 0 ||
-      (captainRoster?.counts.watchingTotal ?? 0) > 0)
+    ((captainRoster?.counts.crewRunning ?? 0) > 0 || (captainRoster?.counts.watchingTotal ?? 0) > 0)
 
   const model = useMemo(
     () =>
       buildComposerPillModel({
+        director: captainActive,
         question: hasQuestion
           ? {
               id: firstQuestionId || task.id,
@@ -322,12 +290,12 @@ export function ComposerActivity({
           : null,
         crew: hasCrewActivity
           ? {
-              id: `${task.id}:crew:${crewDecisions[0]?.requestId ?? captainRoster?.counts.crewRunning ?? 0}:${captainRoster?.counts.watchingTotal ?? 0}`,
+              id: `${task.id}:crew:${captainRoster?.counts.crewRunning ?? 0}:${captainRoster?.counts.watchingTotal ?? 0}`,
               running: captainRoster?.counts.crewRunning ?? 0,
-              needsInput: crewDecisions.length,
+              needsInput: 0,
               total:
                 (captainRoster?.counts.crewTotal ?? 0) + (captainRoster?.counts.watchingTotal ?? 0),
-              label: crewDecisions.length > 0 ? uiText('Crew needs you') : uiText('Crew'),
+              label: uiText('Crew'),
             }
           : null,
         status: isRunning
@@ -390,8 +358,8 @@ export function ComposerActivity({
       queueCount,
       pausedCount,
       goal,
+      captainActive,
       hasCrewActivity,
-      crewDecisions,
       captainRoster,
       uiText,
     ],
@@ -474,6 +442,7 @@ export function ComposerActivity({
         questionId={questionId}
         questionNavigation={questionNavigation}
         onUseDraft={onUseDraft}
+        ownOnly={captainActive}
       />
     ) : null
   }
@@ -484,8 +453,7 @@ export function ComposerActivity({
     (activeEntry.kind === 'question' ||
       activeEntry.kind === 'secure-input' ||
       activeEntry.kind === 'approval' ||
-      activeEntry.kind === 'plan' ||
-      (activeEntry.kind === 'crew' && crewDecisions.length > 0)),
+      activeEntry.kind === 'plan'),
   )
   const toggleOpen = () => {
     if (!model.expandable) return
@@ -561,17 +529,24 @@ export function ComposerActivity({
                   questionNavigation={questionNavigation}
                   onUseDraft={onUseDraft}
                   embedded
+                  ownOnly={captainActive}
                 />
               </div>
             )}
             {hasSecureInput && (
               <div hidden={!showSecureInputPanel}>
-                <TaskSecureInputs taskId={task.id} embedded />
+                <TaskSecureInputs taskId={task.id} embedded ownOnly={captainActive} />
               </div>
             )}
             {hasApproval && (
               <div hidden={!showApprovalPanel}>
-                <RunControls task={task} approvalId={approvalId} mode="approvals-only" embedded />
+                <RunControls
+                  task={task}
+                  approvalId={approvalId}
+                  mode="approvals-only"
+                  embedded
+                  ownOnly={captainActive}
+                />
               </div>
             )}
             {planPending && (
@@ -615,15 +590,11 @@ export function ComposerActivity({
               </div>
             )}
             {hasCrewActivity && (
-              <div hidden={!showCrewPanel} className="space-y-2">
-                {crewDecisions.length > 0 ? (
-                  <CaptainDecisionList decisions={crewDecisions} sources={sources} embedded />
-                ) : (
-                  <p className="text-xs text-muted-foreground">
-                    {captainRoster?.counts.crewRunning ?? 0} {uiText('crew running')} ·{' '}
-                    {captainRoster?.counts.watchingTotal ?? 0} {uiText('watching')}
-                  </p>
-                )}
+              <div hidden={!showCrewPanel}>
+                <p className="text-xs text-muted-foreground">
+                  {captainRoster?.counts.crewRunning ?? 0} {uiText('crew running')} ·{' '}
+                  {captainRoster?.counts.watchingTotal ?? 0} {uiText('watching')}
+                </p>
               </div>
             )}
           </div>

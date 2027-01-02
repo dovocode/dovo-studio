@@ -12,6 +12,9 @@ import {
   type SandboxMode,
 } from '@dovo/protocol'
 import type { AgentAdapter, AgentRun } from '../../execution/types.js'
+import { taskToolsServer } from '../../../agent-tools/config.js'
+import { checkedPolicyRun } from './permission-policy.js'
+import { vibeSessionOptions } from '../vibe/vibe.js'
 import { createCodexAdapter } from '../codex/codex.js'
 import { createClaudeAdapter } from '../claude/claude.js'
 import { createAcpAdapter } from '../acp/acp.js'
@@ -134,6 +137,58 @@ require('node:readline').createInterface({input:process.stdin}).on('line',line=>
     )
   return { adapter, run, messages }
 }
+it('keeps task tools on a coordinator with read-only Codex startup and turns', async () => {
+  const { adapter, run, messages } = await nativeFixture()
+  run.agent.permission = 'workspace-write'
+  const server = taskToolsServer('lead', 1234, 'token', '127.0.0.1', false, false, 'turn')
+  run.agent.resources = {
+    skills: [],
+    mcpServers: [{ ...server, envValues: { ...server.envValues, DOVO_TASK_DIRECTOR: '1' } }],
+  }
+  await adapter.run({ ...run, coordinatorOnly: true })
+  const wire = await messages()
+  expect(wire.find((m) => m.method === 'thread/start')?.params).toMatchObject({
+    sandbox: 'read-only',
+    approvalPolicy: 'never',
+    config: {
+      'features.multi_agent': false,
+      'features.shell_tool': false,
+      mcp_servers: {
+        dovo_task: {
+          tools: {
+            director_status_update: { approval_mode: 'approve' },
+            director_dispatch_wave: { approval_mode: 'approve' },
+          },
+        },
+      },
+    },
+  })
+  expect(wire.find((m) => m.method === 'turn/start')?.params).toMatchObject({
+    sandboxPolicy: { type: 'readOnly' },
+  })
+  expect(run.agent.permission).toBe('workspace-write')
+  const mismatch = await nativeFixture({ mismatch: true })
+  await expect(mismatch.adapter.run({ ...mismatch.run, coordinatorOnly: true })).rejects.toThrow(
+    'did not apply',
+  )
+  expect((await mismatch.messages()).some((m) => m.method === 'turn/start')).toBe(false)
+})
+
+it('keeps only the task server on a Vibe coordinator and narrows ACP to default', () => {
+  const run = { ...input('vibe'), coordinatorOnly: true }
+  const server = taskToolsServer('lead', 1234, 'token', '127.0.0.1', false, false, 'turn')
+  run.agent.resources = { skills: [], mcpServers: [server, { ...server, name: 'unrelated' }] }
+  expect(vibeSessionOptions(checkedPolicyRun(run, 'vibe'))).toMatchObject({
+    agent: 'plan',
+    enabledTools: ['read_file', 'grep', 'skill', 'ask_user_question'],
+    autoApprove: false,
+    mcpServers: [{ name: 'dovo_task' }],
+  })
+  const acp = input('acp')
+  acp.agent.acpMode = 'bypassPermissions'
+  expect(checkedPolicyRun({ ...acp, coordinatorOnly: true }, 'acp').agent.acpMode).toBe('default')
+})
+
 const cases: Array<[ApprovalPolicy, SandboxMode]> = (
   ['untrusted', 'on-failure', 'on-request', 'never'] as const
 ).flatMap((approval) =>

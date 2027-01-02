@@ -3231,6 +3231,20 @@ it('discards only the selected action and preserves an action appended by anothe
   expect(f.stored()).toEqual([later])
 })
 
+it('labels queued Director actions while retaining their original replay paths', async () => {
+  const paths = ['/api/tasks/captain', '/api/tasks/captain/crew', '/api/tasks/captain/wake']
+  const f = fixture(
+    paths.map((path) => ({ id: path, path, method: 'POST', input: { taskId: 'lead' } })),
+  )
+  await run(f.queue.assertEmptyEffect(connection))
+  expect(f.queue.status(connection).actions?.map((action) => action.label)).toEqual([
+    'Update Director settings',
+    'Update threads the Director watches',
+    'Ask the Director to review',
+  ])
+  expect(f.stored().map((entry) => entry.path)).toEqual(paths)
+})
+
 it('never exposes settings payloads in saved action previews and bounds message previews', async () => {
   const f = fixture([
     {

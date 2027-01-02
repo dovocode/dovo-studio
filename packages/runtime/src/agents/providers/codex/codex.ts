@@ -184,6 +184,9 @@ export function createCodexAdapter(
       // Apply before plugin/skill discovery and again when resuming saved threads.
       // These overrides belong only to this Dovo process, never the user's config.
       const providerConfig = {
+        ...(run.coordinatorOnly
+          ? { 'features.shell_tool': false, 'features.multi_agent': false }
+          : {}),
         ...(mcpServers?.[CUA_SERVER_NAME]?.enabled
           ? {
               'features.computer_use': false,

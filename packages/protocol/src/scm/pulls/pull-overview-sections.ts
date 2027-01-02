@@ -1,6 +1,18 @@
 import { Schema } from 'effect'
 import { mutableArray, mutableStruct } from '../../shared/schema.js'
-import { pullChecks, pullNeedsAttention } from './pull-presentation.js'
+import {
+  cloneSectionFilter,
+  makeSectionFilterSchema,
+  matchesSectionFilter,
+  normalizeSectionFilter,
+  sameSectionFilter,
+  sectionFilterBooleanOperators,
+  sectionFilterEnumOperators,
+  sectionFilterTextOperators,
+  type SectionFilter,
+  type SectionFilterFieldDef,
+} from '../../shared/section-filters.js'
+import { pullChecks, pullChecksPending, pullNeedsAttention } from './pull-presentation.js'
 import type { PullSummary } from './pulls.js'
 
 export const pullSectionRoles = [
@@ -45,6 +57,124 @@ export const pullSectionStatusFilterLabels: Record<PullSectionStatusFilter, stri
   any: 'Any state',
 }
 
+export const pullSectionFilterFields = [
+  'repository',
+  'label',
+  'author',
+  'title',
+  'head',
+  'base',
+  'checks',
+  'review',
+  'size',
+  'draft',
+  'stacked',
+  'has-comments',
+] as const
+export type PullSectionFilterField = (typeof pullSectionFilterFields)[number]
+
+export const pullSectionFilterFieldDefs: readonly SectionFilterFieldDef<PullSectionFilterField>[] =
+  [
+    {
+      field: 'repository',
+      label: 'Repository',
+      kind: 'text',
+      operators: sectionFilterTextOperators,
+      placeholder: 'e.g. dovo-studio',
+    },
+    {
+      field: 'label',
+      label: 'Label',
+      kind: 'text',
+      operators: sectionFilterTextOperators,
+      placeholder: 'e.g. bug, urgent',
+    },
+    {
+      field: 'author',
+      label: 'Author',
+      kind: 'text',
+      operators: sectionFilterTextOperators,
+      placeholder: 'e.g. dependabot',
+    },
+    {
+      field: 'title',
+      label: 'Title',
+      kind: 'text',
+      operators: sectionFilterTextOperators,
+      placeholder: 'e.g. feat:*',
+    },
+    {
+      field: 'head',
+      label: 'Source branch',
+      kind: 'text',
+      operators: sectionFilterTextOperators,
+      placeholder: 'e.g. release/*',
+    },
+    {
+      field: 'base',
+      label: 'Target branch',
+      kind: 'text',
+      operators: sectionFilterTextOperators,
+      placeholder: 'e.g. main',
+    },
+    {
+      field: 'checks',
+      label: 'Checks',
+      kind: 'enum',
+      operators: sectionFilterEnumOperators,
+      options: [
+        { value: 'passing', label: 'Passing' },
+        { value: 'failing', label: 'Failing' },
+        { value: 'pending', label: 'Pending' },
+        { value: 'none', label: 'None' },
+      ],
+    },
+    {
+      field: 'review',
+      label: 'Review',
+      kind: 'enum',
+      operators: sectionFilterEnumOperators,
+      options: [
+        { value: 'approved', label: 'Approved' },
+        { value: 'changes-requested', label: 'Changes requested' },
+        { value: 'review-required', label: 'Review required' },
+        { value: 'none', label: 'None' },
+      ],
+    },
+    {
+      field: 'size',
+      label: 'Size',
+      kind: 'enum',
+      operators: sectionFilterEnumOperators,
+      options: [
+        { value: 'small', label: 'Small' },
+        { value: 'medium', label: 'Medium' },
+        { value: 'large', label: 'Large' },
+      ],
+    },
+    {
+      field: 'draft',
+      label: 'Draft',
+      kind: 'boolean',
+      operators: sectionFilterBooleanOperators,
+    },
+    {
+      field: 'stacked',
+      label: 'Stacked',
+      kind: 'boolean',
+      operators: sectionFilterBooleanOperators,
+    },
+    {
+      field: 'has-comments',
+      label: 'Has comments',
+      kind: 'boolean',
+      operators: sectionFilterBooleanOperators,
+    },
+  ]
+
+export const pullSectionFilterSchema = makeSectionFilterSchema(pullSectionFilterFields)
+export type PullSectionFilter = SectionFilter<PullSectionFilterField>
+
 export const pullOverviewSectionSchema = mutableStruct({
   id: Schema.String.pipe(Schema.check(Schema.isMinLength(1))),
   name: Schema.String.pipe(Schema.check(Schema.isMinLength(1))),
@@ -57,6 +187,7 @@ export const pullOverviewSectionSchema = mutableStruct({
   ),
   status: Schema.Literals(pullSectionStatusFilters),
   enabled: Schema.Boolean,
+  filter: Schema.optional(pullSectionFilterSchema),
 })
 export type PullOverviewSection = Schema.Schema.Type<typeof pullOverviewSectionSchema>
 
@@ -258,15 +389,55 @@ export function pullMatchesSectionStatus(
   }
 }
 
+export function pullCheckCategory(pull: PullSummary): 'passing' | 'failing' | 'pending' | 'none' {
+  const tone = pullChecks(pull).tone
+  if (tone === 'positive') return 'passing'
+  if (tone === 'danger') return 'failing'
+  if (pullChecksPending(pull)) return 'pending'
+  return 'none'
+}
+
+export function pullReviewCategory(
+  pull: PullSummary,
+): 'approved' | 'changes-requested' | 'review-required' | 'none' {
+  switch ((pull.reviewDecision ?? '').toUpperCase()) {
+    case 'APPROVED':
+    case 'APPROVED_WITH_SUGGESTIONS':
+      return 'approved'
+    case 'CHANGES_REQUESTED':
+    case 'WAITING_FOR_AUTHOR':
+      return 'changes-requested'
+    case 'REVIEW_REQUIRED':
+      return 'review-required'
+    default:
+      return 'none'
+  }
+}
+
+export function pullDiffSizeCategory(pull: PullSummary): 'small' | 'medium' | 'large' | undefined {
+  if (pull.additions == null && pull.deletions == null) return undefined
+  const total = (pull.additions ?? 0) + (pull.deletions ?? 0)
+  if (total <= 100) return 'small'
+  if (total <= 500) return 'medium'
+  return 'large'
+}
+
 export function clonePullOverviewSections(
   config: PullOverviewSectionsConfig = defaultPullOverviewSections,
 ): PullOverviewSectionsConfig {
   return {
     pinAllOnTop: config.pinAllOnTop,
-    sections: config.sections.map((section) => ({
-      ...section,
-      roles: [...section.roles],
-    })),
+    sections: config.sections.map((section) => {
+      const filter = cloneSectionFilter(section.filter)
+      return {
+        id: section.id,
+        name: section.name,
+        roles: [...section.roles],
+        status: section.status,
+        enabled: section.enabled,
+        ...(filter ? { filter } : {}),
+      }
+    }),
   }
 }
 
@@ -286,12 +457,14 @@ export function normalizePullOverviewSections(
     )
     if (!id || !name || seen.has(id) || roles.length === 0) continue
     seen.add(id)
+    const filter = normalizeSectionFilter(section.filter, pullSectionFilterFieldDefs)
     sections.push({
       id,
       name,
       roles,
       status: pullSectionStatusFilters.includes(section.status) ? section.status : 'all',
       enabled: Boolean(section.enabled),
+      ...(filter ? { filter } : {}),
     })
   }
   if (sections.length === 0) {
@@ -317,6 +490,7 @@ export function samePullOverviewSections(
       section.name === other.name &&
       section.status === other.status &&
       section.enabled === other.enabled &&
+      sameSectionFilter(section.filter, other.filter) &&
       section.roles.length === other.roles.length &&
       section.roles.every((role, roleIndex) => role === other.roles[roleIndex])
     )
@@ -353,12 +527,17 @@ export function updatePullOverviewSection(
         ? [...new Set(patch.roles)].filter((role) => pullSectionRoles.includes(role))
         : section.roles
     if (!nextName || nextRoles.length === 0) return section
+    const nextFilter =
+      'filter' in patch
+        ? normalizeSectionFilter(patch.filter, pullSectionFilterFieldDefs)
+        : cloneSectionFilter(section.filter)
     return {
       id: section.id,
       name: nextName,
       roles: nextRoles,
       status: patch.status ?? section.status,
       enabled: patch.enabled ?? section.enabled,
+      ...(nextFilter ? { filter: nextFilter } : {}),
     }
   })
   return { ...config, sections }
@@ -387,17 +566,20 @@ export function addPullOverviewSection(
     name: string
     roles: readonly PullSectionRole[]
     status: PullSectionStatusFilter
+    filter?: PullSectionFilter
   },
 ): PullOverviewSectionsConfig {
   const name = input.name.trim()
   const roles = [...new Set(input.roles)].filter((role) => pullSectionRoles.includes(role))
   if (!name || roles.length === 0) return config
+  const filter = normalizeSectionFilter(input.filter, pullSectionFilterFieldDefs)
   const section: PullOverviewSection = {
     id: createUniquePullSectionId(config.sections, name),
     name,
     roles,
     status: pullSectionStatusFilters.includes(input.status) ? input.status : 'all',
     enabled: true,
+    ...(filter ? { filter } : {}),
   }
   const sections = [...config.sections]
   const closedIndex = sections.findIndex(
@@ -435,6 +617,7 @@ export function applyPullOverviewPreset(
 export type PullOverviewItemMeta = {
   pull: PullSummary
   pinned: boolean
+  repository?: string
 }
 
 export type PullOverviewSectionGroup<T> = {
@@ -446,10 +629,36 @@ export type PullOverviewSectionGroup<T> = {
   items: T[]
 }
 
-function matchesPullOverviewSection(section: PullOverviewSection, pull: PullSummary): boolean {
+function matchesPullOverviewSectionFilter(
+  filter: PullSectionFilter | undefined,
+  meta: PullOverviewItemMeta,
+): boolean {
+  if (!filter || filter.rules.length === 0) return true
+  const { pull } = meta
+  return matchesSectionFilter(filter, {
+    repository: meta.repository,
+    label: pull.labels,
+    author: pull.author,
+    title: pull.title,
+    head: pull.head,
+    base: pull.base,
+    checks: pullCheckCategory(pull),
+    review: pullReviewCategory(pull),
+    size: pullDiffSizeCategory(pull),
+    draft: pull.draft,
+    stacked: Boolean(pull.stack),
+    'has-comments': (pull.commentCount ?? 0) > 0,
+  })
+}
+
+function matchesPullOverviewSection(
+  section: PullOverviewSection,
+  meta: PullOverviewItemMeta,
+): boolean {
   if (!section.enabled) return false
-  if (!section.roles.some((role) => pullMatchesSectionRole(pull, role))) return false
-  return pullMatchesSectionStatus(pull, section.status)
+  if (!section.roles.some((role) => pullMatchesSectionRole(meta.pull, role))) return false
+  if (!pullMatchesSectionStatus(meta.pull, section.status)) return false
+  return matchesPullOverviewSectionFilter(section.filter, meta)
 }
 
 function sortPinnedFirst<T>(
@@ -506,7 +715,7 @@ export function groupPullOverviewItems<T>(
 
   for (const entry of pool) {
     const match = normalized.sections.find((section) =>
-      matchesPullOverviewSection(section, entry.meta.pull),
+      matchesPullOverviewSection(section, entry.meta),
     )
     if (match) {
       buckets.get(match.id)?.push(entry)

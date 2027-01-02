@@ -12,6 +12,8 @@ import { hashSecret, newSecret } from './devices.js'
 
 export type RunSkill = { name: string; description: string; content: string; sourcePath?: string }
 export interface RunPolicy {
+  readonly coordinatorOnly?: boolean
+  readonly director?: boolean
   codeDirectories?: {
     cwd: string
     linked: Array<{ id: string; repositoryId: string; path: string; access: 'read-only' | 'edit' }>

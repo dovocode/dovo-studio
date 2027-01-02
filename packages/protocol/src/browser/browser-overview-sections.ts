@@ -2,6 +2,18 @@ import { Schema } from 'effect'
 import { isPrivateBrowserProfile } from '../runtime/previews/browser-profiles.js'
 import type { BrowserTabCategory } from '../runtime/previews/browser-tab-lifecycle.js'
 import { mutableArray, mutableStruct } from '../shared/schema.js'
+import {
+  cloneSectionFilter,
+  extractUrlHostname,
+  makeSectionFilterSchema,
+  matchesSectionFilter,
+  normalizeSectionFilter,
+  sameSectionFilter,
+  sectionFilterBooleanOperators,
+  sectionFilterTextOperators,
+  type SectionFilter,
+  type SectionFilterFieldDef,
+} from '../shared/section-filters.js'
 
 export const browserSectionItemKinds = ['local', 'remote', 'thread', 'private'] as const
 export type BrowserSectionItemKind = (typeof browserSectionItemKinds)[number]
@@ -23,6 +35,87 @@ export const browserSectionStatusFilterLabels: Record<BrowserSectionStatusFilter
   all: 'All statuses',
 }
 
+export const browserSectionFilterFields = [
+  'domain',
+  'url',
+  'title',
+  'profile',
+  'group',
+  'computer',
+  'project',
+  'has-thread',
+  'has-group',
+] as const
+export type BrowserSectionFilterField = (typeof browserSectionFilterFields)[number]
+
+export const browserSectionFilterFieldDefs: readonly SectionFilterFieldDef<BrowserSectionFilterField>[] =
+  [
+    {
+      field: 'domain',
+      label: 'Domain',
+      kind: 'text',
+      operators: sectionFilterTextOperators,
+      placeholder: 'e.g. *.github.com',
+    },
+    {
+      field: 'url',
+      label: 'URL',
+      kind: 'text',
+      operators: sectionFilterTextOperators,
+      placeholder: 'e.g. */pull/*',
+    },
+    {
+      field: 'title',
+      label: 'Title',
+      kind: 'text',
+      operators: sectionFilterTextOperators,
+      placeholder: 'e.g. Dashboard',
+    },
+    {
+      field: 'profile',
+      label: 'Profile',
+      kind: 'text',
+      operators: sectionFilterTextOperators,
+      placeholder: 'e.g. Work',
+    },
+    {
+      field: 'group',
+      label: 'Tab group',
+      kind: 'text',
+      operators: sectionFilterTextOperators,
+      placeholder: 'e.g. Docs',
+    },
+    {
+      field: 'computer',
+      label: 'Computer',
+      kind: 'text',
+      operators: sectionFilterTextOperators,
+      placeholder: 'e.g. MacBook',
+    },
+    {
+      field: 'project',
+      label: 'Project',
+      kind: 'text',
+      operators: sectionFilterTextOperators,
+      placeholder: 'e.g. dovo-studio',
+    },
+    {
+      field: 'has-thread',
+      label: 'Linked to thread',
+      kind: 'boolean',
+      operators: sectionFilterBooleanOperators,
+    },
+    {
+      field: 'has-group',
+      label: 'In tab group',
+      kind: 'boolean',
+      operators: sectionFilterBooleanOperators,
+    },
+  ]
+
+export const browserSectionFilterSchema = makeSectionFilterSchema(browserSectionFilterFields)
+export type BrowserSectionFilter = SectionFilter<BrowserSectionFilterField>
+
 export const browserOverviewSectionSchema = mutableStruct({
   id: Schema.String.pipe(Schema.check(Schema.isMinLength(1))),
   name: Schema.String.pipe(Schema.check(Schema.isMinLength(1))),
@@ -35,6 +128,7 @@ export const browserOverviewSectionSchema = mutableStruct({
   ),
   status: Schema.Literals(browserSectionStatusFilters),
   enabled: Schema.Boolean,
+  filter: Schema.optional(browserSectionFilterSchema),
 })
 export type BrowserOverviewSection = Schema.Schema.Type<typeof browserOverviewSectionSchema>
 
@@ -146,10 +240,17 @@ export function cloneBrowserOverviewSections(
 ): BrowserOverviewSectionsConfig {
   return {
     pinAllOnTop: config.pinAllOnTop,
-    sections: config.sections.map((section) => ({
-      ...section,
-      kinds: [...section.kinds],
-    })),
+    sections: config.sections.map((section) => {
+      const filter = cloneSectionFilter(section.filter)
+      return {
+        id: section.id,
+        name: section.name,
+        kinds: [...section.kinds],
+        status: section.status,
+        enabled: section.enabled,
+        ...(filter ? { filter } : {}),
+      }
+    }),
   }
 }
 
@@ -169,12 +270,14 @@ export function normalizeBrowserOverviewSections(
     )
     if (!id || !name || seen.has(id) || kinds.length === 0) continue
     seen.add(id)
+    const filter = normalizeSectionFilter(section.filter, browserSectionFilterFieldDefs)
     sections.push({
       id,
       name,
       kinds,
       status: browserSectionStatusFilters.includes(section.status) ? section.status : 'active',
       enabled: Boolean(section.enabled),
+      ...(filter ? { filter } : {}),
     })
   }
   if (sections.length === 0) {
@@ -200,6 +303,7 @@ export function sameBrowserOverviewSections(
       section.name === other.name &&
       section.status === other.status &&
       section.enabled === other.enabled &&
+      sameSectionFilter(section.filter, other.filter) &&
       section.kinds.length === other.kinds.length &&
       section.kinds.every((kind, kindIndex) => kind === other.kinds[kindIndex])
     )
@@ -236,12 +340,17 @@ export function updateBrowserOverviewSection(
         ? [...new Set(patch.kinds)].filter((kind) => browserSectionItemKinds.includes(kind))
         : section.kinds
     if (!nextName || nextKinds.length === 0) return section
+    const nextFilter =
+      'filter' in patch
+        ? normalizeSectionFilter(patch.filter, browserSectionFilterFieldDefs)
+        : cloneSectionFilter(section.filter)
     return {
       id: section.id,
       name: nextName,
       kinds: nextKinds,
       status: patch.status ?? section.status,
       enabled: patch.enabled ?? section.enabled,
+      ...(nextFilter ? { filter: nextFilter } : {}),
     }
   })
   return { ...config, sections }
@@ -273,17 +382,20 @@ export function addBrowserOverviewSection(
     name: string
     kinds: readonly BrowserSectionItemKind[]
     status: BrowserSectionStatusFilter
+    filter?: BrowserSectionFilter
   },
 ): BrowserOverviewSectionsConfig {
   const name = input.name.trim()
   const kinds = [...new Set(input.kinds)].filter((kind) => browserSectionItemKinds.includes(kind))
   if (!name || kinds.length === 0) return config
+  const filter = normalizeSectionFilter(input.filter, browserSectionFilterFieldDefs)
   const section: BrowserOverviewSection = {
     id: createUniqueBrowserSectionId(config.sections, name),
     name,
     kinds,
     status: browserSectionStatusFilters.includes(input.status) ? input.status : 'active',
     enabled: true,
+    ...(filter ? { filter } : {}),
   }
   const sections = [...config.sections]
   const snoozedIndex = sections.findIndex(
@@ -323,6 +435,15 @@ export type BrowserOverviewItemMeta = {
   kind: BrowserSectionItemKind
   status: BrowserTabCategory
   pinned: boolean
+  domain?: string
+  url?: string
+  title?: string
+  profile?: string
+  group?: string
+  computer?: string
+  project?: string
+  hasThread?: boolean
+  hasGroup?: boolean
 }
 
 export type BrowserOverviewSectionGroup<T> = {
@@ -334,14 +455,33 @@ export type BrowserOverviewSectionGroup<T> = {
   items: T[]
 }
 
+function matchesBrowserOverviewSectionFilter(
+  filter: BrowserSectionFilter | undefined,
+  meta: BrowserOverviewItemMeta,
+): boolean {
+  if (!filter || filter.rules.length === 0) return true
+  const domain = meta.domain ?? extractUrlHostname(meta.url)
+  return matchesSectionFilter(filter, {
+    domain,
+    url: meta.url,
+    title: meta.title,
+    profile: meta.profile,
+    group: meta.group,
+    computer: meta.computer,
+    project: meta.project,
+    'has-thread': meta.hasThread ?? meta.kind === 'thread',
+    'has-group': meta.hasGroup ?? Boolean(meta.group?.trim()),
+  })
+}
+
 function matchesBrowserOverviewSection(
   section: BrowserOverviewSection,
   meta: BrowserOverviewItemMeta,
 ): boolean {
   if (!section.enabled) return false
   if (!section.kinds.includes(meta.kind)) return false
-  if (section.status === 'all') return true
-  return section.status === meta.status
+  if (section.status !== 'all' && section.status !== meta.status) return false
+  return matchesBrowserOverviewSectionFilter(section.filter, meta)
 }
 
 function sortPinnedFirst<T>(

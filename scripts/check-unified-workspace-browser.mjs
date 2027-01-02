@@ -418,7 +418,7 @@ try {
     )
     window.refresh()
   })
-  await page.getByRole('region', { name: 'Captains workspace items', exact: true }).waitFor()
+  await page.getByRole('region', { name: 'Directors workspace items', exact: true }).waitFor()
   const sectionIds = () =>
     page
       .getByRole('complementary')
@@ -431,7 +431,7 @@ try {
   )
   assert.deepEqual(
     await page
-      .getByRole('region', { name: 'Captains workspace items', exact: true })
+      .getByRole('region', { name: 'Directors workspace items', exact: true })
       .locator('[data-workspace-kind]')
       .evaluateAll((rows) => rows.map((row) => row.getAttribute('aria-label'))),
     ['Thread: Release Captain'],

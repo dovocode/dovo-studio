@@ -11,10 +11,13 @@ export function TurnWork({
   startup,
   children,
   reveal = false,
+  calm = false,
 }: {
   turn?: TaskTurn
   startup?: string
   reveal?: boolean
+  /** Shows only answers. Work stays folded, and its heading shows only when a turn went wrong. */
+  calm?: boolean
   children: (open: boolean, header: ReactNode) => ReactNode
 }) {
   const [expanded, setExpanded] = useTurnDisclosure(turn ? `work:${turn.id}` : undefined)
@@ -34,7 +37,7 @@ export function TurnWork({
       setExpanded(true)
     }
   }, [turn?.status, expanded, setExpanded])
-  const open = reveal || (expanded ?? turn?.status !== 'completed')
+  const open = reveal || (expanded ?? (!calm && turn?.status !== 'completed'))
   if (!turn) return children(open, undefined)
   const label =
     turn.status === 'running' || turn.status === 'completed' ? (
@@ -44,7 +47,8 @@ export function TurnWork({
     ) : (
       'Turn stopped'
     )
-  const header = (
+  const quiet = calm && (turn.status === 'running' || turn.status === 'completed')
+  const header = quiet ? undefined : (
     <Button
       variant="ghost"
       size="sm"

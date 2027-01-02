@@ -56,7 +56,16 @@ type GroupNotice = {
   undo: readonly ThreadGroupChange[]
   retry: boolean
 }
-type Notice = ({ kind: 'thread' } & ThreadNotice) | ({ kind: 'group' } & GroupNotice)
+type CustomNotice = {
+  title: string
+  message: string
+  undo: () => Promise<void>
+  retry: boolean
+}
+type Notice =
+  | ({ kind: 'thread' } & ThreadNotice)
+  | ({ kind: 'group' } & GroupNotice)
+  | ({ kind: 'custom' } & CustomNotice)
 type UndoContext = {
   busy: boolean
   run: (action: TaskListAction, task: Task, profile: RuntimeProfile, until?: string) => void
@@ -66,6 +75,7 @@ type UndoContext = {
     members: readonly RuntimeTask[],
     until?: string,
   ) => void
+  showCustomUndo: (payload: { title: string; message: string; undo: () => Promise<void> }) => void
 }
 const Context = createContext<UndoContext | null>(null)
 
@@ -127,7 +137,7 @@ export function TaskListUndoProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!notice) return
-    if (notice.kind === 'group') {
+    if (notice.kind === 'group' || notice.kind === 'custom') {
       AccessibilityInfo.announceForAccessibility([notice.title, notice.message].join(' ').trim())
       if (notice.retry) return
       const timeout = setTimeout(() => setNotice(null), 15_000)
@@ -280,9 +290,45 @@ export function TaskListUndoProvider({ children }: { children: ReactNode }) {
     [uiText, writeGroup],
   )
 
+  const showCustomUndo = useCallback<UndoContext['showCustomUndo']>((payload) => {
+    setNotice({
+      kind: 'custom',
+      title: payload.title,
+      message: payload.message,
+      undo: payload.undo,
+      retry: false,
+    })
+  }, [])
+
+  const undoCustom = useCallback(
+    (selected: CustomNotice) => {
+      if (inFlight.current) return
+      inFlight.current = true
+      setBusy(true)
+      void selected
+        .undo()
+        .then(() => setNotice(null))
+        .catch((error: unknown) =>
+          setNotice({
+            kind: 'custom',
+            title: selected.title,
+            message: userErrorMessage(error, uiText),
+            undo: selected.undo,
+            retry: true,
+          }),
+        )
+        .finally(() => {
+          inFlight.current = false
+          setBusy(false)
+        })
+    },
+    [uiText],
+  )
+
   const undo = useCallback(() => {
     if (!notice || inFlight.current) return
     if (notice.kind === 'group') return undoGroup(notice)
+    if (notice.kind === 'custom') return undoCustom(notice)
     const selected = notice
     inFlight.current = true
     setBusy(true)
@@ -327,17 +373,25 @@ export function TaskListUndoProvider({ children }: { children: ReactNode }) {
         setBusy(false)
       }
     })()
-  }, [notice, readRuntime, refreshRuntime, uiText, undoGroup])
-  const context = useMemo(() => ({ busy, run, runGroup }), [busy, run, runGroup])
+  }, [notice, readRuntime, refreshRuntime, uiText, undoGroup, undoCustom])
+  const context = useMemo(
+    () => ({ busy, run, runGroup, showCustomUndo }),
+    [busy, run, runGroup, showCustomUndo],
+  )
 
   const canUndo =
     notice &&
     (notice.kind === 'group'
       ? !!notice.undo.length
-      : ['available', 'pending-offline', 'failed'].includes(notice.intent.status))
-  const retrying = notice?.kind === 'group' ? notice.retry : notice?.intent.status !== 'available'
+      : notice.kind === 'custom'
+        ? true
+        : ['available', 'pending-offline', 'failed'].includes(notice.intent.status))
+  const retrying =
+    notice?.kind === 'group' || notice?.kind === 'custom'
+      ? notice.retry
+      : notice?.intent.status !== 'available'
   const title =
-    notice?.kind === 'group'
+    notice?.kind === 'group' || notice?.kind === 'custom'
       ? notice.title
       : notice &&
         `${notice.intent.title} ${notice.intent.action === 'settle' ? uiText('settled') : uiText('snoozed')}`
@@ -346,7 +400,7 @@ export function TaskListUndoProvider({ children }: { children: ReactNode }) {
       ? uiText('{value0} reconnected. Tap Retry undo to restore.', {
           value0: notice.intent.ownerComputerName,
         })
-      : notice?.kind === 'group'
+      : notice?.kind === 'group' || notice?.kind === 'custom'
         ? notice.message
         : notice?.intent.message
 
@@ -383,7 +437,7 @@ export function TaskListUndoProvider({ children }: { children: ReactNode }) {
               accessibilityLabel={
                 retrying
                   ? uiText('Retry undo')
-                  : notice.kind === 'group'
+                  : notice.kind === 'group' || notice.kind === 'custom'
                     ? uiText('Undo')
                     : uiText('Undo {value0}', { value0: notice.intent.action })
               }
@@ -424,4 +478,8 @@ export function useTaskListUndo() {
   const value = useContext(Context)
   if (!value) throw new Error('TaskListUndoProvider required')
   return value
+}
+
+export function useOptionalTaskListUndo() {
+  return useContext(Context)
 }

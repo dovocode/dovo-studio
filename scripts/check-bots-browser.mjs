@@ -150,6 +150,7 @@ mocks['../../dialogs/saved-prompts-dialog'] =
 // The normal approval and question controls, reduced to what attention navigation focuses.
 mocks['../chat/actions/run-controls'] =
   `import {useWorkspace,taskInputVisible} from '@dovo/studio-core';export const RunControls=({task})=>{const {snapshot,workspace}=useWorkspace();return snapshot.approvals.some(a=>taskInputVisible(workspace.tasks,task.id,a))?<div data-human-input="approval" data-human-input-task={task.id}><button>Approve in {task.id}</button></div>:null};`
+mocks['../directors/director-requests'] = 'export const DirectorRequests=()=>null;'
 mocks['../chat/thread/task-questions'] =
   `import {useWorkspace,taskInputVisible} from '@dovo/studio-core';export const TaskQuestions=({taskId})=>{const {snapshot,workspace}=useWorkspace();return snapshot.questions.some(q=>taskInputVisible(workspace.tasks,taskId,q))?<div data-human-input="question" data-human-input-task={taskId}><textarea aria-label={'Answer in '+taskId}/></div>:null};`
 for (const name of ['ComposerHarnessControls', 'TurnModelControls'])

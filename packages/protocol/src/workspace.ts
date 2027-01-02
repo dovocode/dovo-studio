@@ -20,7 +20,7 @@ import { minValue, maxValue, refine, urlSchema, isoDateTime } from './shared/sch
 import { subagentSchema } from './conversation/workflow/subagents.js'
 import { agentSecretReferencesSchema } from './tasks/secret-references.js'
 import { botSchema } from './tasks/bots.js'
-import { captainSchema } from './tasks/captain-schema.js'
+import { captainSchema, directorClaimSchema } from './tasks/captain-schema.js'
 import { spendPauseSchema } from './tasks/spend-limit.js'
 import { taskDecisionDeckPauseSchema } from './tasks/decision-deck.js'
 import { threadGroupedParentSchema } from './tasks/thread-groups.js'
@@ -1162,9 +1162,10 @@ export const taskSchema = mutableStruct({
   ),
   /** Runtime-owned persistent assistant identity. Present only on a Bot's coordinator thread. */
   bot: Schema.optional(botSchema),
-  /** Runtime-owned Captain coordination posture. Once created, demotion sets `enabled: false`
-   * rather than removing the field so older sync clients stay compatible. */
+  /** Runtime-owned Director record. Demotion keeps the key and sets `enabled: false` for older clients. */
   captain: Schema.optional(captainSchema),
+  /** Runtime-owned worker claim. Subthread promotion leaves this independent link intact. */
+  directorClaim: Schema.optional(directorClaimSchema),
   /** Runtime-owned new-thread actions prepared by this thread's agent. */
   threadActions: Schema.optional(maxValue(mutableArray(threadActionSchema), maxThreadActions)),
   id: Schema.String,

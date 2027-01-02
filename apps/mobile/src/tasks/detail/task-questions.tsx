@@ -12,7 +12,8 @@ import {
   type PendingQuestion,
   type QuestionAttachments as AnswerFiles,
 } from '@dovo/protocol'
-import { taskInputOwner, taskInputVisible, taskRemoteHumanInputs } from '@dovo/protocol'
+import { taskInputOwner, taskRemoteHumanInputs } from '@dovo/protocol'
+import { isComposerActivityInputVisible } from '../directors/director-api'
 import { remoteNotificationInputId } from '../../notifications/target'
 import { runtimeComputerName } from '@dovo/protocol'
 import { mobileWorkflow } from '../../runtime/state/native-effect'
@@ -58,14 +59,13 @@ export function TaskQuestions({
   } = useSelectedRuntime(runtimeProvider, (runtime) => {
     const snap = runtime.snapshot
     const tasks = snap?.workspace.tasks ?? []
+    const foundTask = tasks.find((item) => item.id === taskId)
     const visibleQuestions = snap?.questions.length
-      ? snap.questions.filter((q) => taskInputVisible(tasks, taskId, q))
+      ? snap.questions.filter((q) => isComposerActivityInputVisible(snap, foundTask, q, taskId))
       : []
     const foundPending = questionId
       ? visibleQuestions.find((q) => q.id === questionId)
       : (visibleQuestions.find((q) => q.prompt.blocking !== false) ?? visibleQuestions[0])
-    const foundTask =
-      foundPending || questionId ? tasks.find((item) => item.id === taskId) : undefined
     const project = foundPending
       ? snap?.workspace.repositories.find((repo) => repo.id === foundTask?.repositoryId)?.name
       : undefined
@@ -387,19 +387,20 @@ function RecoveredAnswers({ taskId, pendingIds }: { taskId: string; pendingIds: 
     useSelectedRuntime(runtimeProvider, (runtime) => {
       const snap = runtime.snapshot
       const tasks = snap?.workspace.tasks ?? []
+      const ownerTask = hasSaved ? tasks.find((task) => task.id === taskId) : undefined
       return {
         profile: runtime.profile,
         connected: runtime.connected,
         callEffect: runtime.callEffect,
         legacyDraftRuntimeId: runtime.legacyDraftRuntimeId,
-        parentTitle: hasSaved ? tasks.find((task) => task.id === taskId)?.title : undefined,
+        parentTitle: ownerTask?.title,
         childEntriesKey:
           hasSaved && snap
             ? saved
                 .filter(
                   (entry) =>
                     entry.request.taskId !== taskId &&
-                    taskInputVisible(tasks, taskId, entry.request),
+                    isComposerActivityInputVisible(snap, ownerTask, entry.request, taskId),
                 )
                 .map((entry) => entry.request.id)
                 .join('\0')

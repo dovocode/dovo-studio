@@ -266,7 +266,9 @@ export function AgentEditor({
               )}
               {(step === 1 || !creating) && (
                 <section className={inline ? 'divide-y divide-border-hairline' : 'space-y-4'}>
-                  {!creating && !inline && <h3 className="text-sm font-semibold">Profile</h3>}
+                  {!creating && !inline && (
+                    <h3 className="text-sm font-semibold">{uiText('Profile')}</h3>
+                  )}
                   <div className={inline ? 'px-5 py-3' : undefined}>
                     <FormField layout="settings" label={uiText('Name')}>
                       <Input

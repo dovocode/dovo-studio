@@ -39,13 +39,16 @@ import {
   emptySharedOrganizations,
   emptySharedPinnedTabs,
   emptySharedBrowserProfiles,
+  emptySharedOverviewSections,
   mergeSharedOrganizations,
   mergeSharedPinnedTabs,
   mergeSharedBrowserProfiles,
+  mergeSharedOverviewSections,
   mergeSharedSettings,
   sharedOrganizationsSchema,
   sharedPinnedTabsSchema,
   sharedBrowserProfilesSchema,
+  sharedOverviewSectionsSchema,
   sharedSettingsSchema,
 } from '@dovo/protocol'
 import { nerdFontFamily, terminalFontSizeSchema } from '@dovo/studio-core/fonts'
@@ -113,6 +116,7 @@ export const mobilePreferencesSchema = mutableStruct({
   autoSyncPinnedTabs: Schema.Boolean,
   sharedBrowserProfiles: sharedBrowserProfilesSchema,
   autoSyncBrowserProfiles: Schema.Boolean,
+  sharedOverviewSections: sharedOverviewSectionsSchema,
   globalModelPreferencesUpdatedAt: Schema.Number,
   globalModelPreferences: Schema.NullOr(modelPreferencesSchema),
   globalAgentPresets: mutableArray(agentPresetSchema),
@@ -254,6 +258,7 @@ export const defaultMobilePreferences: MobilePreferences = {
   autoSyncPinnedTabs: true,
   sharedBrowserProfiles: emptySharedBrowserProfiles(),
   autoSyncBrowserProfiles: true,
+  sharedOverviewSections: emptySharedOverviewSections(),
   globalModelPreferencesUpdatedAt: 0,
   globalModelPreferences: null,
   globalAgentPresets: [],
@@ -450,6 +455,10 @@ export function loadMobilePreferences(): Promise<void> {
             sharedBrowserProfiles: mergeSharedBrowserProfiles(
               restored.sharedBrowserProfiles,
               edits.sharedBrowserProfiles ?? emptySharedBrowserProfiles(),
+            ),
+            sharedOverviewSections: mergeSharedOverviewSections(
+              restored.sharedOverviewSections,
+              edits.sharedOverviewSections ?? emptySharedOverviewSections(),
             ),
           }
         : restored

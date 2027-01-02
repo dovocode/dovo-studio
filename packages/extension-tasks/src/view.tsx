@@ -157,7 +157,9 @@ import {
 import type { TaskSearchMode } from './dialogs/task-search-dialog'
 import { collectLocalStartupDraftEntries } from './dialogs/task-search-dialog'
 import { StartupDraft, type StartupLaunch } from './task-creation/startup-draft'
-import { armNextStartupCaptain } from './captains/captain-draft'
+import { directorV2Supported } from './captains/captain-actions'
+import { DirectorMoveHost } from './directors/move-to-director'
+import { NewDirectorDialog } from './directors/new-director-dialog'
 import {
   BringBackButton,
   DiscardSideDraft,
@@ -1180,6 +1182,7 @@ export default function TasksView({
     })
   }
   const [draftVersion, setDraftVersion] = useApplicationState(0)
+  const [newDirectorOpen, setNewDirectorOpen] = useState(false)
   const newThread = useCommittedCallback(() => {
     if (busy) return
     if (needsComputer) {
@@ -1207,11 +1210,9 @@ export default function TasksView({
         ? [
             registerCommand({
               id: 'tasks.new-captain',
-              title: uiText('New Captain'),
-              run: () => {
-                armNextStartupCaptain()
-                newThread()
-              },
+              title: uiText('New Director'),
+              aliases: ['captain'],
+              run: () => setNewDirectorOpen(true),
             }),
           ]
         : []),
@@ -2769,7 +2770,7 @@ export default function TasksView({
                     <Suspense fallback={<PaneSkeleton label="Loading brief" />}>
                       <BriefPane
                         key={`${threadKey}:brief`}
-                        briefId={task.briefId}
+                        briefId={task.captain?.briefId ?? task.briefId}
                         repositoryId={task.repositoryId}
                         taskId={task.id}
                         onClose={compact ? () => selectSurface('chat', true) : undefined}
@@ -2815,6 +2816,11 @@ export default function TasksView({
                             id: randomUUID(),
                             text,
                           })
+                          if (compact) selectSurface('chat', true)
+                        }}
+                        onOpenBeside={(childId) => openSideThread(threadKey, childId)}
+                        onOpenPull={(url) => void openPullPreview(task, url)}
+                        onShowRequests={() => {
                           if (compact) selectSurface('chat', true)
                         }}
                       />
@@ -3367,6 +3373,15 @@ export default function TasksView({
           />
         </DialogContent>
       </Dialog>
+      <DirectorMoveHost />
+      <NewDirectorDialog
+        open={newDirectorOpen}
+        onOpenChange={setNewDirectorOpen}
+        onContinue={newThread}
+        busy={busy}
+        v2={directorV2Supported(snapshot)}
+        agents={workspace.agents}
+      />
       <TaskViewDialogs
         searching={searching}
         allEntries={allEntries}

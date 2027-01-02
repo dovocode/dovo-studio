@@ -351,6 +351,7 @@ export async function routedStudioTool(
             part,
             command,
             policy: forwardedPolicy,
+            crew: policy?.crew,
             caller,
           },
           Schema.Unknown,

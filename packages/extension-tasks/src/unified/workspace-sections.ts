@@ -2,15 +2,21 @@ import {
   browserTabCategory,
   defaultThreadSectionOrder,
   groupUnifiedWorkspaceItems,
+  hasUnviewedTaskCompletion,
   isCaptain,
   isSnoozed,
   orderThreadSections,
+  resolveTaskAgent,
   taskIsWorking,
+  threadOverviewItemRole,
+  type Agent,
+  type Repository,
   type Task,
   type TerminalInfo,
   type ThreadSection,
   type UnifiedGroupedLaterSection,
   type UnifiedGroupedMainSection,
+  type UnifiedSectionGroupItem,
   type UnifiedSectionItemKind,
   type UnifiedWorkspaceSectionsConfig,
 } from '@dovo/protocol'
@@ -102,7 +108,61 @@ export function unifiedResourceKind(
 }
 
 export type UnifiedSectionResource = SectionItem & {
-  row: { kind: 'thread'; task: Task } | { kind: 'browser' } | { kind: 'terminal' }
+  title?: string
+  offline?: boolean
+  filterMeta?: Omit<UnifiedSectionGroupItem, 'kind' | 'pinned' | 'status'>
+  row:
+    | {
+        kind: 'thread'
+        task: Task
+        owner?: { name?: string; repositories?: readonly Repository[]; agents?: readonly Agent[] }
+      }
+    | { kind: 'browser'; page?: BrowserTab }
+    | {
+        kind: 'terminal'
+        project?: string
+        computer?: string
+        checkout?: string
+        checkoutIsBranch?: boolean
+      }
+}
+
+export function describeUnifiedResourceFilterMeta(
+  item: UnifiedSectionResource,
+): Omit<UnifiedSectionGroupItem, 'kind' | 'pinned' | 'status'> {
+  if (item.filterMeta) return item.filterMeta
+  const { row } = item
+  if (row.kind === 'thread') {
+    const { task, owner } = row
+    const project = owner?.repositories?.find((repo) => repo.id === task.repositoryId)?.name
+    const agent = owner?.agents ? resolveTaskAgent(task, owner.agents) : undefined
+    return {
+      project,
+      computer: owner?.name,
+      title: item.title ?? task.title,
+      branch: task.checkoutBranch,
+      provider: agent?.provider ?? task.harness?.provider ?? task.harnessHandoff?.provider,
+      role: threadOverviewItemRole(task),
+      hasPr: Boolean(task.pullRequest),
+      unread: hasUnviewedTaskCompletion(task),
+      offline: item.offline,
+    }
+  }
+  if (row.kind === 'browser') {
+    return {
+      title: item.title ?? row.page?.title,
+      url: row.page?.url,
+      browserGroup: row.page?.groupName,
+      offline: item.offline,
+    }
+  }
+  return {
+    project: row.project,
+    computer: row.computer,
+    title: item.title,
+    branch: row.checkoutIsBranch ? row.checkout : undefined,
+    offline: item.offline,
+  }
 }
 
 /** Group Unified sidebar items according to the user's customizable section rules. */
@@ -120,6 +180,7 @@ export function unifiedWorkspaceSections<T extends UnifiedSectionResource>(
     kind: unifiedResourceKind(item.row),
     pinned: item.pinned,
     status: item.status,
+    ...describeUnifiedResourceFilterMeta(item),
   }))
   const grouped = groupUnifiedWorkspaceItems(tagged, config, { groupWorking, laterOrder })
   return {

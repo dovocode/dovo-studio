@@ -6,6 +6,7 @@ import { useDetailTransition } from '@dovo/studio-ui/detail-transition'
 import { parsePullRequestUrl } from '@dovo/protocol'
 import { SearchField } from '@dovo/studio-ui/search-field'
 import {
+  collectFieldFilterSuggestions,
   uniquePulls,
   forgePullTarget,
   groupPullOverviewItems,
@@ -17,6 +18,7 @@ import {
   matchesPullLabels,
   removePullLabel,
   savedPullLabels,
+  type PullSectionFilterField,
   type PullSummary,
 } from '@dovo/protocol'
 import { AddPullsToThread } from './add-to-thread'
@@ -486,7 +488,18 @@ export default function PullRequestsView({ entityId, pullTarget, navigationKey }
   const pullSections = groupPullOverviewItems(pulls, pullSectionsConfig, (pull) => ({
     pull,
     pinned: pinnedPullSet.has(pull.url),
+    repository: pull.repositoryName,
   }))
+  const pullFilterSuggestions = collectFieldFilterSuggestions<
+    PullSectionFilterField,
+    (typeof pulls)[number]
+  >(pulls, {
+    repository: (pull) => pull.repositoryName,
+    label: (pull) => pull.labels,
+    author: (pull) => pull.author,
+    head: (pull) => pull.head,
+    base: (pull) => pull.base,
+  })
   const visibleOrderedPulls = pullSections.flatMap((section) =>
     collapsedPullSectionSet.has(section.id) ? [] : section.items,
   )
@@ -586,7 +599,7 @@ export default function PullRequestsView({ entityId, pullTarget, navigationKey }
             className={`@container/pr-list flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden ${hasDetail ? 'studio-overview-pane studio-embedded-list' : 'studio-page-pane studio-page-surface'}`}
           >
             <PageHeader title={uiText('Pull requests')} embedded={hasDetail}>
-              <PullSectionsDialog />
+              <PullSectionsDialog suggestions={pullFilterSuggestions} />
               <Button
                 size="icon"
                 variant="ghost"

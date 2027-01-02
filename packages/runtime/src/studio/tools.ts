@@ -1,3 +1,4 @@
+import type { CrewContext } from '../storage/directors.js'
 import { computerUseBroker } from '../computer-use/computer-use-broker.js'
 import { isDeepStrictEqual } from 'node:util'
 import { sendingReply } from '../agents/tasks/message-source.js'
@@ -79,7 +80,10 @@ import { describeEffectiveAgentCapabilities } from '../auth/agent-operation-poli
 import { agentPrimitiveStore } from '../agent-tools/operation-store.js'
 
 export type StudioPolicy = Pick<RunPolicy, 'permissions' | 'readOnly' | 'studioTools'> &
-  Partial<Pick<RunPolicy, 'taskId' | 'codeDirectories'>> & { signal?: AbortSignal }
+  Partial<Pick<RunPolicy, 'taskId' | 'codeDirectories'>> & {
+    signal?: AbortSignal
+    crew?: CrewContext
+  }
 
 /** A routine change from Studio Tools is always an agent change. Only a local run token that
  * names this thread can point at its owner message; forwarded and integration calls cannot. */
@@ -760,6 +764,22 @@ export async function studioTool(
     }
     if (command.action === 'watches' || command.action === 'watch' || command.action === 'unwatch')
       throw new HttpError(400, 'Manage thread watches on the originating runtime')
+    if (policy?.crew && (command.action === 'snapshot' || command.action === 'send')) {
+      const child = s.store.taskSummary(command.id)
+      const parent = child.spawnParent
+      if (
+        parent &&
+        parent.runtimeId !== s.runtimeId &&
+        forwardedThreadScope(parent.runtimeId, parent.threadId) === taskId
+      ) {
+        s.directors.refreshCrew(child.id, policy.crew)
+        if (!policy.crew.active) {
+          for (const q of s.questions.list())
+            if (q.taskId === child.id && q.directorAnswering)
+              s.questions.answerByParent(child.id, q.id)
+        }
+      }
+    }
     if (command.action === 'answer-child-question') {
       const child = s.store.taskSummary(command.id)
       const parent = child.spawnParent
@@ -770,7 +790,11 @@ export async function studioTool(
           : forwardedThreadScope(parent.runtimeId, parent.threadId))
       if (!coordinator || coordinator !== taskId)
         throw new HttpError(403, 'This question belongs to another parent thread')
-      s.questions.answerByParent(child.id, command.questionId, command.answers)
+      if (
+        s.questions.answerByParent(child.id, command.questionId, command.answers) ===
+        'already-answered'
+      )
+        return { ok: true, alreadyAnswered: true }
       return { ok: true }
     }
     if (command.action === 'snapshot') {
@@ -895,6 +919,13 @@ export async function studioTool(
           spawnParent,
           coordinationDepth: command.coordinationDepth,
         })
+        if (
+          policy?.crew &&
+          caller &&
+          command.spawnParent?.threadId === caller.threadId &&
+          command.spawnParent.runtimeId === caller.runtimeId
+        )
+          s.directors.bindCrew(task, policy.crew)
         return startStudioThread(s, task.id, command.start)
       }
       if (command.requestId)

@@ -26,6 +26,15 @@ import {
   sharedBrowserProfilesSchema,
   mergeSharedBrowserProfiles,
 } from './shared-browser-profiles.js'
+import {
+  emptySharedOverviewSections,
+  sharedOverviewSectionsSchema,
+  mergeSharedOverviewSections,
+} from './shared-overview-sections.js'
+import {
+  addThreadOverviewSection,
+  defaultThreadOverviewSections,
+} from '../../tasks/thread-overview-sections.js'
 import { Schema } from 'effect'
 
 const controllers: SharedStateSynchronization[] = []
@@ -329,6 +338,71 @@ it('synchronizes shared browser profile definitions across runtimes that adverti
   expect(destination.snapshot!.defaults!.sharedBrowserProfiles).toEqual(shared)
   expect(
     request.mock.calls.filter((call) => call[1] === '/api/state/browser-profiles'),
+  ).toHaveLength(1)
+})
+
+it('synchronizes shared overview sections across supporting runtimes and skips older runtimes', async () => {
+  vi.useFakeTimers()
+  const source = target('source')
+  const destination = target('destination')
+  const older = target('older')
+  const peers = new Map(
+    await Promise.all(
+      ['source', 'destination', 'older'].map(async (id) => [id, await peer(id)] as const),
+    ),
+  )
+  const threadsConfig = addThreadOverviewSection(defaultThreadOverviewSections, {
+    name: 'Release Work',
+    kinds: ['thread'],
+    status: 'all',
+    filter: {
+      mode: 'all',
+      rules: [{ field: 'branch', operator: 'matches', value: 'release/*' }],
+    },
+  })
+  const shared = {
+    threads: {
+      sections: threadsConfig,
+      updatedAt: 42,
+      changeId: 'agent-create-1',
+    },
+  }
+  source.snapshot!.sharedOverviewSectionsSupported = true
+  source.snapshot!.defaults!.sharedOverviewSections = shared
+  destination.snapshot!.sharedOverviewSectionsSupported = true
+  const exchangeSchema = Schema.Struct({ overviewSections: sharedOverviewSectionsSchema })
+  const request = vi.fn<SharedStateSyncOptions['request']>(async (profile, path, input) => {
+    const id = profile.connection.runtimeId!
+    if (path === '/api/state/exchange') return peers.get(id)!.exchange(input)
+    expect(path).toBe('/api/state/overview-sections')
+    expect(id).toBe('destination')
+    const result = decode(exchangeSchema, input)
+    destination.snapshot!.defaults!.sharedOverviewSections = result.overviewSections
+    return result
+  })
+  let stored = emptySharedOverviewSections()
+  const sync = new SharedStateSynchronization({
+    storage: memory(),
+    createReplicaId: () => 'app:overview-sections-test',
+    readShared: () => [],
+    publish: () => {},
+    readOverviewSections: () => stored,
+    publishOverviewSections: (next) => {
+      stored = mergeSharedOverviewSections(stored, next)
+    },
+    request,
+    error: () => {},
+    intervalMs: null,
+  })
+  controllers.push(sync)
+  sync.update([source], true)
+  await flush()
+  expect(stored).toEqual(shared)
+  sync.update([{ ...source, connected: false }, destination, older], true)
+  await flush()
+  expect(destination.snapshot!.defaults!.sharedOverviewSections).toEqual(shared)
+  expect(
+    request.mock.calls.filter((call) => call[1] === '/api/state/overview-sections'),
   ).toHaveLength(1)
 })
 

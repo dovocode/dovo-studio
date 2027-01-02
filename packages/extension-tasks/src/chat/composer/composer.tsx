@@ -14,7 +14,6 @@ import { createPortal } from 'react-dom'
 import { ThreadContextPicker } from './thread-context-picker'
 import { DraftStash, stashDraftText } from './draft-stash'
 import {
-  CAPTAIN_MAX_RULES_CHARS,
   DOVO_THREAD_DRAG_MIME,
   canChangeTaskCheckout,
   captainResultSchema,
@@ -39,6 +38,7 @@ import { QueueEditContext } from './queue-edit'
 import { useThreadInfoContext } from '../../detail/thread-info-context'
 import { useChatImageUploader } from './chat-image-edit-context'
 import { createComposerDraft } from './composer-draft'
+import { DirectorStart } from './director-start'
 import { TurnModelControls } from './turn-model-controls'
 import {
   sameTurnSettings,
@@ -129,7 +129,6 @@ import { readSharedBrowserTabs } from '../../browser/shared-browser-tabs'
 import { ContextMeter } from '../thread/context-meter'
 import {
   ArrowUp,
-  Compass,
   LoaderCircle,
   ListPlus,
   Square,
@@ -153,20 +152,19 @@ import {
 import { selectComposerWorkspace, sameComposerWorkspace } from './composer-selection'
 import {
   Button,
-  Checkbox,
   IconButton,
   ComposerSurface,
   ComposerSubmit,
   DropdownMenu,
   Popover,
-  Textarea,
   cn,
   type ComposerControlSlots,
 } from '@dovo/studio-ui'
 import { ComposerHarnessControls } from './composer-harness-controls'
 import { ComposerWorkspace, type WorkspaceControls } from './composer-workspace'
 import type { SelectRemoteProject } from './composer-project'
-import { clearCaptainDraft, setCaptainDraft, useCaptainDraft } from '../../captains/captain-draft'
+import { directorStartIntent } from '@dovo/studio-core/directors'
+import { clearCaptainDraft, useCaptainDraft } from '../../captains/captain-draft'
 const selectComposerBotAvatarSig = (
   state: Pick<
     WorkspaceContextValue,
@@ -422,10 +420,6 @@ export function Composer({
     setDraftPlan(task.draftPlan === true)
   }, [task.draftPlan, setDraftPlan])
   const captainDraft = useCaptainDraft(task.id)
-  const [captainRulesOpen, setCaptainRulesOpen] = useState(false)
-  const captainEnabled = !task.bot && (isCaptain(task) || captainDraft.enabled)
-  const captainRulesText = isCaptain(task) ? (task.captain?.rules ?? '') : captainDraft.rules
-  const captainWakeMode = isCaptain(task) ? (task.captain?.wake ?? 'manual') : captainDraft.wake
   const [editing, setEditing] = useState<{
     message: Task['messages'][number]
     controller: ReturnType<typeof createComposerDraft>
@@ -1584,21 +1578,14 @@ export function Composer({
           !isCaptain(task) &&
           captainDraft.enabled &&
           snapshot?.captainsSupported === true
-            ? {
-                enabled: true as const,
-                ...(captainDraft.rules.trim() ? { rules: captainDraft.rules.trim() } : {}),
-                ...(captainDraft.wake !== 'manual' ? { wake: captainDraft.wake } : {}),
-              }
+            ? directorStartIntent(captainDraft, {
+                v2Supported: snapshot.directorV2Supported === true,
+              })
             : undefined
         if (pendingCaptainStart && !temporary) {
           await request(
             '/api/tasks/captain',
-            {
-              taskId: task.id,
-              enabled: true,
-              ...(pendingCaptainStart.rules ? { rules: pendingCaptainStart.rules } : {}),
-              ...(pendingCaptainStart.wake ? { wake: pendingCaptainStart.wake } : {}),
-            },
+            { taskId: task.id, ...pendingCaptainStart },
             captainResultSchema,
           )
         }
@@ -1890,6 +1877,19 @@ export function Composer({
   )
   const showStartupR4 = startup && !task.bot && !pendingQuestion
   const startupTargetLocked = sending || !!task.archived || machineMoving || serverUploads.busy
+  const directorStart = !task.bot &&
+    task.messages.length === 0 &&
+    !task.archivedAt &&
+    !task.replica &&
+    snapshot?.captainsSupported === true && (
+      <DirectorStart
+        task={task}
+        v2={snapshot.directorV2Supported === true}
+        request={request}
+        disabled={sending}
+        onError={setError}
+      />
+    )
   const renderControls = ({ model, access }: ComposerControlSlots) => (
     <>
       <div className="studio-composer-bar-group">{model}</div>
@@ -1903,8 +1903,11 @@ export function Composer({
           onSelectRemote={onSelectRemote}
         />
       )}
-      {access && (
-        <div className={cn('studio-composer-bar-group', !showStartupR4 && 'ml-auto')}>{access}</div>
+      {(directorStart || access) && (
+        <div className={cn('studio-composer-bar-group', !showStartupR4 && 'ml-auto')}>
+          {directorStart}
+          {access}
+        </div>
       )}
     </>
   )
@@ -1922,110 +1925,6 @@ export function Composer({
       }
       upload={attachments.upload}
     />
-  )
-  const showCaptainStartupChip =
-    !task.bot &&
-    task.messages.length === 0 &&
-    !task.archivedAt &&
-    !task.replica &&
-    snapshot?.captainsSupported === true
-  const captainStartupControl = showCaptainStartupChip && (
-    <div className="inline-flex items-center gap-1">
-      <Button
-        type="button"
-        variant="ghost"
-        aria-pressed={captainEnabled}
-        data-composer-captain-toggle=""
-        title={
-          captainEnabled
-            ? uiText('Captain mode enabled: coordinates crew and watched threads')
-            : uiText('Start this thread as a Captain to coordinate subagents and watched threads')
-        }
-        className={cn(
-          'h-8 gap-1.5 rounded-full px-2.5 text-micro',
-          captainEnabled && 'bg-primary/15 text-primary hover:bg-primary/20',
-        )}
-        disabled={sending || !!task.archivedAt}
-        onClick={() => {
-          if (isCaptain(task)) {
-            void request(
-              '/api/tasks/captain',
-              {
-                taskId: task.id,
-                enabled: false,
-                expectedRevision: task.captain?.revision,
-              },
-              captainResultSchema,
-            )
-            clearCaptainDraft(task.id)
-            return
-          }
-          setCaptainDraft(task.id, { enabled: !captainDraft.enabled })
-        }}
-      >
-        <Compass className="size-3.5" aria-hidden="true" />
-        {uiText('Captain')}
-      </Button>
-      {captainEnabled && (
-        <Popover.Root open={captainRulesOpen} onOpenChange={setCaptainRulesOpen}>
-          <Popover.Trigger asChild>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              data-composer-captain-rules=""
-              className="h-7 rounded-full px-2 text-micro text-muted-foreground hover:text-foreground"
-              disabled={sending}
-            >
-              {captainRulesText.trim() ? uiText('Rules set') : uiText('Crew rules')}
-            </Button>
-          </Popover.Trigger>
-          <Popover.Content
-            side="top"
-            align="start"
-            sideOffset={8}
-            className="studio-menu-surface z-50 w-80 max-h-[min(75dvh,var(--available-height))] space-y-2.5 overflow-y-auto overscroll-contain rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-3 text-xs"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-medium text-foreground">{uiText('Crew rules')}</span>
-              <span className="text-micro tabular-nums text-muted-foreground">
-                {captainRulesText.length}/{CAPTAIN_MAX_RULES_CHARS}
-              </span>
-            </div>
-            <Textarea
-              aria-label={uiText('Crew rules')}
-              rows={3}
-              maxLength={CAPTAIN_MAX_RULES_CHARS}
-              placeholder={uiText(
-                'Rules for this Captain and its spawned crew (for example: verify with tests, keep diffs small).',
-              )}
-              value={captainRulesText}
-              onChange={(event) => {
-                const value = event.target.value
-                if (!isCaptain(task)) setCaptainDraft(task.id, { enabled: true, rules: value })
-              }}
-              disabled={isCaptain(task)}
-              className="text-xs"
-            />
-            {!isCaptain(task) && (
-              <label className="flex items-center justify-between gap-2 text-micro text-muted-foreground">
-                <span>{uiText('Wake automatically when watched threads finish')}</span>
-                <Checkbox
-                  aria-label={uiText('Wake automatically when watched threads finish')}
-                  checked={captainWakeMode === 'on-finish'}
-                  onCheckedChange={(checked) =>
-                    setCaptainDraft(task.id, {
-                      enabled: true,
-                      wake: checked === true ? 'on-finish' : 'manual',
-                    })
-                  }
-                />
-              </label>
-            )}
-          </Popover.Content>
-        </Popover.Root>
-      )}
-    </div>
   )
   const planControl = !task.bot && planSupported && (
     <Button
@@ -2426,7 +2325,6 @@ export function Composer({
                   <ComposerModeToggle input={input} disabled={!!task.archivedAt} />
                 )}
                 {preferences.showPlanButton && planControl}
-                {captainStartupControl}
                 {!task.bot && !startup && !projectSettings && (
                   <Popover.Root open={infoOpen} onOpenChange={setInfoOpen}>
                     <Popover.Trigger asChild>

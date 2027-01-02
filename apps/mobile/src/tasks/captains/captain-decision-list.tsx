@@ -1,16 +1,17 @@
 import { useState } from 'react'
 import { View } from 'react-native'
 import {
+  approvalActions,
   approvalRequestText,
   notificationQuestion,
   questionRequestText,
   responses,
-  type CaptainCrewDecision,
+  type DirectorCrewDecision,
 } from '@dovo/protocol'
 import { questionAnswerPayload } from '@dovo/studio-core/needs-you'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { router } from 'expo-router'
-import { useRuntime, type Runtime } from '../../runtime/connection/provider'
+import { useRuntime } from '../../runtime/connection/provider'
 import { taskHref } from '../../shell/task-route'
 import { Text } from '../../ui/content/text'
 import { Action } from '../../ui/controls/action'
@@ -18,23 +19,14 @@ import { Field } from '../../ui/controls/field'
 import { Icon } from '../../ui/controls/icon'
 import { useTheme } from '../../ui/theme'
 import { SecureInputCard } from '../detail/task-secure-inputs'
-
-function findOwnerOverview(overviews: Runtime['overviews'], decision: CaptainCrewDecision) {
-  return overviews.find(
-    (entry) =>
-      (decision.profileId && entry.profile.id === decision.profileId) ||
-      entry.snapshot?.runtimeId === decision.runtimeId ||
-      entry.profile.connection.runtimeId === decision.runtimeId ||
-      entry.profile.id === decision.runtimeId,
-  )
-}
+import { findOverviewForRuntime } from '../directors/director-api'
 
 /** Inline Crew and Watching decisions routed directly to each owning computer. */
 export function CaptainDecisionList({
   decisions,
   embedded = false,
 }: {
-  decisions: readonly CaptainCrewDecision[]
+  decisions: readonly DirectorCrewDecision[]
   embedded?: boolean
 }) {
   const uiText = useInterfaceText()
@@ -48,17 +40,19 @@ export function CaptainDecisionList({
         </Text>
       )}
       {decisions.map((decision) => (
-        <CaptainDecisionCard key={decision.key} decision={decision} />
+        <DirectorDecisionCard key={decision.key} decision={decision} />
       ))}
     </View>
   )
 }
 
-function CaptainDecisionCard({ decision }: { decision: CaptainCrewDecision }) {
+export const DirectorDecisionList = CaptainDecisionList
+
+function DirectorDecisionCard({ decision }: { decision: DirectorCrewDecision }) {
   const uiText = useInterfaceText()
   const { colors, styles } = useTheme()
   const runtime = useRuntime()
-  const owner = findOwnerOverview(runtime.overviews, decision)
+  const owner = findOverviewForRuntime(runtime.overviews, decision.runtimeId, decision.profileId)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [answer, setAnswer] = useState('')
@@ -116,14 +110,7 @@ function CaptainDecisionCard({ decision }: { decision: CaptainCrewDecision }) {
     : decision.question
       ? questionRequestText(decision.question)
       : undefined
-  const allowOnce = decision.approval ? decision.approval.scopes?.once !== false : false
-
-  const submitApproval = (choice: 'approve' | 'deny') =>
-    void sendToOwner('/api/approvals', {
-      id: decision.requestId,
-      allow: choice === 'approve',
-      decision: choice,
-    })
+  const approvalButtons = decision.approval ? approvalActions(decision.approval) : null
 
   const submitAnswer = (value: string) => {
     const payload =
@@ -154,23 +141,23 @@ function CaptainDecisionCard({ decision }: { decision: CaptainCrewDecision }) {
         </Text>
       ) : null}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-        {decision.kind === 'approval' && owner?.connected ? (
-          <>
-            {allowOnce && (
+        {decision.kind === 'approval' && approvalButtons && owner?.connected
+          ? approvalButtons.map((action) => (
               <Action
-                label={uiText('Approve once')}
+                key={action.decision}
+                secondary={action.decision !== 'approve'}
+                label={uiText(action.label)}
                 disabled={busy}
-                onPress={() => submitApproval('approve')}
+                onPress={() =>
+                  void sendToOwner('/api/approvals', {
+                    id: decision.requestId,
+                    allow: action.decision !== 'deny',
+                    decision: action.decision,
+                  })
+                }
               />
-            )}
-            <Action
-              secondary
-              label={uiText('Deny')}
-              disabled={busy}
-              onPress={() => submitApproval('deny')}
-            />
-          </>
-        ) : null}
+            ))
+          : null}
         {quick?.mode === 'choice' && owner?.connected
           ? quick.choices.map((choice) => (
               <Action

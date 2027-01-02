@@ -273,6 +273,7 @@ export async function acpPermissionDisposition(
   const policy = effectivePermissionPolicy(run.agent, { textOnly: run.tools === 'none' })
   if (policy.textOnly) return 'deny'
   const dovoTool = ownedDovoTaskTool(run, tool)
+  if (run.coordinatorOnly) return dovoTool || operation === 'read' ? 'allow' : 'deny'
   if (dovoTool) {
     if (DOVO_TASK_ALWAYS_SAFE_TOOLS.has(dovoTool.name)) return 'allow'
     if (!policy.readOnly && DOVO_TASK_HUMAN_REVIEWED_WRITABLE_TOOLS.has(dovoTool.name))

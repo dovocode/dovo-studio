@@ -6,8 +6,11 @@ import { workspacePatchResultSchema } from '@dovo/protocol'
 import { Alert, Platform } from 'react-native'
 import { Schema, Effect } from 'effect'
 import {
-  captainResultSchema,
-  isCaptain,
+  directorAttachedRefs,
+  directorClaimResultSchema,
+  directorResultSchema,
+  directorsSupported,
+  isDirector,
   latestCompletedTaskTurn,
   hasUnviewedTaskCompletion,
   responses,
@@ -69,7 +72,8 @@ const lifecycleRuntime =
       activeId,
       ownerProfile: owner?.profile,
       ownerConnected: !!owner?.connected,
-      captainsSupported: owner?.snapshot?.captainsSupported === true,
+      captainsSupported: directorsSupported(owner?.snapshot),
+      directorsSupported: directorsSupported(owner?.snapshot),
       readRuntimeEffect,
       refreshRuntimeEffect,
       callEffect,
@@ -85,6 +89,7 @@ export function useTaskLifecycle(task: Task, runtimeId?: string, onDeleted?: () 
     ownerProfile,
     ownerConnected,
     captainsSupported,
+    directorsSupported: hasDirectorsSupport,
     readRuntimeEffect,
     refreshRuntimeEffect,
     callEffect,
@@ -148,11 +153,16 @@ export function useTaskLifecycle(task: Task, runtimeId?: string, onDeleted?: () 
     error,
     enabled,
     captainsSupported,
+    directorsSupported: hasDirectorsSupport,
     onCurrentRuntime,
     readStateEnabled,
     unread,
     toggleCaptain: () => {
-      const nextEnabled = !isCaptain(task)
+      const nextEnabled = !isDirector(task)
+      // Turning Director mode off releases managed threads, so Undo re-claims them.
+      const managed = nextEnabled
+        ? []
+        : directorAttachedRefs(task).filter((ref) => ref.mode === 'managed')
       return act(() =>
         ownerCall(
           '/api/tasks/captain',
@@ -161,12 +171,14 @@ export function useTaskLifecycle(task: Task, runtimeId?: string, onDeleted?: () 
             enabled: nextEnabled,
             expectedRevision: task.captain?.revision,
           },
-          captainResultSchema,
+          directorResultSchema,
         ).pipe(
           Effect.tap((updated) =>
             Effect.sync(() => {
               Alert.alert(
-                nextEnabled ? uiText('Thread is now a Captain') : uiText('Captain mode turned off'),
+                nextEnabled
+                  ? uiText('Thread is now a Director')
+                  : uiText('Director mode turned off'),
                 nextEnabled
                   ? uiText('Rules and watched threads are ready in the Crew tab.')
                   : uiText('Rules and watched threads stay saved if you turn it back on.'),
@@ -182,7 +194,31 @@ export function useTaskLifecycle(task: Task, runtimeId?: string, onDeleted?: () 
                             enabled: !nextEnabled,
                             expectedRevision: updated.revision,
                           },
-                          captainResultSchema,
+                          directorResultSchema,
+                        ).pipe(
+                          Effect.flatMap((restored) => {
+                            if (!managed.length) return Effect.succeed(restored)
+                            return ownerCall(
+                              '/api/tasks/director/claim',
+                              {
+                                taskId: task.id,
+                                targets: managed.map(({ runtimeId, threadId }) => ({
+                                  runtimeId,
+                                  threadId,
+                                })),
+                                forceTransfer: false,
+                                expectedRevision: restored.revision,
+                              },
+                              directorClaimResultSchema,
+                            ).pipe(
+                              Effect.flatMap((claimed) => {
+                                const failed = claimed.results.find((item) => !item.ok)
+                                return failed && !failed.ok
+                                  ? Effect.fail(new Error(failed.reason))
+                                  : Effect.succeed(claimed)
+                              }),
+                            )
+                          }),
                         ),
                       ),
                   },

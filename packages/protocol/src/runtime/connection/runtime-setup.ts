@@ -15,6 +15,7 @@ import { resolveScopedSettings } from './scoped-settings.js'
 import { sharedOrganizationsSchema } from './shared-organizations.js'
 import { sharedPinnedTabsSchema } from './shared-pinned-tabs.js'
 import { sharedBrowserProfilesSchema } from './shared-browser-profiles.js'
+import { sharedOverviewSectionsSchema } from './shared-overview-sections.js'
 import { resolveDefaultPermissionPolicy } from '../../auth/permission-policy.js'
 import { resolveProviderAccess } from '../../auth/access.js'
 
@@ -27,6 +28,7 @@ export const runtimeDefaultsSchema = mutableStruct({
   sharedOrganizations: Schema.optional(sharedOrganizationsSchema),
   sharedPinnedTabs: Schema.optional(sharedPinnedTabsSchema),
   sharedBrowserProfiles: Schema.optional(sharedBrowserProfilesSchema),
+  sharedOverviewSections: Schema.optional(sharedOverviewSectionsSchema),
   organizations: Schema.optional(
     Schema.Record(
       Schema.String,

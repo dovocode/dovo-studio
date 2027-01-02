@@ -21,11 +21,15 @@ import {
   mergeSharedBrowserProfiles,
   sharedBrowserProfilesSchema,
   sharedBrowserProfilesIssue,
+  emptySharedOverviewSections,
+  mergeSharedOverviewSections,
+  sharedOverviewSectionsSchema,
   sharedSettingsIssue,
   type RuntimeDefaults as RuntimeDefaultsValue,
   type SharedOrganizations,
   type SharedPinnedTabs,
   type SharedBrowserProfiles,
+  type SharedOverviewSections,
   type SharedSettingsEntry,
   type TaskHarness,
 } from '@dovo/protocol'
@@ -50,6 +54,7 @@ function readDefaults(db: Database.Database) {
   const sharedOrganizations = read.get('shared-organization-settings')
   const sharedPinnedTabs = read.get('shared-pinned-tabs')
   const sharedBrowserProfiles = read.get('shared-browser-profiles')
+  const sharedOverviewSections = read.get('shared-overview-sections')
   return decode(runtimeDefaultsSchema, {
     ...(typeof defaults === 'string' ? JSON.parse(defaults) : {}),
     ...(typeof organizations === 'string' ? { organizations: JSON.parse(organizations) } : {}),
@@ -61,6 +66,9 @@ function readDefaults(db: Database.Database) {
       : {}),
     ...(typeof sharedBrowserProfiles === 'string'
       ? { sharedBrowserProfiles: JSON.parse(sharedBrowserProfiles) }
+      : {}),
+    ...(typeof sharedOverviewSections === 'string'
+      ? { sharedOverviewSections: JSON.parse(sharedOverviewSections) }
       : {}),
   })
 }
@@ -220,6 +228,24 @@ export class RuntimeDefaults {
       return after
     })()
   }
+  mergeOverviewSections(input: SharedOverviewSections) {
+    return this.db.transaction(() => {
+      const before = this.get().sharedOverviewSections ?? emptySharedOverviewSections()
+      const after = decode(sharedOverviewSectionsSchema, mergeSharedOverviewSections(before, input))
+      if (!isDeepStrictEqual(before, after)) {
+        const serialized = JSON.stringify(after)
+        if (Buffer.byteLength(serialized) > STATE_MAX_BATCH_BYTES)
+          throw new HttpError(413, 'Shared overview sections exceed the synchronization limit.')
+        this.db
+          .prepare(
+            'INSERT INTO documents VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET value=excluded.value',
+          )
+          .run('shared-overview-sections', serialized)
+        defaultsCache.delete(this.db)
+      }
+      return after
+    })()
+  }
   save(value: unknown, configure = true) {
     const settings = decode(runtimeDefaultsSchema, value)
     validateDefaultHarness(settings.harness)
@@ -255,6 +281,7 @@ export class RuntimeDefaults {
             sharedOrganizations: undefined,
             sharedPinnedTabs: undefined,
             sharedBrowserProfiles: undefined,
+            sharedOverviewSections: undefined,
             configured: configure || settings.configured,
           }),
         )

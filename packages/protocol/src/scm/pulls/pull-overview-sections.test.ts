@@ -171,4 +171,63 @@ describe('pull-overview-sections', () => {
 
     expect(normalizePullOverviewSections(undefined)).toEqual(defaultPullOverviewSections)
   })
+
+  it('filters pull requests by label, repository, checks, size, and stacked flags', () => {
+    let config = addPullOverviewSection(defaultPullOverviewSections, {
+      name: 'Small Urgent',
+      roles: ['review-requested', 'authored', 'assigned', 'other'],
+      status: 'all',
+      filter: {
+        mode: 'all',
+        rules: [
+          { field: 'label', operator: 'is', value: 'urgent' },
+          { field: 'size', operator: 'is', value: 'small' },
+          { field: 'repository', operator: 'is', value: 'dovo-studio' },
+        ],
+      },
+    })
+    const customId = config.sections.find((s) => s.name === 'Small Urgent')!.id
+    while (config.sections[0]?.id !== customId) {
+      config = movePullOverviewSection(config, customId, -1)
+    }
+
+    const pulls = [
+      {
+        pull: makePull(10, {
+          labels: ['urgent'],
+          additions: 20,
+          deletions: 10,
+          checksState: 'PENDING',
+        }),
+        pinned: false,
+        repository: 'dovo-studio',
+      },
+      {
+        pull: makePull(11, {
+          labels: ['urgent'],
+          additions: 600,
+          deletions: 50,
+          checksState: 'PENDING',
+        }),
+        pinned: false,
+        repository: 'dovo-studio',
+      },
+      {
+        pull: makePull(12, {
+          labels: ['urgent'],
+          additions: 15,
+          deletions: 5,
+          checksState: 'PENDING',
+        }),
+        pinned: false,
+        repository: 'other-repo',
+      },
+    ]
+
+    const groups = groupPullOverviewItems(pulls, config, (item) => item)
+    expect(groups.map((g) => [g.id, g.items.map((i) => i.pull.number)])).toEqual([
+      [customId, [10]],
+      ['open', [11, 12]],
+    ])
+  })
 })

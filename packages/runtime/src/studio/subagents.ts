@@ -25,6 +25,7 @@ import {
   SCRATCH_PROJECT_ID,
   botProjectThread,
 } from '@dovo/protocol'
+import { crewContext } from '../storage/directors.js'
 import type { ChildWatch } from './thread-watch.js'
 import type { Services } from '../services.js'
 import { HttpError } from '../errors.js'
@@ -328,7 +329,7 @@ export async function spawnChild(s: Services, input: SubagentSpawn, supplied?: S
               },
               runtimeId,
               () => {},
-              control,
+              { ...control, crew: crewContext(s.store.taskSummary(input.taskId)) },
             ),
           )
           // Keep the reference even if starting fails, or Stop arrives while the request is in flight.
@@ -955,7 +956,7 @@ export async function sendChild(
     },
     watch.runtimeId,
     () => s.tasks.assertToolScope(input.taskId, input.parentRunId),
-    policy,
+    { ...policy, crew: crewContext(s.store.taskSummary(input.taskId)) },
     undefined,
     true,
   )
@@ -986,7 +987,7 @@ export async function answerChild(
     const policy = parentPolicy(s, input.taskId, supplied)
     if (watch.paused || watch.stopRequested)
       throw new HttpError(403, 'This child is paused or stopping')
-    await routedStudioTool(
+    const result = await routedStudioTool(
       s,
       input.taskId,
       'threads',
@@ -1000,11 +1001,21 @@ export async function answerChild(
       () => s.tasks.assertToolScope(input.taskId, input.parentRunId),
       policy,
     )
+    if (
+      result &&
+      typeof result === 'object' &&
+      'alreadyAnswered' in result &&
+      result.alreadyAnswered
+    )
+      return { ok: true, alreadyAnswered: true }
   } else {
     const child = s.store.taskSummary(input.id)
     if (child.delegation?.parentTaskId !== input.taskId)
       throw new HttpError(403, 'This child belongs to another thread')
-    s.questions.answerByParent(child.id, input.questionId, input.answers)
+    if (
+      s.questions.answerByParent(child.id, input.questionId, input.answers) === 'already-answered'
+    )
+      return { ok: true, alreadyAnswered: true }
   }
   s.store.updateTask(input.taskId, (parent) => ({
     ...parent,

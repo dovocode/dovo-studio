@@ -62,6 +62,7 @@ import { pullPeerScopeSchema } from '../retrieval/pulls.js'
 import { requireLocalStudioUI, requireStudioPeerRegistration } from '../studio/local-ui.js'
 import { studioTool } from '../studio/tools.js'
 import { studioPeers, routedStudioTool } from '../studio/peers.js'
+import { crewContextSchema } from '../storage/directors.js'
 import { studioForwardPolicySchema, studioThreadCallerSchema } from '@dovo/protocol'
 import { studioSessions } from '../studio/ui-sessions.js'
 import { studioUIPollSchema } from '@dovo/protocol'
@@ -1433,6 +1434,14 @@ export function route(
         const input = yield* serviceResult(body(request, STATE_MAX_EXCHANGE_BYTES))
         return s.stateReplication.exchangeBrowserProfiles(input)
       }
+      if (method === 'POST' && path === '/api/state/overview-sections') {
+        if (agentDeviceAccess)
+          throw new HttpError(403, 'Shared overview sections require a paired human client')
+        const input = yield* serviceResult(body(request, STATE_MAX_EXCHANGE_BYTES))
+        const result = s.stateReplication.exchangeOverviewSections(input)
+        s.store.bumpRevision()
+        return result
+      }
       if (method === 'POST' && path === '/api/state/exchange') {
         const input = yield* serviceResult(body(request, STATE_MAX_EXCHANGE_BYTES))
         return yield* serviceResult(
@@ -1541,6 +1550,7 @@ export function route(
             command: Schema.Unknown,
             runtimeId: Schema.optional(idSchema),
             policy: Schema.optional(studioForwardPolicySchema),
+            crew: Schema.optional(crewContextSchema),
             caller: Schema.optional(studioThreadCallerSchema),
           }),
           yield* serviceResult(body(request)),
@@ -1560,7 +1570,7 @@ export function route(
               input.part,
               input.command,
               authorize,
-              input.policy,
+              input.policy && { ...input.policy, crew: input.crew },
               path === '/api/studio/forward' ? undefined : input.caller,
             ),
           )

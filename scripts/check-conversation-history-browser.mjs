@@ -635,6 +635,11 @@ return <div>{h.task.messages.map(message=><div data-pending-message={message.id}
                 'active-subagents-strip': 'ActiveSubagentsStrip',
                 'composer-activity': 'ComposerActivity',
                 'task-questions': 'TaskQuestions',
+                // Directors have their own suite.
+                'director-requests': 'DirectorRequests',
+                'director-status-line': 'DirectorStatusLine',
+                'director-worker-bar': 'DirectorWorkerBar',
+                'use-open-director-update': 'useOpenDirectorUpdate',
                 // Private input is covered by the secure-input and mobile continuity suites.
                 'task-secure-inputs': 'TaskSecureInputs',
                 'run-controls': 'RunControls',

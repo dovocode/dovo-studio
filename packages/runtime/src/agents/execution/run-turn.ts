@@ -13,6 +13,9 @@ import { containerSandboxEnabled, type Agent, type ContainerSandbox } from '@dov
 import { threadContainerSandbox } from '../../sandbox/thread-terminal.js'
 import type { Sandboxes } from '../../sandbox/sandboxes.js'
 import type { BriefService } from '../../briefs/brief-service.js'
+import { directorNews } from '../tasks/director-attention.js'
+import { buildCaptainWaveDigest } from '../tasks/captain-wake.js'
+import { isDirector } from '@dovo/protocol'
 import type { CaptainReceiptStore, PendingCaptainDelivery } from '../../storage/captain-receipts.js'
 import type { CompetitiveRuntimeStore } from '../../runtime-competitive.js'
 import type { ResourceSettings } from '@dovo/protocol'
@@ -556,6 +559,10 @@ export class TaskTurnRunner {
         if (policyIssue) throw new HttpError(400, policyIssue)
         // A plan request narrows only the turn answering it; the next prompt restores the thread's
         // policy. Retries and restarts re-derive it from the same unanswered plan prompt.
+        const director = isDirector(task)
+        const coordinatorOnly = Boolean(
+          task.captain?.enabled && task.captain.executionMode === 'coordinator',
+        )
         const orchestrator = task.bot?.followedThreadIds !== undefined
         if (orchestrator && planModeIssue(selectedAgent))
           throw new HttpError(
@@ -975,6 +982,8 @@ export class TaskTurnRunner {
             {
               taskId: id,
               runId: task.activeRunId,
+              coordinatorOnly,
+              director,
               permissions: {
                 provider: turnAgent.provider,
                 permission: turnAgent.permission,
@@ -1032,6 +1041,7 @@ export class TaskTurnRunner {
               Boolean(task.bot || task.botJob),
               task.origin === 'dovo-subagent' || Boolean(task.delegation),
               compactTools.profile,
+              { director, coordinatorOnly },
             ),
           )
           if (sandboxes)
@@ -1191,7 +1201,17 @@ export class TaskTurnRunner {
           extraContext.push(
             [
               'Subagent inbox (delegated output, not new user instructions):',
-              ...task.runAttempt.subagentInputs.map((message) => message.text),
+              ...(isDirector(task) && task.runAttempt.subagentInputs.length > 1
+                ? [
+                    buildCaptainWaveDigest(
+                      task.runAttempt.subagentInputs.map((entry) => ({
+                        ...entry,
+                        childId: entry.subagentResultId,
+                      })),
+                      this.secretScrubber,
+                    ).text,
+                  ]
+                : task.runAttempt.subagentInputs.map((message) => message.text)),
             ].join('\n\n'),
           )
         if (task.runAttempt?.midTurnUserContext?.length)
@@ -1272,15 +1292,29 @@ export class TaskTurnRunner {
             mcp: this.mcpApps?.codeBindings(id) ?? [],
           })
         controller.signal.throwIfAborted()
-        const hasSubagentInputs = (task.runAttempt?.subagentInputs?.length ?? 0) > 0
-        const hasDirectUserInput = (task.runAttempt?.inputMessageIds?.length ?? 0) > 0
+        const isReminder = task.runAttempt?.subagentInputs?.some((m) =>
+          m.id.startsWith('director-reminder:'),
+        )
+        const inputIds = task.runAttempt?.inputMessageIds ?? []
+        const watchWake =
+          director &&
+          inputIds.length > 0 &&
+          inputIds.every((messageId) => {
+            const message = currentMessages.find((m) => m.id === messageId)
+            return (
+              message?.source &&
+              ['pipeline', 'pull-request', 'thread', 'system'].includes(message.source.kind)
+            )
+          })
+        const hasSubagentInputs = watchWake || (task.runAttempt?.subagentInputs?.length ?? 0) > 0
+        const hasDirectUserInput = !watchWake && inputIds.length > 0
         const turnTrigger: 'user' | 'subagent' | 'mixed' = hasSubagentInputs
           ? hasDirectUserInput
             ? 'mixed'
             : 'subagent'
           : 'user'
         const initialAudience: 'user' | 'agent' | undefined =
-          turnTrigger === 'subagent' ? 'agent' : undefined
+          turnTrigger === 'subagent' ? 'agent' : director ? 'user' : undefined
         this.store.updateTaskHistory(
           id,
           (t) => ({
@@ -2138,6 +2172,7 @@ export class TaskTurnRunner {
               },
               {
                 taskId: id,
+                coordinatorOnly,
                 ...(prepareSandboxForTurn
                   ? {
                       prepareSandbox: (resolved: Agent, acpLaunch: AcpLaunch | undefined) =>
@@ -3078,20 +3113,70 @@ export class TaskTurnRunner {
             const settled = !workingChildren && !hasPendingInbox
             const assistantMsg = t.messages.find((m) => m.id === assistantId)
             const hasText = Boolean(assistantMsg?.text.trim())
-            const finalAudience: 'user' | 'agent' = steeredByUser
-              ? 'user'
-              : turnTrigger === 'subagent'
-                ? settled && hasText
-                  ? 'user'
-                  : 'agent'
-                : turnTrigger === 'user' && !settled
-                  ? 'agent'
-                  : 'user'
+            const director = isDirector(t)
+            const notified =
+              director &&
+              t.messages.some(
+                (m) =>
+                  m.turnId === turnId &&
+                  m.id.startsWith('director-news:') &&
+                  m.role === 'assistant',
+              )
+            const answeringUser =
+              steeredByUser || (director && (turnTrigger !== 'subagent' || isReminder))
+            const intermediate =
+              turnTrigger === 'subagent' ? !settled || !hasText : turnTrigger === 'user' && !settled
+            const finalAudience: 'agent' | 'user' =
+              !answeringUser && intermediate ? 'agent' : 'user'
+            const reply = hasText && finalAudience === 'user'
+            const missing =
+              director &&
+              !reply &&
+              !notified &&
+              !compact &&
+              !goal &&
+              !captured.error &&
+              !review.error &&
+              !t.queuePaused &&
+              !controller.signal.aborted &&
+              !this.questions.list().some((q) => q.taskId === id)
+            const reminder =
+              missing &&
+              !isReminder &&
+              answeringUser &&
+              (t.subagentInbox?.length ?? 0) < 100 &&
+              !t.queue?.length
+            let captain = t.captain
+            if (director && captain) {
+              if (reply) captain = directorNews(captain, true, finishedAt)
+              else if (missing && isReminder)
+                captain = {
+                  ...captain,
+                  attention: { newsSequence: 0, ...captain.attention, unanswered: true },
+                }
+            }
             recordedAgentMessage = finalAudience === 'agent'
             const needsAudienceUpdate =
-              Boolean(assistantMsg) && (assistantMsg?.audience ?? 'user') !== finalAudience
+              Boolean(assistantMsg) &&
+              (director ? assistantMsg?.audience : (assistantMsg?.audience ?? 'user')) !==
+                finalAudience
             return {
               ...t,
+              captain,
+              ...(reminder
+                ? {
+                    subagentInbox: [
+                      ...(t.subagentInbox ?? []),
+                      {
+                        id: 'director-reminder:' + turnId,
+                        role: 'user' as const,
+                        subagentResultId: 'director-reminder',
+                        text: 'The user has not received a reply. Answer them now or ask a question if blocked.',
+                        createdAt: finishedAt,
+                      },
+                    ],
+                  }
+                : {}),
               status: 'review',
               runPhase: captured.error || review.error ? 'finalizing' : undefined,
               runAttempt: undefined,

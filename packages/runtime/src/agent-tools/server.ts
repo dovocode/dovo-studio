@@ -21,6 +21,8 @@ const server = createTaskToolsMcpServer({
   token,
   credentialFile,
   parentRunId: process.env.DOVO_TASK_RUN_ID,
+  director: process.env.DOVO_TASK_DIRECTOR === '1',
+  coordinatorOnly: process.env.DOVO_TASK_COORDINATOR_ONLY === '1',
   readOnly: process.env.DOVO_TASK_READ_ONLY === '1',
   terminalsDisabled: process.env.DOVO_TASK_TERMINALS_DISABLED === '1',
   memoryScopes: decode(

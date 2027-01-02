@@ -635,8 +635,14 @@ try {
             status: 'running',
             captain: { enabled: true, revision: '1', updatedAt: '2026-11-03T10:00:00Z' },
           },
-          { ...base, id: 'thr-open', title: 'Normal thread' },
-          { ...base, id: 'thr-work', title: 'Working thread', status: 'running' },
+          { ...base, id: 'thr-open', title: 'Normal thread', checkoutBranch: 'release/2.0' },
+          {
+            ...base,
+            id: 'thr-work',
+            title: 'Working thread',
+            status: 'running',
+            checkoutBranch: 'feat/other',
+          },
         ],
         repositories: [{ id: 'repo', name: 'Project', path: '/project' }],
         agents: [],
@@ -689,7 +695,7 @@ try {
   await dialog.getByRole('button', { name: 'Add section', exact: true }).click()
   await dialog.getByLabel('New section name', { exact: true }).fill('Running Captains')
   await dialog.getByRole('checkbox', { name: 'New section name: Threads', exact: true }).click()
-  await dialog.getByRole('checkbox', { name: 'New section name: Captains', exact: true }).click()
+  await dialog.getByRole('checkbox', { name: 'New section name: Directors', exact: true }).click()
   await dialog.getByRole('combobox', { name: 'New section name status filter' }).click()
   await page.getByRole('option', { name: 'Working', exact: true }).click()
   await dialog.getByRole('button', { name: 'Add section', exact: true }).click()
@@ -711,7 +717,7 @@ try {
 
   // Disabling all Captain sections routes unmatched active Captains into Other.
   await dialog.getByRole('checkbox', { name: 'Show Running Captains section', exact: true }).click()
-  await dialog.getByRole('checkbox', { name: 'Show Captains section', exact: true }).click()
+  await dialog.getByRole('checkbox', { name: 'Show Directors section', exact: true }).click()
   assert.deepEqual(
     await sectionIds(),
     ['pinned', 'active', 'working', 'other'],
@@ -730,6 +736,45 @@ try {
     await sectionIds(),
     ['pinned', 'captains', 'active', 'working'],
     'Reset to defaults restores the By type preset',
+  )
+
+  // Advanced filter rule builder: empty value blocks submit, wildcard branch rule re-groups live.
+  await dialog.getByRole('button', { name: 'Add section', exact: true }).click()
+  await dialog.getByLabel('New section name', { exact: true }).fill('Release Branches')
+  await dialog.getByRole('button', { name: 'Add filter', exact: true }).click()
+  const addSubmit = dialog.getByRole('button', { name: 'Add section', exact: true })
+  assert.equal(
+    await addSubmit.isDisabled(),
+    true,
+    'Empty filter value blocks saving custom section',
+  )
+  const ruleRow = dialog.locator('[data-filter-rule="0"]')
+  await ruleRow.getByRole('combobox', { name: 'Filter field', exact: true }).click()
+  await page.getByRole('option', { name: 'Branch', exact: true }).click()
+  await ruleRow.getByRole('button', { name: 'release/2.0', exact: true }).waitFor()
+  await ruleRow.getByRole('combobox', { name: 'Filter operator', exact: true }).click()
+  await page.getByRole('option', { name: 'matches', exact: true }).click()
+  await ruleRow.getByLabel('Filter value', { exact: true }).fill('release/*')
+  assert.equal(await addSubmit.isEnabled(), true, 'Filled filter value enables saving')
+  await addSubmit.click()
+  await dialog.getByText('Branch matches release/*', { exact: false }).waitFor()
+  for (let i = 0; i < 6; i++) {
+    await dialog.getByRole('button', { name: 'Move Release Branches up', exact: true }).click()
+  }
+  assert.deepEqual(
+    await sectionIds(),
+    ['pinned', 'custom-release-branches', 'captains', 'working'],
+    'Advanced branch wildcard filter claims release/2.0 thread before Open',
+  )
+  assert.deepEqual(
+    await page.locator('[data-section="custom-release-branches"] button').allTextContents(),
+    ['Normal thread'],
+  )
+  await dialog.getByRole('button', { name: 'Reset to defaults', exact: true }).click()
+  assert.deepEqual(
+    await sectionIds(),
+    ['pinned', 'captains', 'active', 'working'],
+    'Reset to defaults removes custom filtered sections',
   )
   await page.keyboard.press('Escape')
 

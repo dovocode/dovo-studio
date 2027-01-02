@@ -242,7 +242,7 @@ export function createAcpV2Adapter(options?: { prewarm?: boolean | (() => boolea
       const permissionProvider = acpPermissionProvider(launch, run.agent)
       run.signal.throwIfAborted()
       const key = JSON.stringify(
-        [launch, run.agent, run.tools, run.cwd, run.linkedDirectories],
+        [launch, run.agent, run.tools, run.coordinatorOnly, run.cwd, run.linkedDirectories],
         (field, value: unknown) =>
           field === 'DOVO_TASK_RUN_ID' || field === 'X-Dovo-Run-Id' ? undefined : value,
       )

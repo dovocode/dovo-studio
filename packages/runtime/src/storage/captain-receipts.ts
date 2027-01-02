@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
+import type { CrewContext } from './directors.js'
 import type Database from 'better-sqlite3'
-import type { CaptainConfig, TaskMetadata } from '@dovo/protocol'
+import type { BriefDetail, MissionProgram, CaptainConfig, TaskMetadata } from '@dovo/protocol'
 
 export interface CaptainDeliveryReceiptRow {
   readonly taskId: string
@@ -49,55 +50,91 @@ function sanitizeXmlBlock(value: string, tag: string): string {
   return cleaned.replace(pattern, `<\\/${tag}>`)
 }
 
-function buildCaptainContextBlock(captain: CaptainConfig): string {
-  const rules = captain.rules?.trim()
-  const lines = [
-    '<captain_context>',
-    'You are acting as a Captain coordinating work in this Dovo thread.',
-    '- Prefer Dovo `subagent_spawn` (use `execution: "worktree"` for code edits and `permission: "read-only"` for audits or reviews) instead of hidden provider-native subagents so workers, branches, diffs, and approvals stay visible in the Crew cockpit.',
-    '- Answer routine worker questions with `subagent_answer` when user intent or Crew Rules clearly resolve them. Escalate permissions, secrets, or product choices to the user (omit `answers` to escalate).',
-    '- When workers finish in isolated worktrees, inspect their results and explicitly integrate or summarize their branches before reporting done.',
-    `- Watched thread wake mode: ${captain.wake ?? 'manual'}.`,
-  ]
-  if (captain.briefId) {
-    lines.push(`- Bound Brief plan ID: ${captain.briefId}.`)
+function digestLine(label: string, value: string) {
+  const text = stripControlChars(value).replace(/\s+/g, ' ').replaceAll('<', '&lt;')
+  const bytes = Buffer.from(text)
+  return (
+    label + (bytes.length > 375 ? bytes.subarray(0, 372).toString().replace(/�$/, '') + '…' : text)
+  )
+}
+
+export function directorDigest(
+  captain: CaptainConfig,
+  brief?: BriefDetail,
+  program?: MissionProgram,
+) {
+  const lines: string[] = []
+  if (captain.goal) {
+    const { updatedAt: _, ...goal } = captain.goal
+    lines.push(digestLine('Goal: ', JSON.stringify(goal)))
   }
-  if (captain.missionProgramId) {
-    lines.push(`- Bound Mission Program guardrail ID: ${captain.missionProgramId}.`)
+  if (brief) {
+    const open = brief.workItems.filter((item) => item.status !== 'done')
+    const accepted = brief.decisions.filter((item) => item.status.endsWith('-accepted'))
+    if (open.length)
+      lines.push(
+        digestLine(
+          'Open work: ',
+          open.map((item) => [item.id, item.status, item.title].join(' ')).join(' | '),
+        ),
+      )
+    if (accepted.length)
+      lines.push(
+        digestLine(
+          'Accepted decisions: ',
+          accepted.map((item) => item.decisionKey + ' ' + item.ruling).join(' | '),
+        ),
+      )
   }
-  if (rules) {
-    lines.push('<crew_rules>', sanitizeXmlBlock(rules, 'crew_rules'), '</crew_rules>')
+  if (program) {
+    lines.push(digestLine('KPIs: ', JSON.stringify(program.kpis)))
+    lines.push(digestLine('Human gates: ', program.charter.humanGates.join(', ')))
   }
-  lines.push('</captain_context>')
   return lines.join('\n')
 }
 
-function buildCaptainUpdateBlock(captain: CaptainConfig): string {
-  const rules = captain.rules?.trim()
+function directorBlock(captain: CaptainConfig, digest: string, update: boolean): string {
+  const tag = update ? 'captain_update' : 'captain_context'
   const lines = [
-    '<captain_update>',
-    'Captain settings were updated for this thread. Apply these current settings from this turn forward.',
-    `- Watched thread wake mode: ${captain.wake ?? 'manual'}.`,
+    '<' + tag + '>',
+    update
+      ? 'Your role is Director. These settings replace earlier Director settings.'
+      : 'You are the Director coordinating work in this Dovo thread.',
+    'Use director_status_update for progress and director_notify_user for deliberate updates. Answer the user directly even while Crew work.',
+    'Use subagent_spawn or director_dispatch_wave for isolated Crew work. Check results before integrating. Answer routine questions with subagent_answer. Escalate permissions, secrets and product decisions to the user.',
+    'Execution: ' +
+      (captain.executionMode ?? 'hybrid') +
+      '. Watched thread wake mode: ' +
+      (captain.wake ?? 'manual') +
+      '.',
   ]
-  if (captain.briefId) {
-    lines.push(`- Bound Brief plan ID: ${captain.briefId}.`)
-  }
-  if (captain.missionProgramId) {
-    lines.push(`- Bound Mission Program guardrail ID: ${captain.missionProgramId}.`)
-  }
-  if (rules) {
-    lines.push('<crew_rules>', sanitizeXmlBlock(rules, 'crew_rules'), '</crew_rules>')
-  } else {
-    lines.push('- Crew Rules: none set.')
-  }
-  lines.push('</captain_update>')
+  if (captain.description) lines.push(sanitizeXmlBlock(captain.description, tag))
+  if (captain.instructions)
+    lines.push(
+      '<director_instructions>',
+      sanitizeXmlBlock(captain.instructions, 'director_instructions'),
+      '</director_instructions>',
+    )
+  if (captain.briefId) lines.push('Bound Brief plan ID: ' + captain.briefId)
+  if (captain.missionProgramId)
+    lines.push('Bound Mission Program guardrail ID: ' + captain.missionProgramId)
+  if (digest) lines.push(digest)
+  if (captain.rules)
+    lines.push(
+      'Crew Rules for delegated workers only:',
+      '<crew_rules>',
+      sanitizeXmlBlock(captain.rules, 'crew_rules'),
+      '</crew_rules>',
+    )
+  else if (update) lines.push('Crew Rules: none set.')
+  lines.push('</' + tag + '>')
   return lines.join('\n')
 }
 
 function buildCaptainDeactivatedBlock(): string {
   return [
     '<captain_mode_deactivated>',
-    'Captain mode has been disabled for this thread. Resume acting as a standard direct thread unless re-enabled.',
+    'Director mode has been disabled for this thread. Resume acting as a standard direct thread unless re-enabled.',
     '</captain_mode_deactivated>',
   ].join('\n')
 }
@@ -105,7 +142,7 @@ function buildCaptainDeactivatedBlock(): string {
 function buildDelegatedCrewRulesBlock(parentRules: string): string {
   return [
     '<captain_crew_rules>',
-    'Follow these Crew Rules from your parent Captain thread for this delegated work:',
+    'Follow these Crew Rules from your parent Director thread for this delegated work:',
     sanitizeXmlBlock(parentRules.trim(), 'captain_crew_rules'),
     '</captain_crew_rules>',
   ].join('\n')
@@ -114,7 +151,14 @@ function buildDelegatedCrewRulesBlock(parentRules: string): string {
 /** Tracks per-session-epoch delivery of Captain posture, updates, deactivation notices, and
  * delegated child Crew Rules without mutating provider session fingerprints or tool catalogs. */
 export class CaptainReceiptStore {
-  constructor(private readonly db: Database.Database) {
+  constructor(
+    private readonly db: Database.Database,
+    private readonly linked?: {
+      targetedCrew?: (child: Pick<TaskMetadata, 'id' | 'spawnParent'>) => CrewContext | undefined
+      brief: (id: string) => BriefDetail
+      program: (id: string) => MissionProgram
+    },
+  ) {
     this.db.exec(`
       CREATE TABLE IF NOT EXISTS captain_delivery_receipts (
         task_id TEXT NOT NULL,
@@ -135,6 +179,10 @@ export class CaptainReceiptStore {
         updated_at TEXT NOT NULL
       );
     `)
+  }
+
+  targetedCrew(child: Pick<TaskMetadata, 'id' | 'spawnParent'>) {
+    return child.spawnParent && this.linked?.targetedCrew?.(child)
   }
 
   currentEpochNumber(taskId: string): number {
@@ -187,7 +235,7 @@ export class CaptainReceiptStore {
   }
 
   prepareTurnContext(input: {
-    readonly task: Pick<TaskMetadata, 'id' | 'bot' | 'captain' | 'delegation'>
+    readonly task: Pick<TaskMetadata, 'id' | 'bot' | 'captain' | 'delegation' | 'spawnParent'>
     readonly parentCaptain?: CaptainConfig
     readonly sessionEpoch: string
   }): { readonly prefix: string; readonly pending?: PendingCaptainDelivery } {
@@ -204,8 +252,31 @@ export class CaptainReceiptStore {
 
     // 1. Thread's own Captain posture (context, update, or one-time deactivation).
     if (task.captain) {
+      const captain = task.captain
+      let brief: BriefDetail | undefined
+      let program: MissionProgram | undefined
+      if (captain.enabled && captain.briefId) {
+        try {
+          brief = this.linked?.brief(captain.briefId)
+        } catch {
+          /* A deleted Brief must not block a reply. */
+        }
+      }
+      if (captain.enabled && captain.missionProgramId) {
+        try {
+          program = this.linked?.program(captain.missionProgramId)
+        } catch {
+          /* Wake admission checks the signed charter separately. */
+        }
+      }
+      const digest = directorDigest(captain, brief, program)
       const rulesHash = hashText(
         JSON.stringify([
+          'director-v2',
+          digest,
+          captain.instructions,
+          captain.description,
+          captain.executionMode,
           task.captain.rules?.trim() ?? '',
           task.captain.wake ?? 'manual',
           task.captain.briefId ?? '',
@@ -214,13 +285,13 @@ export class CaptainReceiptStore {
       )
       if (task.captain.enabled) {
         if (!prior || !prior.enabled) {
-          blocks.push(buildCaptainContextBlock(task.captain))
+          blocks.push(directorBlock(captain, digest, false))
           nextEnabled = true
           nextRevision = task.captain.revision
           nextRulesRevision = rulesHash
           changed = true
         } else if (prior.revision !== task.captain.revision || prior.rulesRevision !== rulesHash) {
-          blocks.push(buildCaptainUpdateBlock(task.captain))
+          blocks.push(directorBlock(captain, digest, true))
           nextEnabled = true
           nextRevision = task.captain.revision
           nextRulesRevision = rulesHash
@@ -236,8 +307,12 @@ export class CaptainReceiptStore {
     }
 
     // 2. Delegated child rules inheritance (ONLY for verified delegated children, never attached threads).
-    const parentRules =
-      task.delegation?.parentTaskId && parentCaptain?.enabled ? parentCaptain.rules?.trim() : ''
+    const owner = task.delegation
+      ? task.delegation.role === 'agent-thread'
+        ? undefined
+        : parentCaptain
+      : this.targetedCrew(task)
+    const parentRules = owner?.enabled ? owner.rules?.trim() : undefined
     if (parentRules) {
       const parentHash = hashText(parentRules)
       if (nextParentRulesRevision !== parentHash) {
@@ -245,6 +320,14 @@ export class CaptainReceiptStore {
         nextParentRulesRevision = parentHash
         changed = true
       }
+    }
+
+    if (!parentRules && nextParentRulesRevision) {
+      blocks.push(
+        '<captain_crew_rules>Previous Crew Rules have been removed. Stop applying them.</captain_crew_rules>',
+      )
+      nextParentRulesRevision = ''
+      changed = true
     }
 
     if (!blocks.length || !changed) return { prefix: '' }

@@ -122,12 +122,9 @@ export function TemporaryTaskWorkspace({
           await rootRequest(
             '/api/tasks/captain',
             {
+              ...captain,
               taskId: current.current.id,
               enabled: true,
-              ...(captain.rules ? { rules: captain.rules } : {}),
-              ...(captain.wake ? { wake: captain.wake } : {}),
-              ...(captain.briefId ? { briefId: captain.briefId } : {}),
-              ...(captain.missionProgramId ? { missionProgramId: captain.missionProgramId } : {}),
             },
             captainResultSchema,
           )

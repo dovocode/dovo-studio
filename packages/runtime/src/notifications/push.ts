@@ -695,6 +695,30 @@ export class PushNotifications {
     }
     return registrations
   }
+  enqueueDirectorNews(taskId: string, messageId: string, text: string) {
+    if (this.stopped || this.isSuppressedByActiveViewer(taskId)) return
+    const task = this.store.taskSummary(taskId)
+    const now = Date.now()
+    const insert = this.db.prepare(
+      'INSERT OR IGNORE INTO push_outbox (id,device_id,value,expires,attempt,next) VALUES (?,?,?,?,0,0)',
+    )
+    for (const { deviceId, value } of this.activeRegistrations()) {
+      const id = createHash('sha256')
+        .update(JSON.stringify([deviceId, taskId, messageId]))
+        .digest('hex')
+      const message: RelayNotification = {
+        platform: value.platform,
+        token: value.token,
+        environment: value.environment,
+        id,
+        title: clipText(task.title, 160),
+        body: preview(text),
+        data: { runtimeId: value.runtimeId, taskId, kind: 'done' },
+      }
+      insert.run(id, deviceId, JSON.stringify(message), now + 900_000)
+    }
+    void this.flush()
+  }
   /** Queue a direct thread handoff push notification to registered mobile devices (#26). */
   enqueueThreadHandoff(input: {
     taskId: string

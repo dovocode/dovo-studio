@@ -7,7 +7,6 @@ import {
   buildThreadTree,
   containerSandboxEnabled,
   defaultTaskHarness,
-  hasCaptainRecord,
   isCaptain,
   mutableStruct,
   nativeFailureKey,
@@ -31,7 +30,7 @@ import { taskRowPatch } from '../list/task-row-actions'
 import { NestedThreads } from '../list/nested-threads'
 import { WorkerProgressCheck } from './worker-progress'
 import { useApplicationState } from '@dovo/studio-core/state'
-import { useCallback, useEffect, useMemo } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { subagentElapsed, subagentMetadata } from '@dovo/studio-core'
 import {
   type Task,
@@ -61,8 +60,8 @@ import {
 import { compareTimestampsDescending, indexTaskSubagents, taskFamilyRunToken } from '@dovo/protocol'
 import type { DynamicWorkflowRun, PreservedSubagent, Subagent, SwarmSession } from '@dovo/protocol'
 import { DynamicWorkflowStepCard, SwarmBoardPanel } from '../chat/competitive-workspace-ui'
-import { CaptainCrewPanel } from '../captains/captain-crew-panel'
-import { captainsSupported } from '../captains/captain-actions'
+import { DirectorSettings } from '../directors/director-settings'
+import { DirectorThreadsPanel } from '../directors/director-threads-panel'
 const SUBAGENT_PRESETS = [
   {
     id: 'reviewer',
@@ -118,10 +117,17 @@ export function TaskAgents({
   task,
   onOpenThread,
   onInsertResult,
+  onOpenBeside,
+  onOpenPull,
+  onShowRequests,
   defaultSpawnOpen = false,
 }: {
   task: Task
   onOpenThread: (thread: { taskId: string; agent: Subagent }) => void
+  /** Opens a thread of this computer beside a Director. */
+  onOpenBeside?: (taskId: string) => void
+  onOpenPull?: (url: string) => void
+  onShowRequests?: () => void
   onInsertResult?: (text: string) => void
   defaultSpawnOpen?: boolean
 }) {
@@ -549,19 +555,74 @@ export function TaskAgents({
     snapshot?.swarmsSupported,
     snapshot?.subagentRecoveryAndSandboxReuseSupported,
   ])
-  return (
-    <section
-      className="flex min-h-full flex-col"
-      aria-label={isCaptain(task) ? 'Crew' : 'Subagents'}
+  const director = isCaptain(task)
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [detailsOpen, setDetailsOpen] = useState(false)
+  const showDetails = !director || detailsOpen
+  const tabs = director && !task.replica && !task.archivedAt && (
+    <div
+      role="tablist"
+      aria-label={uiText('Director')}
+      className="flex gap-1 border-b border-border-hairline px-4 py-2"
     >
+      {(
+        [
+          [false, 'Threads'],
+          [true, 'Settings'],
+        ] as const
+      ).map(([settings, label]) => (
+        <Button
+          key={label}
+          type="button"
+          role="tab"
+          size="sm"
+          variant={settingsOpen === settings ? 'secondary' : 'ghost'}
+          aria-selected={settingsOpen === settings}
+          className="h-7 px-2.5 text-xs"
+          onClick={() => setSettingsOpen(settings)}
+        >
+          {uiText(label)}
+        </Button>
+      ))}
+    </div>
+  )
+  if (tabs && settingsOpen)
+    return (
+      <section className="flex min-h-full flex-col" aria-label={uiText('Director settings')}>
+        {tabs}
+        <DirectorSettings task={task} />
+      </section>
+    )
+  return (
+    <section className="flex min-h-full flex-col" aria-label={director ? 'Crew' : 'Subagents'}>
+      {tabs}
       <TaskWorkflows task={task} onOpenThread={onOpenThread} />
-      {!task.bot &&
-        !task.replica &&
-        !task.archivedAt &&
-        (captainsSupported(snapshot) || hasCaptainRecord(task)) && <CaptainCrewPanel task={task} />}
+      {tabs && (
+        <DirectorThreadsPanel
+          task={task}
+          onOpenThread={onOpenBeside}
+          onOpenPull={onOpenPull}
+          onShowRequests={onShowRequests}
+        />
+      )}
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 text-muted-foreground">
         <span className="text-xs font-medium text-muted-foreground">
-          {isCaptain(task) ? uiText('Crew') : uiText('Spawned agents')}
+          {director ? (
+            <button
+              type="button"
+              aria-expanded={detailsOpen}
+              className="inline-flex items-center gap-1 hover:text-foreground"
+              onClick={() => setDetailsOpen(!detailsOpen)}
+            >
+              <ChevronRight
+                aria-hidden="true"
+                className={cn('size-3 transition-transform', detailsOpen && 'rotate-90')}
+              />
+              {uiText('Crew details')}
+            </button>
+          ) : (
+            uiText('Spawned agents')
+          )}
         </span>
         <div className="flex items-center gap-2 text-xs">
           {canManualSpawn && (
@@ -575,12 +636,18 @@ export function TaskAgents({
               Spawn
             </Button>
           )}
-          <span>Hide finished</span>
-          <Toggle
-            label="Hide finished"
-            checked={hideFinishedSubagents}
-            onChange={(hideFinishedSubagents) => updateAppPreferences({ hideFinishedSubagents })}
-          />
+          {showDetails && (
+            <>
+              <span>Hide finished</span>
+              <Toggle
+                label="Hide finished"
+                checked={hideFinishedSubagents}
+                onChange={(hideFinishedSubagents) =>
+                  updateAppPreferences({ hideFinishedSubagents })
+                }
+              />
+            </>
+          )}
         </div>
       </div>
       {canManualSpawn && spawnOpen && (
@@ -716,7 +783,7 @@ export function TaskAgents({
           </div>
         </div>
       )}
-      {(activeAgents.size > 0 || canStopRemote) && (
+      {!director && (activeAgents.size > 0 || canStopRemote) && (
         <Button
           className="mx-4 mb-3"
           variant="outline"
@@ -763,7 +830,7 @@ export function TaskAgents({
           {error}
         </p>
       )}
-      {!agents.length && !remote.length && (
+      {showDetails && !agents.length && !remote.length && (
         <div className="px-4 py-8 text-center text-xs text-muted-foreground">
           <Bot className="mx-auto mb-3 size-5" />
           No subagents yet.
@@ -777,12 +844,15 @@ export function TaskAgents({
           )}
         </div>
       )}
-      {(!!agents.length || !!remote.length) && !visibleAgents.length && !visibleRemote.length && (
-        <p className="px-4 py-8 text-center text-xs text-muted-foreground">
-          All subagents have finished. Turn off Hide finished to view them.
-        </p>
-      )}
-      <div className="flex-1 px-2">
+      {showDetails &&
+        (!!agents.length || !!remote.length) &&
+        !visibleAgents.length &&
+        !visibleRemote.length && (
+          <p className="px-4 py-8 text-center text-xs text-muted-foreground">
+            All subagents have finished. Turn off Hide finished to view them.
+          </p>
+        )}
+      <div className="flex-1 px-2" hidden={!showDetails}>
         {visibleBranches.map((branch) => (
           <NestedThreads
             key={branch.key}
@@ -1168,12 +1238,18 @@ export function TaskAgents({
           )}
         </div>
       )}
-      <footer className="sticky bottom-0 mt-4 flex gap-3 border-t border-border-hairline bg-card px-4 py-3 text-micro text-muted-foreground">
-        <span className={working ? 'text-status-info' : ''}>{working} working</span>
-        <span>{agents.length + remote.length} total</span>
-        {hidden > 0 && <span>{hidden} hidden</span>}
-        {!connected && <span className="ml-auto">Offline · saved state</span>}
-      </footer>
+      {(showDetails || !connected) && (
+        <footer className="sticky bottom-0 mt-4 flex gap-3 border-t border-border-hairline bg-card px-4 py-3 text-micro text-muted-foreground">
+          {showDetails && (
+            <>
+              <span className={working ? 'text-status-info' : ''}>{working} working</span>
+              <span>{agents.length + remote.length} total</span>
+              {hidden > 0 && <span>{hidden} hidden</span>}
+            </>
+          )}
+          {!connected && <span className="ml-auto">Offline · saved state</span>}
+        </footer>
+      )}
     </section>
   )
 }

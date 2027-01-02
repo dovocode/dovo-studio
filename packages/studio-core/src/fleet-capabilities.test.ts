@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test'
 import type { RuntimeSnapshot } from '@dovo/protocol'
+import en from './interface-catalogs/en'
 import pending from './interface-copy-pending.json'
 import { fleetFeatureAccess, fleetFeatures, type FleetFeature } from './fleet-capabilities'
 
@@ -25,6 +26,8 @@ const olderRuntime = {
   peerSyncSupported: undefined,
   captainsSupported: undefined,
   captainAttachSupported: undefined,
+  directorV2Supported: undefined,
+  directorTakeoverSupported: undefined,
 } satisfies Partial<RuntimeSnapshot>
 
 const flags = {
@@ -48,6 +51,8 @@ const flags = {
   'peer-sync': 'peerSyncSupported',
   captains: 'captainsSupported',
   'captain-attach': 'captainAttachSupported',
+  'director-v2': 'directorV2Supported',
+  'director-takeover': 'directorTakeoverSupported',
 } satisfies Record<FleetFeature, keyof typeof olderRuntime>
 
 const snapshot = (fields: Partial<RuntimeSnapshot>) => fields as RuntimeSnapshot
@@ -58,7 +63,7 @@ describe('fleet feature access', () => {
     expect(access).toMatchObject({ available: false, reason: 'update' })
     if (access.available) throw new Error('Expected a fallback')
     expect(access.message).toMatch(/^Update this computer to use /)
-    expect(pending).toContain(access.message)
+    expect(Object.hasOwn(en, access.message) || pending.includes(access.message)).toBe(true)
   })
 
   it.each(fleetFeatures)('opens %s with its own flag and no other', (feature) => {

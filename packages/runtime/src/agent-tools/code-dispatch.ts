@@ -261,6 +261,7 @@ function stripServerNameFromQuery(query: string, server: string): string | undef
 }
 
 export async function executeCodeTool(options: {
+  coordinatorOnly?: boolean
   code: string
   signal: AbortSignal
   tools: CodeTool[]
@@ -302,6 +303,14 @@ export async function executeCodeTool(options: {
       retention && ((value) => retention.store.retain(retention.scope, value, Date.now(), 0)),
     call: async (raw, signal) => {
       const call = callSchema.parse(raw)
+      if (
+        options.coordinatorOnly &&
+        (call.source === 'mcp' ||
+          /^(bash|shell|execute|write|write_file|edit|multi_edit|multiEdit|apply_patch|terminal_.*)$/.test(
+            call.name,
+          ))
+      )
+        throw new Error('Coordinator mode does not allow shell commands or file writes')
       if (call.source === 'catalog') {
         if (call.name !== 'search') throw new Error('Unknown catalog operation')
         const rawSearchArgs =

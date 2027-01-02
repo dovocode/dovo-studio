@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test'
 import {
   buildComposerPillModel,
+  composerPillInputs,
   formatComposerPillElapsed,
   resolveComposerPillOpen,
 } from './composer-activity-pill'
@@ -91,5 +92,27 @@ describe('composer-activity-pill', () => {
     expect(formatComposerPillElapsed(60_000)).toBe('1m')
     expect(formatComposerPillElapsed(125_000)).toBe('2m 5s')
     expect(formatComposerPillElapsed(3_720_000)).toBe('1h 2m')
+  })
+
+  it('keeps only the Director’s own requests and leaves crew requests to the deck', () => {
+    const captain = { enabled: true, revision: 'r', updatedAt: '2026-12-01T10:00:00.000Z' }
+    const tasks = [
+      { id: 'd' },
+      {
+        id: 'worker',
+        delegation: { parentTaskId: 'd', parentRunId: 'r', key: 'k', permission: 'ask' as const },
+      },
+    ]
+    const inputs = [{ taskId: 'd' }, { taskId: 'worker' }]
+    expect(composerPillInputs({ id: 'd', captain }, tasks, inputs)).toEqual([{ taskId: 'd' }])
+    expect(composerPillInputs({ id: 'd' }, tasks, inputs)).toEqual(inputs)
+
+    const crew = { id: 'd', running: 1, needsInput: 2, total: 3 }
+    expect(buildComposerPillModel({ director: true, crew }).face).toMatchObject({
+      badge: '1/3',
+      tone: 'accent',
+      autoExpand: false,
+    })
+    expect(buildComposerPillModel({ crew }).face).toMatchObject({ badge: '2', autoExpand: true })
   })
 })

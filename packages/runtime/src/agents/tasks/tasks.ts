@@ -1,4 +1,6 @@
 import { DECISION_DECK_PAUSE_ERROR } from '../../decision-deck/decision-deck.js'
+import { crewContext } from '../../storage/directors.js'
+import { clearDirectorStatus } from './director-attention.js'
 import { localThreadMessageSource } from './message-source.js'
 import {
   checkoutPathsOverlap,
@@ -363,6 +365,8 @@ export class Tasks {
         // Primary Agent subthreads always ask the human directly rather than waking a Main Thread LLM run.
         if (child.delegation?.role === 'agent-thread') return false
         const parent = store.get().tasks.find((task) => task.id === child.delegation?.parentTaskId)
+        const context = parent ? crewContext(parent) : this.captainReceipts?.targetedCrew(child)
+        if (context?.enabled) return context.active ? 'director' : 'human'
         return (
           !!child.spawnParent ||
           !!(
@@ -403,6 +407,18 @@ export class Tasks {
       for (const task of after.tasks) {
         const old = previous.get(task.id)
         if (old === task && before.agents === after.agents) continue
+        if (old?.captain?.enabled && !crewContext(task).active) {
+          for (const question of questions.list()) {
+            if (!question.directorAnswering) continue
+            const child = previous.get(question.taskId)
+            if (
+              child?.delegation?.parentTaskId === task.id ||
+              (child?.spawnParent?.threadId === task.id &&
+                this.captainReceipts?.targetedCrew(child)?.active === false)
+            )
+              questions.answerByParent(question.taskId, question.id)
+          }
+        }
         this.refreshNativeDirectory(task.id)
         const oldAgent = old && resolveTaskAgent(old, before.agents)
         const agent = resolveTaskAgent(task, after.agents)
@@ -478,14 +494,16 @@ export class Tasks {
     this.runner.setBriefs(briefs)
   }
   private captainWake?: CaptainWakeCoordinator
-  private captainScrubber?: OutputSecretScrubber
   private captainMissionGate?: (task: TaskSummary) => { allow: boolean; reason?: string }
+  private captainReceipts?: CaptainReceiptStore
   setCaptainReceipts(receipts: CaptainReceiptStore) {
+    this.captainReceipts = receipts
     this.runner.setCaptainReceipts(receipts)
   }
-  setCaptainWake(wake: CaptainWakeCoordinator, scrubber?: OutputSecretScrubber) {
+  private notifyDirectors?: (task: TaskSummary, runId: string) => void
+  setCaptainWake(wake: CaptainWakeCoordinator, notify: (task: TaskSummary, runId: string) => void) {
+    this.notifyDirectors = notify
     this.captainWake = wake
-    this.captainScrubber = scrubber
   }
   setCaptainMissionGate(gate: (task: TaskSummary) => { allow: boolean; reason?: string }) {
     this.captainMissionGate = gate
@@ -2384,7 +2402,13 @@ export class Tasks {
       this.sendEffect(id, messageId, text, attachmentIds, false, false, undefined, source),
     )
   }
-  sendFromAgentEffect(id: string, messageId: string, text: string, source: MessageSource) {
+  sendFromAgentEffect(
+    id: string,
+    messageId: string,
+    text: string,
+    source: MessageSource,
+    authorize?: () => void,
+  ) {
     return this.applySteeringEffect(
       id,
       messageId,
@@ -2394,9 +2418,7 @@ export class Tasks {
       undefined,
       undefined,
       undefined,
-      {
-        source,
-      },
+      { source, authorize },
     )
   }
   steerEffect(
@@ -2532,10 +2554,11 @@ export class Tasks {
       repositoryId?: string
     },
     draft?: MessageDraft,
-    automatic?: { source: MessageSource },
+    automatic?: { source: MessageSource; authorize?: () => void },
   ) {
     const prepare = () => {
       if (automatic) {
+        automatic.authorize?.()
         this.requireExecutionOwner(id)
         if (this.deletionReservations.has(id))
           throw new HttpError(409, 'This thread is being deleted.')
@@ -2663,6 +2686,13 @@ export class Tasks {
             false,
             false,
             true,
+            false,
+            undefined,
+            'ready',
+            undefined,
+            undefined,
+            undefined,
+            automatic.authorize,
           ).pipe(Effect.map(() => ({ ok: true as const, delivery: 'queued' as const })))
         if (!prepared) return Effect.succeed({ ok: true as const, delivery: 'steered' as const })
         const { run, nativeSteer, paused, token, finalizing } = prepared
@@ -3376,6 +3406,7 @@ export class Tasks {
               yield* this.drainChildren(id, run.id)
             } while (
               !this.store.taskSummary(id).pendingHarness &&
+              !directorInboxOnly(this.store.taskSummary(id)) &&
               !this.store.taskSummary(id).queuePaused &&
               hasAgentInput(this.store.taskSummary(id))
             )
@@ -3607,6 +3638,7 @@ export class Tasks {
                   (!run.controller.signal.aborted || followUpAfterStop) &&
                   !next.queuePaused &&
                   !botPaused(next) &&
+                  !directorInboxOnly(next) &&
                   hasAgentInput(next)
                 ) {
                   // The chained turn persists its own outcome. A defect here would abort
@@ -3806,10 +3838,18 @@ export class Tasks {
           task.error &&
           (task.error === shutdownError ||
             (task.status === 'cancelled' && task.error === userCancellationMessage))
-        return { ...task, activeRunId: undefined, ...(resolvedStop && { error: undefined }) }
+        return {
+          ...task,
+          ...clearDirectorStatus(task),
+          activeRunId: undefined,
+          ...(resolvedStop && { error: undefined }),
+        }
       })
     })
     this.running.delete(id)
+    const completed = this.store.taskSummary(id)
+    if (!this.stopping && ['review', 'done', 'failed'].includes(completed.status))
+      this.notifyDirectors?.(completed, run.id)
     this.workerCapacity.drain()
     if (run.directories !== undefined) {
       this.clearWakeRetry(id)
@@ -3822,6 +3862,7 @@ export class Tasks {
       const child = this.store.get().tasks.find((task) => task.id === question.taskId)
       if (
         child?.delegation?.parentTaskId === id &&
+        (!question.directorAnswering || parent.queuePaused || !parent.captain?.enabled) &&
         !parent.subagentInbox?.some((message) => message.id === `subagent-question:${question.id}`)
       )
         this.questions.answerByParent(child.id, question.id)
@@ -3835,6 +3876,7 @@ export class Tasks {
     this.store.updateTask(id, (task) => ({
       ...task,
       status: 'cancelled',
+      ...clearDirectorStatus(task),
       activeRunId: undefined,
       runPhase: undefined,
       preparation: undefined,
@@ -5896,6 +5938,8 @@ export class Tasks {
       const parent = this.store.taskSummary(id)
       if (
         id === finalizingId ||
+        (parent.captain?.enabled &&
+          (parent.archived || parent.archivedAt || parent.status === 'done')) ||
         parent.queuePaused ||
         botPaused(parent) ||
         this.running.has(id) ||
@@ -5919,34 +5963,10 @@ export class Tasks {
             this.store.updateTask(id, (task) => ({
               ...task,
               queuePaused: true,
-              error: `Mission guardrail paused autonomous Captain wakeups: ${gate.reason ?? 'blocked by charter'}`,
+              error: `Mission guardrail paused autonomous Director wakeups: ${gate.reason ?? 'blocked by charter'}`,
             }))
             continue
           }
-        }
-        const currentInbox = this.store.taskSummary(id).subagentInbox ?? []
-        if (currentInbox.length > 1 && this.captainWake) {
-          const digest = this.captainWake.coalesceEntries(
-            currentInbox.map((entry) => ({
-              id: entry.id,
-              childId: entry.subagentResultId,
-              text: entry.text,
-              createdAt: entry.createdAt,
-            })),
-            this.captainScrubber,
-          )
-          this.store.updateTask(id, (task) => ({
-            ...task,
-            subagentInbox: [
-              {
-                id: digest.id,
-                role: 'user',
-                text: digest.text,
-                subagentResultId: currentInbox[0]?.subagentResultId ?? digest.id,
-                createdAt: new Date().toISOString(),
-              },
-            ],
-          }))
         }
       }
       this.executor.runFork(
@@ -7774,4 +7794,9 @@ export class Tasks {
     }
     return this.store.task(task.id)
   }
+}
+
+// Return autonomous inbox turns to deliverCompletions for wave and mission admission.
+function directorInboxOnly(task: TaskSummary) {
+  return task.captain?.enabled && task.subagentInbox?.length && !nextQueuedMessage(task)
 }

@@ -1,6 +1,7 @@
 import { domainTools } from './domain-tools.js'
 import { visionToolDefinition } from '../vision/schema.js'
 import { AsyncLocalStorage } from 'node:async_hooks'
+import { directorTools } from './director-schemas.js'
 import { codeToolDefinition, executeCodeTool } from './code-dispatch.js'
 import {
   compactCoreToolsForProfile,
@@ -90,6 +91,7 @@ import {
   prStackMergeToolInputSchema,
   threadGroupingToolInputSchema,
   threadWaitBarrierToolInputSchema,
+  overviewSectionsToolInputSchema,
   operationToolInputSchema,
   workspaceBundleToolInputSchema,
   watchToolInputSchema,
@@ -118,6 +120,8 @@ export interface TaskToolsMcpScope {
   token?: string
   credentialFile?: string
   parentRunId?: string
+  director?: boolean
+  coordinatorOnly?: boolean
   readOnly: boolean
   terminalsDisabled: boolean
   memoryScopes: MemoryScope[]
@@ -285,7 +289,7 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
     throw new Error('Dovo task tools are missing their runtime scope')
   const parentRunId = scope.parentRunId
   const readOnly = scope.readOnly
-  const terminalsDisabled = scope.terminalsDisabled
+  const terminalsDisabled = scope.coordinatorOnly || scope.terminalsDisabled
   const memoryScopes = scope.memoryScopes
   const deviceHubEnabled = scope.deviceHubEnabled
   const studioTools = scope.studioTools
@@ -500,6 +504,13 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
     }
   > = [
     ...studioToolDefinitions(studioTools),
+    ...(scope.director
+      ? Object.entries(directorTools).map(([name, { description, schema }]) => ({
+          name,
+          description,
+          inputSchema: strictCommandInput(schema),
+        }))
+      : []),
     ...domainTools.map(({ tool, description, schema }) => ({
       name: tool,
       description,
@@ -1415,6 +1426,12 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
       inputSchema: strictCommandInput(threadGroupingToolInputSchema),
     },
     {
+      name: 'overview_sections',
+      description:
+        'List, create, update, reorder, remove, preset, or reset custom overview sections with advanced filter rules across Threads, Unified Workspace, Browser, and Pull Requests.',
+      inputSchema: strictCommandInput(overviewSectionsToolInputSchema),
+    },
+    {
       name: 'agent_widgets',
       description:
         'Create, update, list, or delete interactive Home Screen widgets (text, buttons, checklists, counters) bound to this thread.',
@@ -2176,6 +2193,10 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
     try {
       if (!deviceHubEnabled && deviceTools.has(name)) throw new Error('Device Hub is disabled')
       const input = decode(args, arguments_ ?? {})
+      if (scope.director && Object.hasOwn(directorTools, name))
+        return boundedText(
+          await post('/api/agent/director', { taskId: task, parentRunId, name, command: input }),
+        )
       if (
         name === 'studio_discover' ||
         (name.startsWith('studio_') &&
@@ -2226,6 +2247,7 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
         case 'code':
           return await codeMode.run(true, () =>
             executeCodeTool({
+              coordinatorOnly: scope.coordinatorOnly,
               code: string(input.code, 'code'),
               signal: callSignal.getStore() ?? new AbortController().signal,
               tools: enabledTools,
@@ -2399,6 +2421,17 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
           if (command.action !== 'list_tree') writable()
           return text(
             await post('/api/agent/thread-grouping', {
+              taskId: task,
+              parentRunId,
+              command,
+            }),
+          )
+        }
+        case 'overview_sections': {
+          const command = decode(overviewSectionsToolInputSchema, input)
+          if (command.action !== 'list') writable()
+          return text(
+            await post('/api/agent/overview-sections', {
               taskId: task,
               parentRunId,
               command,
@@ -3610,7 +3643,7 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
     (tool) =>
       !LEGACY_ALIAS_TOOLS.has(tool.name) && (labsEnabled || tool.name !== 'guardrails_bench'),
   )
-  const coreSet = compactCoreToolsForProfile(compactToolsProfile, isSubagent)
+  const coreSet = compactCoreToolsForProfile(compactToolsProfile, isSubagent, scope.director)
   const deferred = compactToolsEnabled
     ? discoverableTools.filter((tool) => !coreSet.has(tool.name)).map((tool) => tool.name)
     : []

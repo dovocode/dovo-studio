@@ -1217,6 +1217,52 @@ it('routes local child questions to the parent inbox, validates answers and esca
   )
 })
 
+it('forwards only Crew Rules to a paired worker and resolves an early human answer once', async () => {
+  const source = await setup(),
+    target = await setup()
+  const pairing = await pair(source, target)
+  source.s.store.updateTask(source.parent.id, (t) => ({
+    ...t,
+    captain: {
+      enabled: true,
+      revision: 'initial',
+      updatedAt: t.createdAt,
+      rules: 'Check every change',
+      instructions: 'Private Director instructions',
+    },
+  }))
+  const { questionPromptSchema } = await import('@dovo/protocol')
+  const prompt = decode(questionPromptSchema, {
+    title: 'Confirm',
+    questions: [{ id: 'choice', header: 'Approach', question: 'Which approach?' }],
+  })
+  let received = ''
+  let answer: unknown
+  target.setChild(async (run) => {
+    received = run.prompt
+    answer = await target.s.questions.request(run.taskId!, prompt, run.signal)
+    run.onText('Completed')
+  })
+  const created = await source.post('spawn', { ...request, runtimeId: pairing.peer.id })
+  const child = decode(childSchema, await created.json())
+  await waitForRuntime(() =>
+    expect(target.s.questions.list()[0]).toMatchObject({
+      routing: 'parent',
+      directorAnswering: true,
+    }),
+  )
+  expect(received).toContain('Check every change')
+  expect(received).not.toContain('Private Director instructions')
+  const questionId = target.s.questions.list()[0].id
+  target.s.questions.respond(questionId, { choice: ['human'] })
+  expect(
+    await (
+      await source.post('answer', { id: child.id, questionId, answers: { choice: ['agent'] } })
+    ).json(),
+  ).toMatchObject({ ok: true, alreadyAnswered: true })
+  expect(answer).toEqual({ choice: ['human'] })
+})
+
 it('coordinates paired child questions and exposes human permission requests without granting the agent approval access', async () => {
   const source = await setup(),
     target = await setup()

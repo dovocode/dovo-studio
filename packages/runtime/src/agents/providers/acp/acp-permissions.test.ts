@@ -70,6 +70,21 @@ function makeRun(
 }
 
 describe('acpPermissionDisposition for dovo_task tools', () => {
+  it('allows owned coordination tools but denies native edits and execution on a writable Director', async () => {
+    const run = {
+      ...makeRun({ permission: 'full-access', mcpServers: [httpDovoServer()] }),
+      coordinatorOnly: true,
+    }
+    for (const action of ['edit', 'execute'] as const)
+      expect(await acpPermissionDisposition(run, action, undefined)).toBe('deny')
+    for (const tool of ['director_dispatch_wave', 'subagent_spawn', 'director_goal']) {
+      expect(
+        await acpPermissionDisposition(run, 'other', undefined, {
+          name: 'mcp__dovo_task__' + tool,
+        }),
+      ).toBe('allow')
+    }
+  })
   it('allows always-safe conversation, UI, progress, and read-only tools across all ACP access modes and providers', async () => {
     const safeTools = [
       'ask_question',

@@ -738,7 +738,9 @@ export function runtimeSnapshot(
     const approvals = rawApprovals.length ? rawApprovals : EMPTY_ARRAY
     const rawQuestions = s.questions.list()
     const questions = rawQuestions.length
-      ? rawQuestions.filter((question) => question.routing !== 'parent')
+      ? rawQuestions.filter(
+          (question) => question.routing !== 'parent' || question.directorAnswering,
+        )
       : EMPTY_ARRAY
     const rawSecureInputs = s.secureInputs.list()
     const secureInputs = rawSecureInputs.length ? rawSecureInputs : EMPTY_ARRAY
@@ -891,6 +893,8 @@ export function runtimeSnapshot(
       botOrchestratorSupported: true,
       captainsSupported: true,
       captainAttachSupported: true,
+      directorV2Supported: true,
+      directorTakeoverSupported: true,
       browserViewerControlSupported: true,
       launchInstalledSupported: true,
       webhookHistorySupported: true,
@@ -1215,6 +1219,7 @@ export function runtimeSnapshot(
       stateReferencesSupported: true,
       sharedPinnedTabsSupported: true,
       sharedBrowserProfilesSupported: true,
+      sharedOverviewSectionsSupported: true,
       terminalBrowserOpenSupported: true,
       pushFilterSupported: true,
       mcpOAuthBackgroundRefreshSupported: true,

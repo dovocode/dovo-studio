@@ -1,6 +1,6 @@
 import {
   browserTabCategory,
-  isCaptain,
+  isDirector,
   isPrivateBrowserProfile,
   isSnoozed,
   runtimeComputerName,
@@ -86,7 +86,7 @@ export const terminalHref = (runtimeId: string, terminalId: string) => ({
 })
 
 export function workspaceItemUnifiedKind(item: WorkspaceItem): UnifiedSectionItemKind {
-  if (item.kind === 'thread') return isCaptain(item.task) ? 'captain' : 'thread'
+  if (item.kind === 'thread') return isDirector(item.task) ? 'captain' : 'thread'
   return item.kind
 }
 

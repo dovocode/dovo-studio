@@ -84,6 +84,20 @@ export function authorizeRunRoute(
     !ownsRun
   )
     denied()
+  if (
+    path === '/api/subagents/spawn' ||
+    (path === '/api/agent/director' &&
+      (input.name === 'director_dispatch_wave' || input.name === 'director_steer_thread'))
+  ) {
+    const parent = activeTurnAgent(s.store, grant.taskId)
+    if (
+      !parent ||
+      !permissionPolicyWithinCeiling(grant.permissions, parent) ||
+      (input.name === 'director_steer_thread' &&
+        !permissionPolicyWithinCeiling(parent, grant.permissions))
+    )
+      denied()
+  }
   if (path.startsWith('/api/agent/')) {
     const decision = evaluateAgentEndpointPolicy(path, grant, input.command)
     if (!decision.allowed) {
@@ -106,10 +120,6 @@ export function authorizeRunRoute(
     return grant
   }
   if (path.startsWith('/api/subagents/')) {
-    if (path === '/api/subagents/spawn') {
-      const parent = activeTurnAgent(s.store, grant.taskId)
-      if (!parent || !permissionPolicyWithinCeiling(grant.permissions, parent)) denied()
-    }
     if (
       [
         '/api/subagents/read',

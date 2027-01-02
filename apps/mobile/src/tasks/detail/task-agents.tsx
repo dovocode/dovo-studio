@@ -5,7 +5,7 @@ import {
   buildThreadTree,
   containerSandboxEnabled,
   defaultTaskHarness,
-  isCaptain,
+  isDirector,
   mutableStruct,
   nativeFailureKey,
   providerDisplayName,
@@ -132,10 +132,12 @@ export function TaskAgents({
   task,
   onOpenThread,
   onOpenChild,
+  onSelectDecision,
 }: {
   task: Task
   onOpenThread: (thread: { taskId: string; agent: Subagent }) => void
   onOpenChild?: OpenThreadInInspector
+  onSelectDecision?: (decisionKeyOrThreadId: string) => void
 }) {
   const uiText = useInterfaceText()
 
@@ -469,7 +471,7 @@ export function TaskAgents({
   const listHeader = (
     <>
       <TaskWorkflows task={task} onOpenThread={onOpenThread} onOpenChild={onOpenChild} />
-      <CaptainCrewPanel task={task} />
+      <CaptainCrewPanel task={task} onSelectDecision={onSelectDecision} />
       <View
         style={{
           flexDirection: 'row',
@@ -481,7 +483,7 @@ export function TaskAgents({
         }}
       >
         <Text accessibilityRole="header" style={styles.caption}>
-          <InterfaceText>{isCaptain(task) ? 'Crew' : 'Agents'}</InterfaceText>
+          <InterfaceText>{isDirector(task) ? 'Crew' : 'Agents'}</InterfaceText>
         </Text>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
           {canManualSpawn && (

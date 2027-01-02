@@ -137,4 +137,56 @@ describe('browser-overview-sections', () => {
 
     expect(normalizeBrowserOverviewSections(undefined)).toEqual(defaultBrowserOverviewSections)
   })
+
+  it('filters browser tabs by domain wildcard, profile, group, and boolean metadata', () => {
+    let config = addBrowserOverviewSection(defaultBrowserOverviewSections, {
+      name: 'Localhost Dev',
+      kinds: ['local', 'remote', 'thread'],
+      status: 'active',
+      filter: {
+        mode: 'all',
+        rules: [
+          { field: 'domain', operator: 'is', value: 'localhost' },
+          { field: 'has-thread', operator: 'is-true' },
+        ],
+      },
+    })
+    const customId = config.sections.find((s) => s.name === 'Localhost Dev')!.id
+    while (config.sections[0]?.id !== customId) {
+      config = moveBrowserOverviewSection(config, customId, -1)
+    }
+
+    const items: TabFixture[] = [
+      {
+        id: 'app-preview',
+        kind: 'thread',
+        status: 'active',
+        pinned: false,
+        url: 'http://localhost:3000/dashboard',
+        hasThread: true,
+      },
+      {
+        id: 'standalone-localhost',
+        kind: 'local',
+        status: 'active',
+        pinned: false,
+        url: 'http://localhost:5173',
+        hasThread: false,
+      },
+      {
+        id: 'docs',
+        kind: 'thread',
+        status: 'active',
+        pinned: false,
+        url: 'https://react.dev/learn',
+        hasThread: true,
+      },
+    ]
+    const groups = groupBrowserOverviewItems(items, config, (item) => item)
+    expect(groups.map((g) => [g.id, g.items.map((i) => i.id)])).toEqual([
+      [customId, ['app-preview']],
+      ['local', ['standalone-localhost']],
+      ['thread', ['docs']],
+    ])
+  })
 })

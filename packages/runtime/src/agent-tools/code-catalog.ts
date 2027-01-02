@@ -1,3 +1,4 @@
+import { directorCoreTools } from './director-schemas.js'
 import { z } from 'zod'
 
 export const codeFileAliases = new Map([
@@ -158,6 +159,11 @@ const SYNONYMS: Record<string, readonly string[]> = {
   receipt: ['operation', 'durable', 'wait', 'evidence'],
   flow: ['ui', 'replay', 'assert', 'browser', 'device'],
   proposal: ['prepare', 'mcp', 'bot', 'report', 'share'],
+  section: ['overview', 'filter', 'sidebar', 'group', 'bucket', 'organize', 'custom'],
+  filter: ['section', 'overview', 'rule', 'sidebar', 'group'],
+  sidebar: ['section', 'overview', 'filter', 'group'],
+  overview: ['section', 'filter', 'sidebar', 'organize'],
+  organize: ['section', 'overview', 'filter', 'group'],
 }
 
 function stemToken(token: string): string {
@@ -868,6 +874,7 @@ const DEFERRED_TOOL_GROUPS: ReadonlyArray<{
       'studio_ui',
       'studio_diagnostics',
       'studio_extensions',
+      'overview_sections',
       'dashboards',
       'brief',
       'bot_intelligence',
@@ -1001,6 +1008,8 @@ const DEFERRED_TOOL_HINTS: Readonly<Record<string, string>> = {
   subagent_spawn_many: 'children:[...]',
   subagent_detach: 'promote child to normal thread',
   thread_grouping: 'link/unlink/list_tree/groups',
+  overview_sections:
+    'list/create_section/update_section/remove_section/move_section/apply_preset/reset',
   workflow: 'create/read/list/attach',
   linked_projects: 'list/projects/worktrees/add',
   device: 'screenshot/tap/swipe/key/text/reserve/release',
@@ -1117,7 +1126,10 @@ export const subagentLazyCompactCoreTools: ReadonlySet<string> = new Set([
 export function compactCoreToolsForProfile(
   profile: CompactToolsProfile,
   isSubagent: boolean,
+  director = false,
 ): ReadonlySet<string> {
+  if (director)
+    return new Set([...compactCoreToolsForProfile(profile, isSubagent), ...directorCoreTools])
   if (profile === 'lazy') {
     return isSubagent ? subagentLazyCompactCoreTools : lazyHarnessCompactCoreTools
   }

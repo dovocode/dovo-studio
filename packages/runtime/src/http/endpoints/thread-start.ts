@@ -45,7 +45,7 @@ export function startThreadEffect(
     createTask: Task
     /** Bot identity committed with the thread. It is part of the request identity. */
     bot?: Pick<Bot, 'role' | 'responsibilities'>
-    /** Captain start intent stamped server-side only on initial draft creation, never on replay. */
+    /** Director start intent stamped server-side only on initial draft creation, never on replay. */
     captain?: CaptainStartIntent
     /** Runs inside the creating transaction, also on an idempotent replay. Throwing rolls
      * the new thread back. */
@@ -53,7 +53,7 @@ export function startThreadEffect(
   },
 ) {
   if (input.bot && input.captain) {
-    throw new HttpError(400, 'A Bot thread cannot also be created as a Captain.')
+    throw new HttpError(400, 'A Bot thread cannot also be created as a Director.')
   }
   const task = input.createTask
   const key = `task-bootstrap:${task.id}`
@@ -100,21 +100,19 @@ export function startThreadEffect(
           createdAt: now,
           updatedAt: now,
         }
-        const trimmedRules = input.captain?.rules?.trim()
         const captain: CaptainConfig | undefined = input.captain && {
-          enabled: true,
+          ...input.captain,
           revision: randomUUID(),
-          ...(trimmedRules ? { rules: trimmedRules } : {}),
+          rules: input.captain.rules?.trim() || undefined,
+          instructions: input.captain.instructions?.trim() || undefined,
+          description: input.captain.description?.trim() || undefined,
+          goal: input.captain.goal && { ...input.captain.goal, updatedAt: now },
           wake: input.captain.wake ?? 'manual',
-          ...(input.captain.briefId ? { briefId: input.captain.briefId } : {}),
-          ...(input.captain.missionProgramId
-            ? { missionProgramId: input.captain.missionProgramId }
-            : {}),
           updatedAt: now,
         }
         const taskToCreate =
           captain?.briefId && !task.briefId ? { ...task, briefId: captain.briefId } : task
-        // Bot and Captain identities are stamped in the same write as thread creation.
+        // Bot and Director identities are stamped in the same write as thread creation.
         const { reconciled } = s.store.patch(
           { collection: 'tasks', id: task.id, create: taskToCreate, changes: {} },
           { bot, captain },

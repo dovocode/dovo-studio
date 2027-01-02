@@ -18,6 +18,7 @@ import {
   isPendingMessageReconciledBySnapshot,
   pendingMessageQueue,
   startingConversationMessage,
+  isDirector,
   taskFamilyIds,
   type PendingMessage,
   type ArtifactReference,
@@ -74,6 +75,10 @@ import { ReviewCommentsTray } from '../chat/thread/review-comments-tray'
 import { ReviewFindings } from '../chat/thread/review-findings'
 import { ActiveSubagentsStrip } from './active-subagents-strip'
 import { SupervisionStrip } from '../bots/orchestrator/supervision-strip'
+import { DirectorRequests } from '../directors/director-requests'
+import { DirectorStatusLine } from '../directors/director-status-line'
+import { DirectorWorkerBar } from '../directors/director-worker-bar'
+import { useOpenDirectorUpdate } from '../directors/use-open-director-update'
 import { useUserAction } from './use-user-action'
 import { useTaskViewed } from '../chat/thread/use-task-viewed'
 import { Button, ErrorBoundary } from '@dovo/studio-ui'
@@ -268,6 +273,8 @@ export function TaskConversation({
   const hasAcceptedLocalPending = pending.some(
     (item) => item.taskId === task.id && item.acceptedAtRevision !== undefined,
   )
+  const director = isDirector(task)
+  const linkedRequestId = questionId ?? approvalId
   const selectConversationWorkspace = useCallback(
     (store: WorkspaceContextValue) => {
       const tasks = store.workspace?.tasks ?? []
@@ -287,16 +294,12 @@ export function TaskConversation({
       const parentLink = removableThreadParent(task)
       const parentLinkId = parentLink?.parentTaskId
       const botJobBotId = task.botJob?.botId
-      const familyIds = taskFamilyIds(tasks, task.id)
-      const familyApprovals = (store.snapshot?.approvals ?? []).filter((item) =>
-        familyIds.has(item.taskId),
-      )
-      const familyQuestions = (store.snapshot?.questions ?? []).filter(
-        (item) => item.routing !== 'parent' && familyIds.has(item.taskId),
-      )
-      const familySecureInputs = (store.snapshot?.secureInputs ?? []).filter((item) =>
-        familyIds.has(item.taskId),
-      )
+      // A Director answers its crew in the request deck, which leaves the composer in use.
+      const blockingIds = director ? new Set([task.id]) : taskFamilyIds(tasks, task.id)
+      const blocks = (item: { taskId: string; routing?: 'parent' | 'human' }) =>
+        item.routing !== 'parent' && blockingIds.has(item.taskId)
+      const isCrewRequest = (item: { id: string; taskId: string }) =>
+        director && item.id === linkedRequestId && item.taskId !== task.id
       return {
         pendingMessages: store.pendingMessages,
         connection: store.connection,
@@ -304,7 +307,12 @@ export function TaskConversation({
           (repository) => repository.id === task.repositoryId,
         ),
         hasBlockingInput:
-          familyQuestions.length > 0 || familySecureInputs.length > 0 || familyApprovals.length > 0,
+          (store.snapshot?.approvals ?? []).some(blocks) ||
+          (store.snapshot?.questions ?? []).some(blocks) ||
+          (store.snapshot?.secureInputs ?? []).some(blocks),
+        linkIsCrewRequest:
+          (store.snapshot?.approvals ?? []).some(isCrewRequest) ||
+          (store.snapshot?.questions ?? []).some(isCrewRequest),
         detailLoaded:
           !store.snapshot?.detailTaskIds || store.snapshot.detailTaskIds.includes(task.id),
         request: store.request,
@@ -340,6 +348,8 @@ export function TaskConversation({
     },
     [
       task.id,
+      director,
+      linkedRequestId,
       task.repositoryId,
       task.raceId,
       task.checkoutBranch,
@@ -356,6 +366,7 @@ export function TaskConversation({
     connection,
     project,
     hasBlockingInput,
+    linkIsCrewRequest,
     detailLoaded,
     request,
     connected,
@@ -381,6 +392,16 @@ export function TaskConversation({
     snapshotRevision,
     snapshotRuntimeInstanceId,
   } = useSelectedWorkspace(selectConversationWorkspace)
+  // Answering removes the request. The link must not fall back to the composer after that.
+  const [crewLinkId, setCrewLinkId] = useState<string>()
+  if (linkIsCrewRequest && crewLinkId !== linkedRequestId) setCrewLinkId(linkedRequestId)
+  const crewLink = linkedRequestId !== undefined && crewLinkId === linkedRequestId
+  const [activityShown, setActivityShown] = useState(false)
+  const openUpdate = useOpenDirectorUpdate(task, {
+    onThread: onAside,
+    onPullLink,
+    onShowActivity: () => setActivityShown(true),
+  })
   const loaded = historyLoaded ?? detailLoaded
   const activeSessionGrants = useMemo(
     () => (snapshotActiveSessionGrants ?? []).filter((g) => g.taskId === task.id),
@@ -905,6 +926,7 @@ export function TaskConversation({
               onChangeHarness={onOpenBotSettings}
             />
           )}
+          {!temporary && <DirectorWorkerBar task={task} />}
           {temporary ? (
             <TaskEmptyState
               task={task}
@@ -932,8 +954,16 @@ export function TaskConversation({
                   ) : undefined
                 }
                 onUseTemplate={useTemplate}
+                onOpenUpdate={director && !activityShown ? openUpdate : undefined}
                 footer={
                   <>
+                    {director && (
+                      <DirectorStatusLine
+                        task={task}
+                        activityShown={activityShown}
+                        onActivityShown={setActivityShown}
+                      />
+                    )}
                     {task.watchCounts?.pipelines ? (
                       <TaskPipelineProgress key={task.id} taskId={task.id} active={visible} />
                     ) : null}
@@ -1430,6 +1460,9 @@ export function TaskConversation({
               )}
             </>
           )}
+          {director && !temporary && (
+            <DirectorRequests task={task} requestId={crewLink ? linkedRequestId : undefined} />
+          )}
           <div
             ref={composer}
             className={welcome ? 'mb-auto w-full shrink-0 pb-8' : undefined}
@@ -1467,9 +1500,9 @@ export function TaskConversation({
                       pending={visiblePending}
                       onSteer={followLatest}
                       visible={visible}
-                      questionId={questionId}
+                      questionId={crewLink ? undefined : questionId}
                       questionNavigation={questionNavigation}
-                      approvalId={approvalId}
+                      approvalId={crewLink ? undefined : approvalId}
                       onUseDraft={(text, done) => {
                         setComposerCollapsed(false)
                         setRecoveryInsert({

@@ -9,10 +9,13 @@ import {
   deriveLegacyThreadSectionOrder,
   groupThreadOverviewItems,
   moveThreadOverviewSection,
+  normalizeThreadOverviewSections,
   removeThreadOverviewSection,
   resolveThreadOverviewSections,
   sameThreadOverviewSections,
   statusThreadOverviewSections,
+  threadOverviewItemRole,
+  threadSectionItemKindLabels,
   threadOverviewSectionsSchema,
   updateThreadOverviewSection,
   type ThreadOverviewGroupItem,
@@ -21,6 +24,26 @@ import {
 type Item = ThreadOverviewGroupItem & { id: string }
 
 describe('thread overview sections', () => {
+  it('renames only the saved Captains default and still recognizes the preset', () => {
+    const saved = cloneThreadOverviewSections(defaultThreadOverviewSections)
+    const section = saved.sections.find((entry) => entry.id === 'captains')!
+    section.name = 'Captains'
+    const normalized = normalizeThreadOverviewSections(saved)
+    expect(threadSectionItemKindLabels.captain).toBe('Directors')
+    expect(normalized.sections).toContainEqual({
+      ...section,
+      id: 'captains',
+      name: 'Directors',
+      kinds: ['captain'],
+    })
+    expect(sameThreadOverviewSections(normalized, defaultThreadOverviewSections)).toBe(true)
+    expect(normalizeThreadOverviewSections(normalized)).toEqual(normalized)
+
+    section.name = 'Release leads'
+    saved.sections.push({ ...section, id: 'custom-captains', name: 'Captains' })
+    expect(normalizeThreadOverviewSections(saved)).toEqual(saved)
+  })
+
   it('validates schema invariants and rejects duplicate IDs or empty kinds', () => {
     expect(decodeResult(threadOverviewSectionsSchema, defaultThreadOverviewSections).success).toBe(
       true,
@@ -48,7 +71,7 @@ describe('thread overview sections', () => {
     ).toBe(false)
   })
 
-  it('separates Captains from Open threads by default while keeping Pinned on top', () => {
+  it('separates Directors from Open threads by default while keeping Pinned on top', () => {
     const items: Item[] = [
       { id: 'pin-cap', kind: 'captain', pinned: true, status: 'active' },
       { id: 'pin-settled', kind: 'thread', pinned: true, status: 'settled' },
@@ -208,5 +231,84 @@ describe('thread overview sections', () => {
       'working',
       'active',
     ])
+  })
+
+  it('filters threads by advanced rules (project, branch wildcard, role, boolean flags) with first-match semantics', () => {
+    let config = cloneThreadOverviewSections(defaultThreadOverviewSections)
+    config = addThreadOverviewSection(config, {
+      name: 'Release PRs',
+      kinds: ['thread'],
+      status: 'all',
+      filter: {
+        mode: 'all',
+        rules: [
+          { field: 'branch', operator: 'matches', value: 'release/*' },
+          { field: 'has-pr', operator: 'is-true' },
+          { field: 'failed', operator: 'is-false' },
+        ],
+      },
+    })
+    const releaseId = config.sections.at(-1)!.id
+    // Move to top so first-match claims matching threads before built-in sections.
+    while (config.sections[0]?.id !== releaseId) {
+      config = moveThreadOverviewSection(config, releaseId, -1)
+    }
+
+    expect(decodeResult(threadOverviewSectionsSchema, config).success).toBe(true)
+    const items: Item[] = [
+      {
+        id: 'match',
+        kind: 'thread',
+        pinned: false,
+        status: 'active',
+        project: 'dovo-studio',
+        branch: 'release/2.0',
+        hasPr: true,
+        failed: false,
+      },
+      {
+        id: 'failed-release',
+        kind: 'thread',
+        pinned: false,
+        status: 'active',
+        project: 'dovo-studio',
+        branch: 'release/2.0',
+        hasPr: true,
+        failed: true,
+      },
+      {
+        id: 'other-branch',
+        kind: 'thread',
+        pinned: false,
+        status: 'active',
+        project: 'dovo-studio',
+        branch: 'feat/filters',
+        hasPr: true,
+        failed: false,
+      },
+    ]
+    const grouped = groupThreadOverviewItems(items, config)
+    expect(grouped.sections.map((s) => [s.id, s.items.map((i) => i.id)])).toEqual([
+      [releaseId, ['match']],
+      ['active', ['failed-release', 'other-branch']],
+    ])
+
+    // Clearing filter drops the property cleanly for backward-compatible storage.
+    const cleared = updateThreadOverviewSection(config, releaseId, { filter: undefined })
+    expect(cleared.sections[0]?.filter).toBeUndefined()
+  })
+
+  it('derives thread overview item role from real Task metadata fields', () => {
+    expect(threadOverviewItemRole({ captain: { enabled: true } })).toBe('director')
+    expect(threadOverviewItemRole({ captain: { enabled: true }, bot: { id: 'b' } })).toBe(
+      'standalone',
+    )
+    expect(
+      threadOverviewItemRole({ captain: { enabled: false }, directorClaim: { id: 'c' } }),
+    ).toBe('managed')
+    expect(threadOverviewItemRole({ delegation: { parentTaskId: 'parent-1' } })).toBe('crew')
+    expect(threadOverviewItemRole({ sideThread: { parentTaskId: 'parent-2' } })).toBe('crew')
+    expect(threadOverviewItemRole({ spawnParent: { threadId: 'parent-3' } })).toBe('crew')
+    expect(threadOverviewItemRole({})).toBe('standalone')
   })
 })

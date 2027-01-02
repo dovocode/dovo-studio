@@ -1,3 +1,5 @@
+import { isDirector, taskInputVisible, type Task } from '@dovo/protocol'
+
 export type ComposerPillKind =
   | 'question'
   | 'secure-input'
@@ -23,7 +25,26 @@ export interface ComposerPillEntry {
   readonly closesOnOutsidePress: boolean
 }
 
+/**
+ * A Director answers its crew in the request deck above the composer, so the pill keeps only the
+ * Director's own requests. Every other thread also shows the requests of its child threads.
+ */
+export function composerPillInputs<
+  T extends { readonly taskId: string; readonly routing?: 'parent' | 'human' },
+>(
+  task: Pick<Task, 'id' | 'captain' | 'bot'>,
+  tasks: readonly Pick<Task, 'id' | 'delegation'>[],
+  inputs: readonly T[] | undefined,
+): readonly T[] {
+  if (!inputs?.length) return []
+  return isDirector(task)
+    ? inputs.filter((input) => input.taskId === task.id)
+    : inputs.filter((input) => taskInputVisible(tasks, task.id, input))
+}
+
 export interface ComposerPillInput {
+  /** The request deck shows what the crew needs, so the crew entry stays a quiet roster. */
+  readonly director?: boolean
   readonly question?: {
     readonly id: string
     readonly count: number
@@ -176,10 +197,11 @@ export function buildComposerPillModel(input: ComposerPillInput): ComposerPillMo
     })
   }
 
-  if (input.crew && (input.crew.needsInput > 0 || input.crew.running > 0 || input.crew.total > 0)) {
+  const crewNeedsInput = input.director ? 0 : (input.crew?.needsInput ?? 0)
+  if (input.crew && (crewNeedsInput > 0 || input.crew.running > 0 || input.crew.total > 0)) {
     const badge =
-      input.crew.needsInput > 0
-        ? String(input.crew.needsInput)
+      crewNeedsInput > 0
+        ? String(crewNeedsInput)
         : input.crew.running > 0
           ? `${input.crew.running}/${input.crew.total}`
           : String(input.crew.total)
@@ -188,17 +210,17 @@ export function buildComposerPillModel(input: ComposerPillInput): ComposerPillMo
       id: `crew:${input.crew.id}`,
       label:
         input.crew.label ??
-        (input.crew.needsInput > 0
+        (crewNeedsInput > 0
           ? 'Crew needs input'
           : input.crew.running > 0
             ? 'Crew working'
             : 'Crew'),
       badge,
       detail: input.crew.detail,
-      tone: input.crew.needsInput > 0 ? 'warning' : 'accent',
+      tone: crewNeedsInput > 0 ? 'warning' : 'accent',
       expandable: true,
-      autoExpand: input.crew.needsInput > 0,
-      closesOnOutsidePress: input.crew.needsInput === 0,
+      autoExpand: crewNeedsInput > 0,
+      closesOnOutsidePress: crewNeedsInput === 0,
     })
   }
 

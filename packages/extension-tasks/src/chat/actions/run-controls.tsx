@@ -31,8 +31,11 @@ export function RunControls({
   approvalId,
   mode = 'all',
   embedded = false,
+  ownOnly = false,
 }: {
   task: Task
+  /** Leaves out child threads. A Director answers those in its request deck. */
+  ownOnly?: boolean
   showFailure?: boolean
   approvalId?: string
   mode?: 'all' | 'approvals-only' | 'non-approvals'
@@ -41,7 +44,7 @@ export function RunControls({
   const uiText = useInterfaceText()
 
   const host = useStudioHost()
-  const remoteInputs = taskRemoteHumanInputs(task)
+  const remoteInputs = ownOnly ? [] : taskRemoteHumanInputs(task)
   const {
     request,
     connected,
@@ -59,7 +62,9 @@ export function RunControls({
     const snap = store.snapshot
     const tasks = snap?.workspace?.tasks ?? []
     const visibleApprovals = snap?.approvals?.length
-      ? snap.approvals.filter((approval) => taskInputVisible(tasks, task.id, approval))
+      ? snap.approvals.filter((approval) =>
+          ownOnly ? approval.taskId === task.id : taskInputVisible(tasks, task.id, approval),
+        )
       : []
     const otherWaitingTaskIds = new Set<string>()
     for (const item of snap?.approvals ?? []) {
@@ -255,7 +260,9 @@ export function RunControls({
   const approvals =
     approvalsKey && snap?.approvals.length
       ? snap.approvals.filter((approval) =>
-          taskInputVisible(snap.workspace.tasks, task.id, approval),
+          ownOnly
+            ? approval.taskId === task.id
+            : taskInputVisible(snap.workspace.tasks, task.id, approval),
         )
       : []
   const pendingCount = approvals.length + remoteInputs.length

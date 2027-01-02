@@ -43,6 +43,7 @@ export class SessionForkUnsupportedError extends Error {
 }
 
 export interface AgentRun {
+  readonly coordinatorOnly?: boolean
   /** New user input, before history and other context are added to the provider prompt. */
   nativeSkillText?: string
   /** Register only a dedicated, detached launcher owned by this run. Rebind on warm reuse. */

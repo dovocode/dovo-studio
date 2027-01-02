@@ -9,6 +9,10 @@ import {
   diffBrowserProfilesToShared,
   projectSharedBrowserProfiles,
   emptySharedBrowserProfiles,
+  diffOverviewSectionsToShared,
+  projectSharedOverviewSections,
+  emptySharedOverviewSections,
+  type LocalOverviewSectionsState,
   type BrowserProfile,
   randomUUID,
   writeRuntimeSnapshotCache,
@@ -154,6 +158,11 @@ export function WorkspaceProvider({
     sharedBrowserProfiles,
     autoSyncBrowserProfiles,
     browserProfiles,
+    sharedOverviewSections,
+    threadOverviewSections,
+    unifiedWorkspaceSections,
+    browserOverviewSections,
+    pullOverviewSections,
     globalAgentPresets,
     retiredGlobalAgentPresets,
     globalModelPreferences,
@@ -2405,6 +2414,9 @@ export function WorkspaceProvider({
       readBrowserProfiles: () => readAppPreferences().sharedBrowserProfiles,
       publishBrowserProfiles: (sharedBrowserProfiles) =>
         updateAppPreferences({ sharedBrowserProfiles }),
+      readOverviewSections: () => readAppPreferences().sharedOverviewSections,
+      publishOverviewSections: (sharedOverviewSections) =>
+        updateAppPreferences({ sharedOverviewSections }),
       publish: (shared) =>
         updateAppPreferences({
           sharedScopedSettings: mergeSharedSettings(
@@ -2454,6 +2466,7 @@ export function WorkspaceProvider({
     sharedOrganizations,
     sharedPinnedTabs,
     sharedBrowserProfiles,
+    sharedOverviewSections,
     ready,
     inputPreview,
   ])
@@ -2489,6 +2502,53 @@ export function WorkspaceProvider({
     sharedBrowserProfilesSupported,
     browserProfiles,
     sharedBrowserProfiles,
+  ])
+  const observedOverviewSections = useRef<LocalOverviewSectionsState | null>(null)
+  const sharedOverviewSectionsSupported = visibleRuntimes.some(
+    (entry) => entry.snapshot?.sharedOverviewSectionsSupported === true,
+  )
+  useEffect(() => {
+    if (!ready || !sharedOverviewSectionsSupported) {
+      observedOverviewSections.current = null
+      return
+    }
+    const local: LocalOverviewSectionsState = {
+      threads: threadOverviewSections,
+      unified: unifiedWorkspaceSections,
+      browser: browserOverviewSections,
+      pulls: pullOverviewSections,
+    }
+    const currentShared = sharedOverviewSections ?? emptySharedOverviewSections()
+    const diff = diffOverviewSectionsToShared({
+      before: observedOverviewSections.current,
+      after: local,
+      shared: currentShared,
+      now: Date.now(),
+      createChangeId: randomUUID,
+    })
+    const projected = projectSharedOverviewSections(local, diff.shared)
+    observedOverviewSections.current = projected
+    const threadsChanged = !sameSyncValue(projected.threads, local.threads)
+    const unifiedChanged = !sameSyncValue(projected.unified, local.unified)
+    const browserChanged = !sameSyncValue(projected.browser, local.browser)
+    const pullsChanged = !sameSyncValue(projected.pulls, local.pulls)
+    if (diff.changed || threadsChanged || unifiedChanged || browserChanged || pullsChanged) {
+      updateAppPreferences({
+        ...(diff.changed ? { sharedOverviewSections: diff.shared } : {}),
+        ...(threadsChanged ? { threadOverviewSections: projected.threads } : {}),
+        ...(unifiedChanged ? { unifiedWorkspaceSections: projected.unified } : {}),
+        ...(browserChanged ? { browserOverviewSections: projected.browser } : {}),
+        ...(pullsChanged ? { pullOverviewSections: projected.pulls } : {}),
+      })
+    }
+  }, [
+    ready,
+    sharedOverviewSectionsSupported,
+    threadOverviewSections,
+    unifiedWorkspaceSections,
+    browserOverviewSections,
+    pullOverviewSections,
+    sharedOverviewSections,
   ])
   const readCache = useMemo(
     () =>

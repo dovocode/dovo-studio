@@ -1,6 +1,12 @@
 import { useRef } from 'react'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { isCaptain, isSnoozed, latestCompletedTaskTurn, type Task } from '@dovo/protocol'
+import {
+  directorWorkerClaim,
+  isDirector,
+  isSnoozed,
+  latestCompletedTaskTurn,
+  type Task,
+} from '@dovo/protocol'
 import { Action } from '../../ui/controls/action'
 import { Sheet, type SheetHandle } from '../../ui/layout/sheet'
 import { useCopyThreadStudioId } from '../detail/copy-thread-studio-id'
@@ -14,6 +20,8 @@ export function TaskRowMenu({
   onSelect,
   onOpen,
   onDetails,
+  onMoveToDirector,
+  moveToDirectorLabel,
   onClose,
 }: {
   task: Task
@@ -23,6 +31,8 @@ export function TaskRowMenu({
   onSelect?: () => void
   onOpen?: () => void
   onDetails: () => void
+  onMoveToDirector?: () => void
+  moveToDirectorLabel?: string
   onClose: () => void
 }) {
   const uiText = useInterfaceText()
@@ -76,12 +86,25 @@ export function TaskRowMenu({
             disabled={unavailable}
             onPress={() => dismiss(actions.togglePinned)}
           />
-          {!task.bot && !task.archivedAt && actions.captainsSupported && (
+          {!task.bot &&
+            !task.archivedAt &&
+            actions.directorsSupported &&
+            (isDirector(task) || !directorWorkerClaim(task)) && (
+              <Action
+                secondary
+                label={
+                  isDirector(task) ? uiText('Stop being a Director') : uiText('Promote to Director')
+                }
+                disabled={unavailable}
+                onPress={() => dismiss(actions.toggleCaptain)}
+              />
+            )}
+          {onMoveToDirector && !task.bot && !task.archivedAt && !isDirector(task) && (
             <Action
               secondary
-              label={isCaptain(task) ? uiText('Stop being a Captain') : uiText('Make Captain')}
-              disabled={unavailable}
-              onPress={() => dismiss(actions.toggleCaptain)}
+              label={moveToDirectorLabel ?? uiText('Move to Director')}
+              disabled={actions.busy}
+              onPress={() => dismiss(onMoveToDirector)}
             />
           )}
           {!task.bot && !task.archivedAt && (

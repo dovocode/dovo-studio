@@ -1151,3 +1151,69 @@ it('defaults browser nested tabs and tab groups on, persists collapse state, and
     collapsedBrowserTabIds: [],
   })
 })
+
+it('persists custom section advanced filters and sharedOverviewSections across reloads', async () => {
+  const local = storage()
+  vi.stubGlobal('localStorage', local)
+  const preferences = await import('./preferences')
+
+  const threadSections = {
+    pinAllOnTop: true,
+    sections: [
+      {
+        id: 'custom-release',
+        name: 'Release Work',
+        kinds: ['thread'] as ('captain' | 'thread')[],
+        status: 'all' as const,
+        enabled: true,
+        filter: {
+          mode: 'all' as const,
+          rules: [
+            { field: 'branch' as const, operator: 'matches' as const, value: 'release/*' },
+            { field: 'has-pr' as const, operator: 'is-true' as const },
+          ],
+        },
+      },
+      {
+        id: 'active',
+        name: 'Open',
+        kinds: ['thread'] as ('captain' | 'thread')[],
+        status: 'active' as const,
+        enabled: true,
+      },
+    ],
+  }
+  const browserSections = {
+    pinAllOnTop: true,
+    sections: [
+      {
+        id: 'custom-docs',
+        name: 'GitHub Docs',
+        kinds: ['local', 'remote'] as ('local' | 'remote' | 'thread' | 'private')[],
+        status: 'active' as const,
+        enabled: true,
+        filter: {
+          mode: 'any' as const,
+          rules: [
+            { field: 'domain' as const, operator: 'matches' as const, value: '*.github.com' },
+          ],
+        },
+      },
+    ],
+  }
+  const shared = {
+    threads: { sections: threadSections, updatedAt: 100, changeId: 'edit-1' },
+    browser: { sections: browserSections, updatedAt: 101, changeId: 'edit-2' },
+  }
+
+  preferences.updateAppPreferences({
+    threadOverviewSections: threadSections,
+    browserOverviewSections: browserSections,
+    sharedOverviewSections: shared,
+  })
+  vi.resetModules()
+  const reopened = (await import('./preferences')).readAppPreferences()
+  expect(reopened.threadOverviewSections).toEqual(threadSections)
+  expect(reopened.browserOverviewSections).toEqual(browserSections)
+  expect(reopened.sharedOverviewSections).toEqual(shared)
+})

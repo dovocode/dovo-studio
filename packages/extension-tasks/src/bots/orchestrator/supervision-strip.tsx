@@ -75,7 +75,7 @@ function ActiveSupervisionStrip({
           ) : (
             <ChevronRight aria-hidden="true" className="size-3" />
           )}
-          {expanded ? uiText('Hide migration options') : uiText('Migrate to Captain')}
+          {expanded ? uiText('Hide migration options') : uiText('Migrate to Director')}
         </Button>
       </div>
       {expanded && (

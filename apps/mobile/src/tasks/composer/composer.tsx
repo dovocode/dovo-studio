@@ -19,12 +19,12 @@ import { TurnModelControls } from './turn-model-controls'
 import { StartThreadDetailsDrawer } from '../creation/start-thread-details-drawer'
 import { PermissionsSheet } from './permissions-sheet'
 import {
-  CAPTAIN_MAX_RULES_CHARS,
   agentTurnSettings,
   applyTurnSettings,
+  directorsSupported,
   fileSizeLabel,
   harnessDisplayName,
-  isCaptain,
+  isDirector,
   modelDisplayName,
   permissionPolicyLabel,
   planModeIssue,
@@ -35,7 +35,6 @@ import {
   isFastServiceTier,
   modelReasoningLevels,
   supportsAccess,
-  taskInputVisible,
   type Agent,
 } from '@dovo/protocol'
 import { permissionPolicyUIIssue } from '../../agents/permission-policy'
@@ -129,9 +128,11 @@ import { Sheet, type SheetHandle } from '../../ui/layout/sheet'
 import { useTheme } from '../../ui/theme'
 import { Icon } from '../../ui/controls/icon'
 import { IconButton } from '../../ui/controls/icon-button'
-import { Field } from '../../ui/controls/field'
-import { Switch } from '../../ui/controls/switch'
-import { setMobileCaptainDraft, useMobileCaptainDraft } from '../captains/captain-draft'
+import { isDirectorBlockingQuestion } from '../directors/director-api'
+import { setMobileDirectorDraft, useMobileDirectorDraft } from '../directors/director-draft'
+import { DirectorRequests } from '../directors/director-requests'
+import { NewDirectorSheet } from '../directors/new-director-sheet'
+import { RunningCrewStrip } from '../directors/running-crew-strip'
 import type { DraftSelection } from './dictation-draft'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { HarnessSettings } from '../detail/harness-settings'
@@ -169,6 +170,8 @@ export function Composer({
   onBlankDraftChange,
   questionId,
   secureInputActive = true,
+  directorFocusDecisionKey,
+  onClearDirectorFocusDecision,
 }: {
   task: Task
   onStartInBackground?: (configuration: Task, attemptId: string) => BackgroundStart
@@ -179,6 +182,8 @@ export function Composer({
   onBlankDraftChange?: (blank: boolean) => void
   questionId?: string
   secureInputActive?: boolean
+  directorFocusDecisionKey?: string
+  onClearDirectorFocusDecision?: () => void
   onAsk?: (chatId?: string) => void
   onSelectRemote?: (
     runtimeId: string,
@@ -547,17 +552,16 @@ export function Composer({
     [permissionsOpen, setPermissionsOpen] = useApplicationState(false),
     [permissionsError, setPermissionsError] = useState(''),
     [checkout, setCheckout] = useApplicationState(false)
-  const captainDraft = useMobileCaptainDraft(task.id)
-  const [captainRulesOpen, setCaptainRulesOpen] = useState(false)
-  const captainRulesSheet = useRef<SheetHandle>(null)
-  const showCaptainToggle =
+  const directorDraft = useMobileDirectorDraft(task.id)
+  const [directorSetupOpen, setDirectorSetupOpen] = useState(false)
+  const showDirectorToggle =
     !task.bot &&
     firstMessage &&
-    !isCaptain(task) &&
+    !isDirector(task) &&
     !task.archivedAt &&
     !task.archived &&
     !task.replica &&
-    snapshot?.captainsSupported === true
+    directorsSupported(snapshot)
   const [draftTools, setDraftTools] = useState<'stash' | 'context'>()
   const [stashedDraftCount, setStashedDraftCount] = useState(0)
   const toolsTrigger = useRef<ComponentRef<typeof View>>(null)
@@ -778,6 +782,7 @@ export function Composer({
     turnModelOpen ||
     checkout ||
     settings ||
+    directorSetupOpen ||
     linkingProjects ||
     messageActions ||
     toolsAnchor ||
@@ -844,6 +849,14 @@ export function Composer({
   const car = useCarMode()
   // Car mode starts with speech; the regular composer is one tap away for a passenger.
   const [typing, setTyping] = useApplicationState(false)
+  const directorSetupAdded = Boolean(
+    directorDraft.rules.trim() ||
+    directorDraft.instructions.trim() ||
+    directorDraft.description.trim() ||
+    directorDraft.preset ||
+    directorDraft.wake === 'on-finish' ||
+    directorDraft.executionMode === 'hybrid',
+  )
   const active = useComposerActive(
     focused ||
       trayFocused ||
@@ -855,7 +868,8 @@ export function Composer({
       composerHistory.active ||
       turnModelOpen ||
       settings ||
-      permissionsOpen,
+      permissionsOpen ||
+      (showDirectorToggle && (directorDraft.enabled || directorSetupOpen)),
   )
   // A resting composer shows its model line only when the next message runs with other settings
   // or cannot run at all. The model and access buttons appear once the composer is in use.
@@ -1564,11 +1578,7 @@ export function Composer({
       </>
     )
   if (
-    snapshot?.questions.some(
-      (question) =>
-        taskInputVisible(snapshot.workspace.tasks, task.id, question) &&
-        question.prompt.blocking !== false,
-    )
+    snapshot?.questions?.some((question) => isDirectorBlockingQuestion(snapshot, task, question))
   ) {
     const blockingDock = (
       <View
@@ -1584,6 +1594,12 @@ export function Composer({
           },
         ]}
       >
+        <RunningCrewStrip task={task} />
+        <DirectorRequests
+          task={task}
+          focusKey={directorFocusDecisionKey}
+          onClearFocus={onClearDirectorFocusDecision}
+        />
         <ComposerActivity
           task={task}
           attached
@@ -1780,6 +1796,12 @@ export function Composer({
         pointerEvents={floatOverContent ? 'box-none' : undefined}
         testID="Composer surface"
       >
+        <RunningCrewStrip task={task} />
+        <DirectorRequests
+          task={task}
+          focusKey={directorFocusDecisionKey}
+          onClearFocus={onClearDirectorFocusDecision}
+        />
         <ComposerActivity
           task={task}
           attached
@@ -2310,140 +2332,6 @@ export function Composer({
                         </Pressable>
                       </Animated.View>
                     )}
-                  {showCaptainToggle && showOptions && !dictation.active && (
-                    <Animated.View
-                      entering={reveal}
-                      exiting={conceal}
-                      style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}
-                    >
-                      <Pressable
-                        accessibilityRole="switch"
-                        accessibilityLabel={uiText('Captain')}
-                        accessibilityHint={uiText(
-                          'Start this thread as a Captain that coordinates crew and watched threads',
-                        )}
-                        accessibilityState={{
-                          checked: captainDraft.enabled,
-                          disabled: busy || !!task.archivedAt,
-                        }}
-                        disabled={busy || !!task.archivedAt}
-                        onPress={() =>
-                          setMobileCaptainDraft(task.id, { enabled: !captainDraft.enabled })
-                        }
-                        style={({ pressed }) => ({
-                          minWidth: 44,
-                          minHeight: 44,
-                          paddingHorizontal: 6,
-                          borderRadius: 10,
-                          flexDirection: 'row',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          gap: 3,
-                          backgroundColor: pressed ? colors.selection : 'transparent',
-                          opacity: busy ? 0.5 : 1,
-                        })}
-                      >
-                        <Icon
-                          name="agents"
-                          size={15}
-                          color={captainDraft.enabled ? colors.accent : colors.muted}
-                        />
-                        <Text
-                          style={[
-                            styles.muted,
-                            { fontSize: 12 },
-                            captainDraft.enabled && { color: colors.accent, fontWeight: '600' },
-                          ]}
-                        >
-                          <InterfaceText>{'Captain'}</InterfaceText>
-                        </Text>
-                      </Pressable>
-                      {captainDraft.enabled && (
-                        <Pressable
-                          accessibilityRole="button"
-                          accessibilityLabel={uiText('Crew rules')}
-                          disabled={busy || !!task.archivedAt}
-                          onPress={() => setCaptainRulesOpen(true)}
-                          style={({ pressed }) => ({
-                            minWidth: 44,
-                            minHeight: 44,
-                            paddingHorizontal: 6,
-                            borderRadius: 10,
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            backgroundColor: pressed ? colors.selection : 'transparent',
-                            opacity: busy ? 0.5 : 1,
-                          })}
-                        >
-                          <Text
-                            style={[
-                              styles.muted,
-                              { fontSize: 12 },
-                              (captainDraft.rules.trim() || captainDraft.wake === 'on-finish') && {
-                                color: colors.accent,
-                                fontWeight: '600',
-                              },
-                            ]}
-                          >
-                            <InterfaceText>{'Rules'}</InterfaceText>
-                          </Text>
-                        </Pressable>
-                      )}
-                    </Animated.View>
-                  )}
-                  {showCaptainToggle && captainRulesOpen && (
-                    <Sheet
-                      ref={captainRulesSheet}
-                      title={uiText('Captain setup')}
-                      onClose={() => setCaptainRulesOpen(false)}
-                    >
-                      <View style={{ padding: 16, gap: 14 }}>
-                        <Field
-                          label={uiText('Crew rules')}
-                          value={captainDraft.rules}
-                          onChangeText={(value) =>
-                            setMobileCaptainDraft(task.id, {
-                              rules: value.slice(0, CAPTAIN_MAX_RULES_CHARS),
-                            })
-                          }
-                          placeholder={uiText('Keep diffs small, run tests before reporting back.')}
-                          multiline
-                        />
-                        <View
-                          style={{
-                            flexDirection: 'row',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            gap: 12,
-                          }}
-                        >
-                          <View style={{ flex: 1, gap: 2 }}>
-                            <Text style={[styles.text, { fontWeight: '600' }]}>
-                              {uiText('Wake on watched finish')}
-                            </Text>
-                            <Text style={styles.muted}>
-                              {uiText(
-                                'Automatically wake this Captain when a watched thread finishes.',
-                              )}
-                            </Text>
-                          </View>
-                          <Switch
-                            accessibilityLabel={uiText('Wake on watched finish')}
-                            value={captainDraft.wake === 'on-finish'}
-                            onValueChange={(next) => {
-                              setMobileCaptainDraft(task.id, {
-                                wake: next ? 'on-finish' : 'manual',
-                              })
-                            }}
-                          />
-                        </View>
-                        <Action
-                          label={uiText('Done')}
-                          onPress={() => captainRulesSheet.current?.dismiss()}
-                        />
-                      </View>
-                    </Sheet>
-                  )}
                   {!task.bot &&
                     showOptions &&
                     !dictation.active &&
@@ -2670,6 +2558,22 @@ export function Composer({
             setPermissionsError('')
             setPermissionsOpen(true)
           }}
+          director={
+            showDirectorToggle
+              ? {
+                  enabled: directorDraft.enabled,
+                  setupAdded: directorSetupAdded,
+                  disabled: busy || !!task.archivedAt,
+                  onToggle: () =>
+                    setMobileDirectorDraft(task.id, { enabled: !directorDraft.enabled }),
+                  onOpenSetup: () => {
+                    if (dictation.active) dictation.stop()
+                    dismissComposerKeyboard()
+                    setDirectorSetupOpen(true)
+                  },
+                }
+              : undefined
+          }
           onFocusChange={setTrayFocused}
         />
       )}
@@ -2871,6 +2775,9 @@ export function Composer({
       )}
       {attachmentPicker.editor}
       {settings && <HarnessSettings task={task} onClose={() => setSettings(false)} />}
+      {showDirectorToggle && directorSetupOpen && (
+        <NewDirectorSheet taskId={task.id} onClose={() => setDirectorSetupOpen(false)} />
+      )}
       {permissionsOpen && composerAgent && (
         <PermissionsSheet
           task={task}

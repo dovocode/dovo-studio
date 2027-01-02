@@ -77,6 +77,8 @@ export async function handleAgentToolsMcpRequest(
       address,
       token: activeToken,
       parentRunId,
+      director: grant.director,
+      coordinatorOnly: grant.coordinatorOnly,
       readOnly: grant.readOnly,
       terminalsDisabled: !isUnrestrictedCommandGrant(grant),
       memoryScopes: grant.memoryScopes,

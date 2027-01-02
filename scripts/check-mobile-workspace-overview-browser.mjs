@@ -192,6 +192,10 @@ for (const [importer, paths] of [
     ['../../ui/theme', '../../ui/content/text', '../../ui/controls/icon'],
   ],
   ['ui/content/empty-state', ['../theme', './text', '../controls/icon']],
+  [
+    'ui/controls/section-filter-editor',
+    ['../content/text', '../theme', './action', './choice', './field', './icon'],
+  ],
 ])
   for (const path of paths)
     stubs.push({ path, importer: root + 'apps/mobile/src/' + importer, contents: controls })
@@ -1125,7 +1129,7 @@ try {
   assert.equal(await parentRow.getAttribute('data-children'), 'Remote worker,Delegated worker')
   assert.equal(await page.getByTestId('Workspace thread Remote worker').count(), 0)
 
-  // Verify Unified custom sections, Captains separation, and Keep pinned items on top on mobile.
+  // Verify Unified custom sections, Directors separation, and Keep pinned items on top on mobile.
   await page.getByRole('button', { name: 'Workspace filters', exact: true }).click()
   await page.getByRole('button', { name: 'Reset filters', exact: true }).click()
   await page.getByRole('button', { name: 'Close sheet', exact: true }).click()
@@ -1156,8 +1160,8 @@ try {
             tasks: [
               {
                 ...baseTask,
-                id: 'mobile-captain',
-                title: 'Release Captain',
+                id: 'mobile-director',
+                title: 'Release Director',
                 captain: { enabled: true, revision: '1', updatedAt: '2026-11-04T00:00:00Z' },
               },
               { ...baseTask, id: 'mobile-thread', title: 'Normal thread' },
@@ -1203,10 +1207,10 @@ try {
     ])
     window.publish()
   })
-  await page.getByRole('button', { name: 'Captains, 1 items', exact: true }).waitFor()
+  await page.getByRole('button', { name: 'Directors, 1 items', exact: true }).waitFor()
   assert.deepEqual(await buckets(), [
     'Pinned, 2 items',
-    'Captains, 1 items',
+    'Directors, 1 items',
     'Threads, 1 items',
     'Browser, 1 items',
     'Terminals, 1 items',
@@ -1224,14 +1228,14 @@ try {
     .uncheck()
   await sectionsSheet.getByRole('button', { name: 'Close sheet', exact: true }).click()
   assert.deepEqual(await buckets(), [
-    'Captains, 1 items',
+    'Directors, 1 items',
     'Threads, 2 items',
     'Browser, 2 items',
     'Terminals, 1 items',
   ])
   await page.getByTestId('Pinned pages strip').waitFor()
   assert.deepEqual((await rowIds()).slice(0, 4), [
-    'Workspace thread Release Captain',
+    'Workspace thread Release Director',
     'Workspace thread Pinned thread',
     'Workspace thread Normal thread',
     'Workspace browser Pinned Docs',
@@ -1259,7 +1263,7 @@ try {
   await sectionsSheet.getByRole('button', { name: 'Close sheet', exact: true }).click()
   assert.deepEqual(await buckets(), [
     'Pinned, 2 items',
-    'Captains, 1 items',
+    'Directors, 1 items',
     'Threads, 1 items',
     'Dev tools, 2 items',
   ])
@@ -1274,7 +1278,7 @@ try {
   await sectionsSheet.getByRole('button', { name: 'Close sheet', exact: true }).click()
   assert.deepEqual(await buckets(), [
     'Pinned, 2 items',
-    'Captains, 1 items',
+    'Directors, 1 items',
     'Threads, 1 items',
     'Browser, 1 items',
     'Terminals, 1 items',

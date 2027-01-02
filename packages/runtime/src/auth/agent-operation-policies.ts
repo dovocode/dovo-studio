@@ -227,6 +227,13 @@ export const AGENT_ENDPOINT_POLICIES: readonly AgentOperationPolicy[] = [
     requiresBotSuggest: true,
   },
   {
+    endpoint: '/api/agent/director',
+    tool: 'director',
+    access: 'read',
+    scope: 'task',
+    approval: 'none',
+  },
+  {
     endpoint: '/api/agent/task-checkpoint',
     tool: 'task_checkpoint',
     access: 'read',
@@ -256,6 +263,15 @@ export const AGENT_ENDPOINT_POLICIES: readonly AgentOperationPolicy[] = [
     scope: 'task',
     approval: 'none',
     readOnlyActions: ['list_tree'],
+  },
+  {
+    endpoint: '/api/agent/overview-sections',
+    tool: 'overview_sections',
+    access: 'mixed',
+    scope: 'runtime',
+    approval: 'none',
+    readOnlyActions: ['list'],
+    capabilityFlag: 'sharedOverviewSectionsSupported',
   },
   {
     endpoint: '/api/agent/widgets',
@@ -733,9 +749,11 @@ function extractCommandAction(path: string, command: unknown): string | undefine
 }
 
 export function isUnrestrictedCommandGrant(
-  grant: Pick<RunPolicy, 'readOnly' | 'sandboxMode'> & Partial<Pick<RunPolicy, 'permissions'>>,
+  grant: Pick<RunPolicy, 'readOnly' | 'sandboxMode' | 'coordinatorOnly'> &
+    Partial<Pick<RunPolicy, 'permissions'>>,
 ): boolean {
   return (
+    !grant.coordinatorOnly &&
     !grant.readOnly &&
     (!grant.permissions ||
       effectivePermissionPolicy(grant.permissions).sandboxMode === 'danger-full-access') &&
@@ -800,7 +818,19 @@ export function evaluateAgentEndpointPolicy(
       }
     }
   }
-  if (grant.readOnly) {
+  if (
+    grant.readOnly ||
+    (grant.coordinatorOnly &&
+      ![
+        'director',
+        'brief',
+        'mission_program',
+        'pipeline_watch',
+        'pull_request_watch',
+        'todos',
+        'ask_question',
+      ].includes(policy.tool))
+  ) {
     if (policy.access === 'write' || policy.access === 'command' || policy.access === 'external') {
       return {
         allowed: false,

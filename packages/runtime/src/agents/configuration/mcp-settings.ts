@@ -2,6 +2,7 @@ import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import type { McpServer } from '@dovo/protocol'
+import { directorCoreTools } from '../../agent-tools/director-schemas.js'
 import { processEnvironment } from '../../process.js'
 function mcpEnvironment(mapping: Record<string, string>) {
   const environment = processEnvironment()
@@ -54,6 +55,7 @@ export function codexMcpServers(servers: McpServer[]) {
                   'ask_question',
                   'a2ui',
                   'todos',
+                  ...(server.envValues?.DOVO_TASK_DIRECTOR === '1' ? directorCoreTools : []),
                   ...['spawn', 'list', 'answer', 'send', 'read', 'wait', 'cancel'].map(
                     (action) => `subagent_${action}`,
                   ),

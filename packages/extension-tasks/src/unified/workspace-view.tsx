@@ -31,6 +31,8 @@ import {
 } from 'lucide-react'
 import {
   applyBrowserTabGroup,
+  collectFieldFilterSuggestions,
+  extractUrlHostname,
   isGroupableBrowserTabItem,
   omittedSettledCount,
   normalizeUnifiedWorkspaceSections,
@@ -55,6 +57,7 @@ import {
   type Repository,
   type RuntimeSnapshot,
   type TerminalInfo,
+  type UnifiedSectionFilterField,
   type UnifiedSectionStatusFilter,
   type UpdateTerminal,
 } from '@dovo/protocol'
@@ -144,6 +147,7 @@ import {
   type WorkspaceThreadCommands,
 } from './workspace-rows'
 import {
+  describeUnifiedResourceFilterMeta,
   isLater,
   laterSummary,
   pageStatus,
@@ -1690,6 +1694,22 @@ function WorkspaceContent({
     preferences.threadSectionOrder,
     preferences.workingSection,
   )
+  const unifiedFilterSuggestions = collectFieldFilterSuggestions(
+    resources.map((resource) => describeUnifiedResourceFilterMeta(resource)),
+    {
+      project: (meta) => meta.project,
+      computer: (meta) => meta.computer,
+      branch: (meta) => meta.branch,
+      provider: (meta) => meta.provider,
+      domain: (meta) => extractUrlHostname(meta.url),
+      'browser-group': (meta) => meta.browserGroup,
+    } satisfies Partial<
+      Record<
+        UnifiedSectionFilterField,
+        (meta: ReturnType<typeof describeUnifiedResourceFilterMeta>) => string | undefined
+      >
+    >,
+  )
   const later = laterSummary(laterSections, omittedSettled)
   const isSectionExpanded = (id: SectionId, collapsedByDefault = false) =>
     openSections[id] ?? !collapsedByDefault
@@ -1940,7 +1960,13 @@ function WorkspaceContent({
             }}
           />
           <ThreadDisplayOptions
-            sectionsTrigger={(closeMenu) => <UnifiedSectionsDialog menuItem onOpen={closeMenu} />}
+            sectionsTrigger={(closeMenu) => (
+              <UnifiedSectionsDialog
+                menuItem
+                onOpen={closeMenu}
+                suggestions={unifiedFilterSuggestions}
+              />
+            )}
           />
         </div>
       )}

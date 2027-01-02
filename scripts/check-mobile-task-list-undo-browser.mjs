@@ -113,6 +113,11 @@ const stubs = [
     contents: `export const useRuntime=()=>window.fixtureRuntime;export const useRuntimeLiveRef=value=>({current:value});`,
   },
   {
+    path: '../../runtime/connection/provider',
+    importer: mobile + 'tasks/list/',
+    contents: `export const useRuntime=()=>window.fixtureRuntime;export const useRuntimeLiveRef=value=>({current:value});`,
+  },
+  {
     path: '../../ui/layout/scroll',
     importer: mobile + 'tasks/list/',
     contents: `export const AppScrollView=({children,testID})=><div data-testid={testID}>{children}</div>;`,
@@ -121,6 +126,11 @@ const stubs = [
     path: './open-nested-thread',
     importer: mobile + 'tasks/list/',
     contents: `export const openNestedThread=()=>{};`,
+  },
+  {
+    path: '../directors/move-to-director-sheet',
+    importer: mobile + 'tasks/list/task-list-row.tsx',
+    contents: `export const MoveToDirectorSheet=()=>null;`,
   },
 ]
 

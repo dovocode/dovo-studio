@@ -27,7 +27,10 @@ export function workspacePatches(before: Workspace, after: Workspace): Workspace
       for (const key of new Set([...Object.keys(record), ...Object.keys(old)]))
         if (
           // Runtime-owned fields must not be echoed back as client workspace edits.
-          !(collection === 'tasks' && (key === 'autoProjectFallback' || key === 'captain')) &&
+          !(
+            collection === 'tasks' &&
+            (key === 'autoProjectFallback' || key === 'captain' || key === 'directorClaim')
+          ) &&
           record[key] !== old[key] &&
           JSON.stringify(record[key]) !== JSON.stringify(old[key])
         )

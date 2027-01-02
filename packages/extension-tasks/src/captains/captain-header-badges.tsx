@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
-import { captainCrewMembers, isCaptain, sameCaptainCrewRef } from '@dovo/protocol'
+import { captainCrewMembers, isCaptain } from '@dovo/protocol'
 import type { Task } from '@dovo/studio-core'
+import { directorThreadLink } from '@dovo/studio-core/directors'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Button } from '@dovo/studio-ui'
 import { AlertCircle, Compass, Eye } from 'lucide-react'
@@ -14,7 +15,7 @@ import {
   updateCaptainCrew,
 } from './captain-actions'
 
-/** Header badge showing Captain status (click opens Crew panel) and Watching-Captain badges. */
+/** Header badge showing Director status (click opens the Director panel) and the Directors that watch this thread. */
 export function CaptainHeaderBadges({
   task,
   runtimeId,
@@ -50,28 +51,31 @@ export function CaptainHeaderBadges({
     [task, localRuntimeId, localComputerName, localProfileId, snapshot, crewSources],
   )
 
+  const threadSource = sources.find((entry) => entry.runtimeId === runtimeId)
+  const threadRuntimeId = threadSource
+    ? canonicalRuntimeIdForSource(threadSource)
+    : (runtimeId ?? 'local')
+
+  // A managed thread has its own bar with Give back, so only plain watches show here.
   const watchingCaptains = useMemo(() => {
     if (task.bot) return []
-    const ownerSource = sources.find((entry) => entry.runtimeId === runtimeId)
-    const ref = {
-      runtimeId: ownerSource ? canonicalRuntimeIdForSource(ownerSource) : (runtimeId ?? 'local'),
-      threadId: task.id,
-    }
+    const thread = { runtimeId: threadRuntimeId, task }
     const items: Array<{ key: string; captain: Task; source: TaskSource }> = []
     for (const source of sources) {
+      const sourceRuntimeId = canonicalRuntimeIdForSource(source)
       for (const candidate of source.workspace?.tasks ?? []) {
         if (!isCaptain(candidate) || candidate.archivedAt) continue
-        if ((candidate.captain?.attached ?? []).some((item) => sameCaptainCrewRef(item, ref))) {
-          items.push({
-            key: `${source.runtimeId ?? 'local'}:${candidate.id}`,
-            captain: candidate,
-            source,
-          })
-        }
+        const link = directorThreadLink({ runtimeId: sourceRuntimeId, task: candidate }, thread)
+        if (link !== 'watch') continue
+        items.push({
+          key: `${source.runtimeId ?? 'local'}:${candidate.id}`,
+          captain: candidate,
+          source,
+        })
       }
     }
     return items
-  }, [sources, runtimeId, task.id, task.bot])
+  }, [sources, threadRuntimeId, task])
 
   return (
     <>
@@ -83,7 +87,7 @@ export function CaptainHeaderBadges({
           className="inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-2 text-micro font-medium text-primary transition-colors hover:bg-primary/15"
         >
           <Compass className="size-3 shrink-0" aria-hidden="true" />
-          <span>{uiText('Captain')}</span>
+          <span>{uiText('Director')}</span>
           {(roster.counts.crewTotal > 0 || roster.counts.watchingTotal > 0) && (
             <span className="tabular-nums text-muted-foreground">
               · {roster.counts.crewTotal + roster.counts.watchingTotal}
@@ -116,18 +120,11 @@ export function CaptainHeaderBadges({
               setBusyKey(entry.key)
               setError('')
               try {
-                const ownerSource = sources.find((s) => s.runtimeId === runtimeId)
-                const ref = {
-                  runtimeId: ownerSource
-                    ? canonicalRuntimeIdForSource(ownerSource)
-                    : (runtimeId ?? 'local'),
-                  threadId: task.id,
-                }
                 await updateCaptainCrew(taskActionClient(store, entry.source), {
                   taskId: entry.captain.id,
                   expectedRevision: entry.captain.captain?.revision,
                   action: 'remove',
-                  ref,
+                  ref: { runtimeId: threadRuntimeId, threadId: task.id },
                 })
               } catch (cause) {
                 setError(cause instanceof Error ? cause.message : String(cause))

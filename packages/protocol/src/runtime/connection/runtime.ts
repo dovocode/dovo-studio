@@ -839,10 +839,12 @@ export const snapshotSchema = mutableStruct({
   botOrchestratorSupported: Schema.optional(Schema.Literal(true)),
   /** Preflight compatibility check and cross-computer thread supervision for Bot Orchestrator. */
   orchestratorPreflightSupported: Schema.optional(Schema.Literal(true)),
-  /** Thread-native Captains (`task.captain`, `/api/tasks/captain`, Crew Rules, Crew cockpit). */
+  /** Thread-native Directors (`task.captain`, `/api/tasks/captain`, Crew Rules, Crew cockpit). */
   captainsSupported: Schema.optional(Schema.Literal(true)),
-  /** Captain Watching subscriptions, remote secure input relay, and headless peer grants (`/api/tasks/captain/crew`, `/api/tasks/captain/peer-grant`). */
+  /** Director Watching subscriptions, remote secure input relay, and headless peer grants. */
   captainAttachSupported: Schema.optional(Schema.Literal(true)),
+  directorV2Supported: Schema.optional(Schema.Literal(true)),
+  directorTakeoverSupported: Schema.optional(Schema.Literal(true)),
   /** Live Wait Barrier summaries streamed inside workspace snapshots. */
   threadBarrierSnapshotsSupported: Schema.optional(Schema.Literal(true)),
   activeBarriers: Schema.optional(mutableArray(threadWaitBarrierSchema)),
@@ -1073,6 +1075,8 @@ export const snapshotSchema = mutableStruct({
   stateReferencesSupported: Schema.optional(Schema.Literal(true)),
   sharedPinnedTabsSupported: Schema.optional(Schema.Literal(true)),
   sharedBrowserProfilesSupported: Schema.optional(Schema.Literal(true)),
+  /** Replicated custom overview sections across Threads, Unified, Browser, and Pull Requests + `overview_sections` agent tool. */
+  sharedOverviewSectionsSupported: Schema.optional(Schema.Literal(true)),
   /** Terminal BROWSER shim intercepts URL opens and routes them to the thread browser workspace. */
   terminalBrowserOpenSupported: Schema.optional(Schema.Literal(true)),
   /** Push registration accepts per-device `notifyMode` (`'all' | 'needs-you'`). */
@@ -1562,12 +1566,22 @@ export const RUNTIME_CAPABILITY_CATALOG: readonly RuntimeCapabilityEntry[] = [
   },
   {
     flag: 'captainsSupported',
-    label: 'Captains thread coordination',
+    label: 'Director thread coordination',
     category: 'threads',
   },
   {
     flag: 'captainAttachSupported',
-    label: 'Captain Watching and headless peer grants',
+    label: 'Director Watching and headless peer grants',
+    category: 'threads',
+  },
+  {
+    flag: 'directorV2Supported',
+    label: 'Director instructions, goals, status and notes',
+    category: 'threads',
+  },
+  {
+    flag: 'directorTakeoverSupported',
+    label: 'Director worker claims and transfers',
     category: 'threads',
   },
 ]

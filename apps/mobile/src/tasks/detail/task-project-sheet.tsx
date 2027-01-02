@@ -7,6 +7,8 @@ import { Effect, Schema } from 'effect'
 import { randomUUID } from 'expo-crypto'
 import {
   aggregateRuntimeTasks,
+  directorsSupported,
+  isDirector,
   threadChildRows,
   visibleThreadChildren,
   runtimeComputerName,
@@ -52,6 +54,7 @@ import { taskHarnessLabel } from '../creation/harness-choices'
 import { ProjectIcon } from '../../scm/connections/project-icon'
 import { HarnessIcon } from '../../agents/harness-icon'
 import { useCachedModelCatalog } from '../../agents/use-model-catalog'
+import { directorClientFromRuntime, setDirectorMode } from '../directors/director-api'
 
 function ProjectRow({
   label,
@@ -125,6 +128,135 @@ function ProjectRow({
       </View>
       <Icon name={expanded ? 'down' : 'next'} size={14} color={colors.muted} />
     </Pressable>
+  )
+}
+
+function DirectorPromotionRow({
+  task,
+  connected,
+  onOpenDirector,
+}: {
+  task: Task
+  connected: boolean
+  onOpenDirector?: () => void
+}) {
+  const uiText = useInterfaceText()
+  const { colors, styles, highContrast } = useTheme()
+  const runtime = useRuntime()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const director = isDirector(task)
+  const hairline = highContrast ? 1 : 0.5
+
+  const promote = async () => {
+    if (busy || !connected) return
+    setBusy(true)
+    setError('')
+    try {
+      await setDirectorMode(directorClientFromRuntime(runtime), {
+        taskId: task.id,
+        enabled: true,
+        expectedRevision: task.captain?.revision,
+      })
+      if (runtime.profile && typeof runtime.refreshRuntime === 'function') {
+        await runtime.refreshRuntime(runtime.profile).catch(() => undefined)
+      }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <View
+      testID="Director promotion row"
+      accessibilityLabel={uiText('Director')}
+      style={{ gap: 6, paddingVertical: 6, paddingHorizontal: 4 }}
+    >
+      <View
+        style={{
+          flexDirection: 'row',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          gap: 10,
+        }}
+      >
+        <View
+          style={{
+            width: 20,
+            height: 24,
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          <Icon name="agents" size={17} color={colors.accent} />
+        </View>
+        <View style={{ flex: 1, minWidth: 140, gap: 2 }}>
+          <Text style={{ color: colors.text, fontSize: 14, fontWeight: '500' }}>
+            {uiText('Director')}
+          </Text>
+          <Text style={{ color: colors.muted, fontSize: 12, lineHeight: 17 }}>
+            {director
+              ? uiText('This thread runs its crew and watches threads.')
+              : task.captain
+                ? uiText('Saved rules and watched threads come back with the promotion.')
+                : uiText('Plans the work, starts crew threads, and watches others.')}
+          </Text>
+        </View>
+        {director ? (
+          onOpenDirector && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={uiText('Crew and settings')}
+              onPress={onOpenDirector}
+              style={({ pressed }) => ({
+                minHeight: 44,
+                paddingHorizontal: 12,
+                borderRadius: designTokens.radius.control,
+                borderWidth: hairline,
+                borderColor: colors.border,
+                backgroundColor: pressed ? colors.elevated : colors.surface,
+                alignItems: 'center',
+                justifyContent: 'center',
+              })}
+            >
+              <Text style={{ color: colors.text, fontSize: 12, fontWeight: '600' }}>
+                {uiText('Crew and settings')}
+              </Text>
+            </Pressable>
+          )
+        ) : (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={uiText('Promote to Director')}
+            accessibilityState={{ disabled: busy || !connected }}
+            disabled={busy || !connected}
+            onPress={() => void promote()}
+            style={({ pressed }) => ({
+              minHeight: 44,
+              paddingHorizontal: 12,
+              borderRadius: designTokens.radius.control,
+              borderWidth: hairline,
+              borderColor: colors.border,
+              backgroundColor: pressed ? colors.elevated : colors.surface,
+              alignItems: 'center',
+              justifyContent: 'center',
+              opacity: busy || !connected ? 0.45 : 1,
+            })}
+          >
+            <Text style={{ color: colors.text, fontSize: 12, fontWeight: '600' }}>
+              {busy ? uiText('Saving…') : uiText('Promote')}
+            </Text>
+          </Pressable>
+        )}
+      </View>
+      {!!error && (
+        <Text accessibilityRole="alert" style={styles.error}>
+          {error}
+        </Text>
+      )}
+    </View>
   )
 }
 
@@ -244,6 +376,12 @@ export function TaskProjectSheet({
       finishedCount: Math.max(0, totalCount - activeCount),
     }
   }, [overviews, profile, selectedKey, task.acknowledgedSubagentFailures])
+  const canDirect =
+    directorsSupported(snapshot) &&
+    !task.bot &&
+    !task.replica &&
+    !task.archivedAt &&
+    (!task.directorClaim || isDirector(task))
   const sheet = useRef<SheetHandle>(null)
   const dismissThen = (action: () => void) => (inline ? action() : sheet.current?.dismiss(action))
   const sections = {
@@ -324,6 +462,21 @@ export function TaskProjectSheet({
                   onBusyChange={setSettingsBusy}
                 />
               </View>
+            )}
+            {(canDirect || isDirector(task)) && (
+              <DirectorPromotionRow
+                task={task}
+                connected={connected}
+                onOpenDirector={
+                  onAgents
+                    ? () =>
+                        dismissThen(() => {
+                          if (inline) onClose()
+                          onAgents()
+                        })
+                    : undefined
+                }
+              />
             )}
           </>
         )}

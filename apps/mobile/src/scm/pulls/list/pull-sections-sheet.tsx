@@ -4,9 +4,12 @@ import {
   addPullOverviewSection,
   applyPullOverviewPreset,
   clonePullOverviewSections,
+  cloneSectionFilter,
   defaultPullOverviewSections,
+  isSectionFilterDraftValid,
   movePullOverviewSection,
   normalizePullOverviewSections,
+  pullSectionFilterFieldDefs,
   pullSectionRoleLabels,
   pullSectionRoles,
   pullSectionStatusFilterLabels,
@@ -14,11 +17,15 @@ import {
   removePullOverviewSection,
   rolePullOverviewSections,
   samePullOverviewSections,
+  summarizeSectionFilter,
   updatePullOverviewSection,
   type PullOverviewSection,
   type PullOverviewSectionsConfig,
+  type PullSectionFilter,
+  type PullSectionFilterField,
   type PullSectionRole,
   type PullSectionStatusFilter,
+  type SectionFilterSuggestions,
 } from '@dovo/protocol'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import {
@@ -30,6 +37,7 @@ import { Action } from '../../../ui/controls/action'
 import { Choice } from '../../../ui/controls/choice'
 import { Field } from '../../../ui/controls/field'
 import { Icon } from '../../../ui/controls/icon'
+import { SectionFilterEditor } from '../../../ui/controls/section-filter-editor'
 import { Switch } from '../../../ui/controls/switch'
 import { Sheet } from '../../../ui/layout/sheet'
 import { useTheme } from '../../../ui/theme'
@@ -38,12 +46,14 @@ type SectionDraft = {
   name: string
   roles: PullSectionRole[]
   status: PullSectionStatusFilter
+  filter?: PullSectionFilter
 }
 
 const emptyDraft = (): SectionDraft => ({
   name: '',
   roles: [...pullSectionRoles],
   status: 'open',
+  filter: undefined,
 })
 
 function toggleRole(roles: readonly PullSectionRole[], role: PullSectionRole): PullSectionRole[] {
@@ -54,6 +64,7 @@ function SectionDraftEditor({
   draft,
   nameLabel,
   submitLabel,
+  suggestions,
   onChange,
   onSubmit,
   onCancel,
@@ -61,13 +72,17 @@ function SectionDraftEditor({
   draft: SectionDraft
   nameLabel: string
   submitLabel: string
+  suggestions?: SectionFilterSuggestions<PullSectionFilterField>
   onChange: (next: SectionDraft) => void
   onSubmit: () => void
   onCancel: () => void
 }) {
   const uiText = useInterfaceText()
   const { colors, styles } = useTheme()
-  const valid = draft.name.trim().length > 0 && draft.roles.length > 0
+  const valid =
+    draft.name.trim().length > 0 &&
+    draft.roles.length > 0 &&
+    isSectionFilterDraftValid(draft.filter, pullSectionFilterFieldDefs)
 
   return (
     <View
@@ -131,6 +146,12 @@ function SectionDraftEditor({
           }
         }}
       />
+      <SectionFilterEditor
+        fields={pullSectionFilterFieldDefs}
+        value={draft.filter}
+        suggestions={suggestions}
+        onChange={(filter) => onChange({ ...draft, filter })}
+      />
       <View style={{ flexDirection: 'row', gap: 8 }}>
         <View style={{ flex: 1 }}>
           <Action secondary label={uiText('Cancel')} onPress={onCancel} />
@@ -143,7 +164,13 @@ function SectionDraftEditor({
   )
 }
 
-export function PullSectionsSheet({ onClose }: { onClose: () => void }) {
+export function PullSectionsSheet({
+  onClose,
+  suggestions,
+}: {
+  onClose: () => void
+  suggestions?: SectionFilterSuggestions<PullSectionFilterField>
+}) {
   const uiText = useInterfaceText()
   const { colors, styles } = useTheme()
   const preferences = useMobilePreferences()
@@ -172,8 +199,11 @@ export function PullSectionsSheet({ onClose }: { onClose: () => void }) {
       section.roles.length === pullSectionRoles.length
         ? uiText('All PRs')
         : section.roles.map((role) => uiText(pullSectionRoleLabels[role])).join(', ')
-    if (section.status === 'any') return rolesText
-    return `${rolesText} · ${uiText(pullSectionStatusFilterLabels[section.status])}`
+    const parts = [rolesText]
+    if (section.status !== 'any') parts.push(uiText(pullSectionStatusFilterLabels[section.status]))
+    const filterSummary = summarizeSectionFilter(section.filter, pullSectionFilterFieldDefs, uiText)
+    if (filterSummary) parts.push(filterSummary)
+    return parts.join(' · ')
   }
 
   return (
@@ -315,6 +345,7 @@ export function PullSectionsSheet({ onClose }: { onClose: () => void }) {
                           name: section.name,
                           roles: [...section.roles],
                           status: section.status,
+                          filter: cloneSectionFilter(section.filter),
                         })
                       }
                     }}
@@ -361,6 +392,7 @@ export function PullSectionsSheet({ onClose }: { onClose: () => void }) {
                     draft={editDraft}
                     nameLabel={uiText('Edit section name')}
                     submitLabel={uiText('Save changes')}
+                    suggestions={suggestions}
                     onChange={setEditDraft}
                     onSubmit={() => {
                       save(
@@ -368,6 +400,7 @@ export function PullSectionsSheet({ onClose }: { onClose: () => void }) {
                           name: editDraft.name,
                           roles: editDraft.roles,
                           status: editDraft.status,
+                          filter: editDraft.filter,
                         }),
                       )
                       setEditingId(null)
@@ -385,12 +418,14 @@ export function PullSectionsSheet({ onClose }: { onClose: () => void }) {
             draft={addDraft}
             nameLabel={uiText('New section name')}
             submitLabel={uiText('Add section')}
+            suggestions={suggestions}
             onChange={setAddDraft}
             onSubmit={() => {
               const next = addPullOverviewSection(config, {
                 name: addDraft.name,
                 roles: addDraft.roles,
                 status: addDraft.status,
+                filter: addDraft.filter,
               })
               if (next !== config) {
                 save(next)

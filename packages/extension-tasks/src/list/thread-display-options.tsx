@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { SlidersHorizontal } from 'lucide-react'
+import type { SectionFilterSuggestions, ThreadSectionFilterField } from '@dovo/protocol'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { IconButton, Popover } from '@dovo/studio-ui'
 import { WorkspaceRowLayoutSettings } from '@dovo/studio-ui/workspace-row-layout'
@@ -8,8 +9,10 @@ import { SectionOrderDialog } from './section-order-dialog'
 
 export function ThreadDisplayOptions({
   sectionsTrigger,
+  threadSuggestions,
 }: {
   sectionsTrigger?: (closeMenu: () => void) => ReactNode
+  threadSuggestions?: SectionFilterSuggestions<ThreadSectionFilterField>
 } = {}) {
   const uiText = useInterfaceText()
   const [viewOptionsOpen, setViewOptionsOpen] = useState(false)
@@ -33,7 +36,7 @@ export function ThreadDisplayOptions({
           {sectionsTrigger ? (
             sectionsTrigger(closeMenu)
           ) : (
-            <SectionOrderDialog menuItem onOpen={closeMenu} />
+            <SectionOrderDialog menuItem onOpen={closeMenu} suggestions={threadSuggestions} />
           )}
           <WorkspaceRowLayoutSettings
             initialKind="thread"

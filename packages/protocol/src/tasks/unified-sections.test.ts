@@ -11,6 +11,7 @@ import {
   removeUnifiedWorkspaceSection,
   sameUnifiedWorkspaceSections,
   statusUnifiedWorkspaceSections,
+  unifiedSectionItemKindLabels,
   unifiedWorkspaceSectionsSchema,
   updateUnifiedWorkspaceSection,
   type UnifiedSectionItemKind,
@@ -25,6 +26,26 @@ const entry = (
 ) => ({ id, kind, status, pinned })
 
 describe('unified workspace sections schema and helpers', () => {
+  it('renames only the saved Captains default and still recognizes the preset', () => {
+    const saved = cloneUnifiedWorkspaceSections(defaultUnifiedWorkspaceSections)
+    const section = saved.sections.find((entry) => entry.id === 'captains')!
+    section.name = 'Captains'
+    const normalized = normalizeUnifiedWorkspaceSections(saved)
+    expect(unifiedSectionItemKindLabels.captain).toBe('Directors')
+    expect(normalized.sections).toContainEqual({
+      ...section,
+      id: 'captains',
+      name: 'Directors',
+      kinds: ['captain'],
+    })
+    expect(sameUnifiedWorkspaceSections(normalized, defaultUnifiedWorkspaceSections)).toBe(true)
+    expect(normalizeUnifiedWorkspaceSections(normalized)).toEqual(normalized)
+
+    section.name = 'Release leads'
+    saved.sections.push({ ...section, id: 'custom-captains', name: 'Captains' })
+    expect(normalizeUnifiedWorkspaceSections(saved)).toEqual(saved)
+  })
+
   it('validates default and status presets and rejects invalid configs', () => {
     expect(
       decodeResult(unifiedWorkspaceSectionsSchema, defaultUnifiedWorkspaceSections).success,
@@ -134,7 +155,7 @@ describe('groupUnifiedWorkspaceItems', () => {
     entry('settled-page', 'browser', 'settled'),
   ]
 
-  it('separates Captains, Threads, Browser, and Terminals by default with Pinned on top', () => {
+  it('separates Directors, Threads, Browser, and Terminals by default with Pinned on top', () => {
     const grouped = groupUnifiedWorkspaceItems(sample, defaultUnifiedWorkspaceSections)
     expect(
       grouped.main.map((section) => [section.id, section.items.map((item) => item.id)]),
@@ -246,6 +267,59 @@ describe('groupUnifiedWorkspaceItems', () => {
       'open-thread',
       'docs-page',
       'shell',
+    ])
+  })
+
+  it('evaluates advanced filter rules across threads, browser tabs, and terminals', () => {
+    let config = cloneUnifiedWorkspaceSections(defaultUnifiedWorkspaceSections)
+    config = addUnifiedWorkspaceSection(config, {
+      id: 'docs-and-studio',
+      name: 'Docs & Studio',
+      kinds: ['thread', 'browser', 'terminal'],
+      status: 'all',
+      filter: {
+        mode: 'any',
+        rules: [
+          { field: 'domain', operator: 'matches', value: '*.github.com' },
+          { field: 'project', operator: 'is', value: 'studio' },
+        ],
+      },
+    })
+    while (config.sections[0]?.id !== 'docs-and-studio') {
+      config = moveUnifiedWorkspaceSection(config, 'docs-and-studio', -1)
+    }
+
+    const grouped = groupUnifiedWorkspaceItems(
+      [
+        {
+          id: 'gh-docs',
+          kind: 'browser',
+          status: 'active',
+          pinned: false,
+          url: 'https://docs.github.com/en/actions',
+        },
+        {
+          id: 'studio-term',
+          kind: 'terminal',
+          status: 'working',
+          pinned: false,
+          project: 'studio',
+        },
+        {
+          id: 'other-thread',
+          kind: 'thread',
+          status: 'active',
+          pinned: false,
+          project: 'mobile',
+        },
+      ],
+      config,
+    )
+    expect(
+      grouped.main.map((section) => [section.id, section.items.map((item) => item.id)]),
+    ).toEqual([
+      ['docs-and-studio', ['gh-docs', 'studio-term']],
+      ['threads', ['other-thread']],
     ])
   })
 })

@@ -401,7 +401,7 @@ export async function codeFileCall(
         ? { kind: 'multi_edit' as const, args: schemas.multi_edit.parse(input) }
         : { kind: 'write' as const, args: schemas.write_file.parse(input) }
   const policy = effectivePermissionPolicy(grant.permissions)
-  if (grant.readOnly || policy.readOnly || link?.access === 'read-only')
+  if (grant.coordinatorOnly || grant.readOnly || policy.readOnly || link?.access === 'read-only')
     throw new HttpError(403, 'File edits are disabled in this scope')
   const checkContents = (text: string) => {
     if (text.includes('\0') || Buffer.byteLength(text) > 1024 * 1024)

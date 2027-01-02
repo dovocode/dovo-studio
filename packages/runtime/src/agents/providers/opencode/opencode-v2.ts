@@ -182,7 +182,11 @@ export const opencodeV2Adapter = {
         if (link.access === 'read-only')
           permissions.push({ action: 'edit', resource: `${link.path}/**`, effect: 'deny' })
       }
-      if (run.disableSubagents) permissions.push({ action: 'task', resource: '*', effect: 'deny' })
+      if (run.coordinatorOnly)
+        for (const action of ['bash', 'edit', 'task'])
+          permissions.push({ action, resource: '*', effect: 'deny' })
+      else if (run.disableSubagents)
+        permissions.push({ action: 'task', resource: '*', effect: 'deny' })
       permissions.push({ action: 'dovo_*', resource: '*', effect: 'deny' })
       for (const name of registered)
         permissions.push({

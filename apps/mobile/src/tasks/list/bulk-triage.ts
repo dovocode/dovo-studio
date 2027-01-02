@@ -1,4 +1,10 @@
-export type BulkTriageAction = 'settle' | 'snooze' | 'archive' | 'unpin' | 'wake-now'
+export type BulkTriageAction =
+  | 'settle'
+  | 'snooze'
+  | 'archive'
+  | 'unpin'
+  | 'wake-now'
+  | 'move-to-director'
 
 export interface BulkTriageExecutionResult {
   action: BulkTriageAction

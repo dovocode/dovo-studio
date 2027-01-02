@@ -49,6 +49,7 @@ export function selectComposerWorkspace(
           threadBarriersSupported: snapshot.threadBarriersSupported,
           promptSuggestionsEnabled: snapshot.promptSuggestionsEnabled,
           captainsSupported: snapshot.captainsSupported,
+          directorV2Supported: snapshot.directorV2Supported,
           captainAttachSupported: snapshot.captainAttachSupported,
         }
       : null,

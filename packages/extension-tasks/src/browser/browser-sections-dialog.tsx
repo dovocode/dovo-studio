@@ -3,25 +3,33 @@ import { ArrowDown, ArrowUp, ArrowUpDown, Pencil, Plus, RotateCcw, Trash2 } from
 import {
   addBrowserOverviewSection,
   applyBrowserOverviewPreset,
+  browserSectionFilterFieldDefs,
   browserSectionItemKindLabels,
   browserSectionItemKinds,
   browserSectionStatusFilterLabels,
   browserSectionStatusFilters,
   cloneBrowserOverviewSections,
+  cloneSectionFilter,
   defaultBrowserOverviewSections,
+  isSectionFilterDraftValid,
   moveBrowserOverviewSection,
   normalizeBrowserOverviewSections,
   removeBrowserOverviewSection,
   sameBrowserOverviewSections,
   statusBrowserOverviewSections,
+  summarizeSectionFilter,
   updateBrowserOverviewSection,
   type BrowserOverviewSection,
   type BrowserOverviewSectionsConfig,
+  type BrowserSectionFilter,
+  type BrowserSectionFilterField,
   type BrowserSectionItemKind,
   type BrowserSectionStatusFilter,
+  type SectionFilterSuggestions,
 } from '@dovo/protocol'
 import { updateAppPreferences, useAppPreferences } from '@dovo/studio-core'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
+import { SectionFilterEditor } from '@dovo/studio-ui/section-filter-editor'
 import {
   Button,
   Checkbox,
@@ -41,12 +49,14 @@ type SectionDraft = {
   name: string
   kinds: BrowserSectionItemKind[]
   status: BrowserSectionStatusFilter
+  filter?: BrowserSectionFilter
 }
 
 const emptyDraft = (): SectionDraft => ({
   name: '',
   kinds: ['local'],
   status: 'active',
+  filter: undefined,
 })
 
 function toggleKind(
@@ -62,6 +72,7 @@ function SectionDraftForm({
   draft,
   submitLabel,
   nameLabel,
+  suggestions,
   onChange,
   onSubmit,
   onCancel,
@@ -69,12 +80,16 @@ function SectionDraftForm({
   draft: SectionDraft
   submitLabel: string
   nameLabel: string
+  suggestions?: SectionFilterSuggestions<BrowserSectionFilterField>
   onChange: (next: SectionDraft) => void
   onSubmit: () => void
   onCancel: () => void
 }) {
   const uiText = useInterfaceText()
-  const valid = draft.name.trim().length > 0 && draft.kinds.length > 0
+  const valid =
+    draft.name.trim().length > 0 &&
+    draft.kinds.length > 0 &&
+    isSectionFilterDraftValid(draft.filter, browserSectionFilterFieldDefs)
   return (
     <div className="space-y-2.5 rounded-md border border-border-default bg-surface-inset/50 p-3">
       <div className="space-y-1">
@@ -141,6 +156,12 @@ function SectionDraftForm({
           </SelectContent>
         </Select>
       </div>
+      <SectionFilterEditor
+        fields={browserSectionFilterFieldDefs}
+        value={draft.filter}
+        suggestions={suggestions}
+        onChange={(filter) => onChange({ ...draft, filter })}
+      />
       <div className="flex justify-end gap-2 pt-1">
         <Button type="button" size="sm" variant="ghost" onClick={onCancel}>
           {uiText('Cancel')}
@@ -157,10 +178,12 @@ export function BrowserSectionsDialog({
   open: controlledOpen,
   onOpenChange,
   showTrigger = true,
+  suggestions,
 }: {
   open?: boolean
   onOpenChange?: (open: boolean) => void
   showTrigger?: boolean
+  suggestions?: SectionFilterSuggestions<BrowserSectionFilterField>
 } = {}) {
   const uiText = useInterfaceText()
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false)
@@ -203,6 +226,7 @@ export function BrowserSectionsDialog({
       name: section.name,
       kinds: [...section.kinds],
       status: section.status,
+      filter: cloneSectionFilter(section.filter),
     })
   }
 
@@ -213,6 +237,7 @@ export function BrowserSectionsDialog({
         name: editDraft.name,
         kinds: editDraft.kinds,
         status: editDraft.status,
+        filter: editDraft.filter,
       }),
     )
     setEditingId(null)
@@ -223,6 +248,7 @@ export function BrowserSectionsDialog({
       name: addDraft.name,
       kinds: addDraft.kinds,
       status: addDraft.status,
+      filter: addDraft.filter,
     })
     if (next !== config) {
       save(next)
@@ -236,8 +262,16 @@ export function BrowserSectionsDialog({
       section.kinds.length === browserSectionItemKinds.length
         ? uiText('All tab types')
         : section.kinds.map((kind) => uiText(browserSectionItemKindLabels[kind])).join(', ')
-    if (section.status === 'all') return kindsText
-    return `${kindsText} · ${uiText(browserSectionStatusFilterLabels[section.status])}`
+    const parts = [kindsText]
+    if (section.status !== 'all')
+      parts.push(uiText(browserSectionStatusFilterLabels[section.status]))
+    const filterSummary = summarizeSectionFilter(
+      section.filter,
+      browserSectionFilterFieldDefs,
+      uiText,
+    )
+    if (filterSummary) parts.push(filterSummary)
+    return parts.join(' · ')
   }
 
   return (
@@ -435,6 +469,7 @@ export function BrowserSectionsDialog({
                           draft={editDraft}
                           nameLabel={uiText('Edit section name')}
                           submitLabel={uiText('Save changes')}
+                          suggestions={suggestions}
                           onChange={setEditDraft}
                           onSubmit={commitEdit}
                           onCancel={() => setEditingId(null)}
@@ -451,6 +486,7 @@ export function BrowserSectionsDialog({
                 draft={addDraft}
                 nameLabel={uiText('New section name')}
                 submitLabel={uiText('Add section')}
+                suggestions={suggestions}
                 onChange={setAddDraft}
                 onSubmit={commitAdd}
                 onCancel={() => {

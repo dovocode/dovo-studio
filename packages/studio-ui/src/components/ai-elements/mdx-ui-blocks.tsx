@@ -5393,8 +5393,10 @@ function MdxNodeView({
               <thead>
                 <tr className="border-b border-border-hairline bg-surface-l2/40 text-left text-micro text-ink-tertiary">
                   <th className="whitespace-nowrap px-3 py-2 font-semibold">{uiText('Metric')}</th>
-                  <th className="whitespace-nowrap px-3 py-2 font-semibold">Baseline</th>
-                  <th className="whitespace-nowrap px-3 py-2 font-semibold">Target</th>
+                  <th className="whitespace-nowrap px-3 py-2 font-semibold">
+                    {uiText('Baseline')}
+                  </th>
+                  <th className="whitespace-nowrap px-3 py-2 font-semibold">{uiText('Target')}</th>
                   <th className="whitespace-nowrap px-3 py-2 font-semibold">Measurement</th>
                 </tr>
               </thead>

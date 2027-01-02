@@ -76,6 +76,7 @@ describe('agent-operation-policies', () => {
     const previouslyMissing = [
       '/api/agent/thread-wait-barrier',
       '/api/agent/thread-grouping',
+      '/api/agent/overview-sections',
       '/api/agent/widgets',
       '/api/agent/pr-stack-merge',
       '/api/agent/code-intel',
@@ -163,6 +164,7 @@ describe('agent-operation-policies', () => {
     for (const [path, command] of [
       ['/api/agent/thread-wait-barrier', { action: 'list' }],
       ['/api/agent/thread-grouping', { action: 'list_tree' }],
+      ['/api/agent/overview-sections', { action: 'list' }],
       ['/api/agent/context-control', { action: 'inspect' }],
       ['/api/agent/usage-telemetry', { action: 'thread_spend' }],
       ['/api/agent/bot-intelligence', { action: 'signal_gate' }],

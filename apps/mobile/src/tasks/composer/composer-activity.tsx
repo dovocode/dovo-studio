@@ -20,25 +20,20 @@ import {
 } from '@dovo/studio-core'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import {
-  captainCrewDecisions,
-  captainCrewMembers,
-  isCaptain,
+  isDirector,
   latestPlanMarkdown,
   nativeTodoSummary,
   parsePlanSteps,
   planAwaitingApproval,
   providerStartupLabel,
   responses,
-  taskInputVisible,
   taskRemoteHumanInputs,
   type Task,
 } from '@dovo/protocol'
 import * as runtimeProvider from '../../runtime/connection/provider'
 import type { Runtime } from '../../runtime/connection/provider'
-import { useRuntime } from '../../runtime/connection/provider'
 import { useSelectedRuntime } from '../../runtime/connection/selector'
-import { mobileCrewSourcesFromRuntime } from '../captains/captain-crew-panel'
-import { CaptainDecisionList } from '../captains/captain-decision-list'
+import { isComposerActivityInputVisible } from '../directors/director-api'
 import { useForegroundInterval } from '../../runtime/state/app-active'
 import { usePowerConstrained } from '../../runtime/state/power'
 import { Text } from '../../ui/content/text'
@@ -190,19 +185,18 @@ export function ComposerActivity({
     approvalCount,
   } = useSelectedRuntime(runtimeProvider, (runtime: Runtime) => {
     const snap = runtime.snapshot
-    const tasks = snap?.workspace.tasks ?? []
-    const visibleQuestions = snap?.questions.length
-      ? snap.questions.filter((item) => taskInputVisible(tasks, task.id, item))
+    const visibleQuestions = snap?.questions?.length
+      ? snap.questions.filter((item) => isComposerActivityInputVisible(snap, task, item))
       : []
     const targetedQuestion = questionId
       ? visibleQuestions.find((item) => item.id === questionId)
       : (visibleQuestions.find((item) => item.prompt.blocking !== false) ?? visibleQuestions[0])
     const visibleSecureInputs =
       secureInputActive && snap?.secureInputs?.length
-        ? snap.secureInputs.filter((item) => taskInputVisible(tasks, task.id, item))
+        ? snap.secureInputs.filter((item) => isComposerActivityInputVisible(snap, task, item))
         : []
     const visibleApprovals = snap?.approvals?.length
-      ? snap.approvals.filter((item) => taskInputVisible(tasks, task.id, item))
+      ? snap.approvals.filter((item) => isComposerActivityInputVisible(snap, task, item))
       : []
     const targetedApproval = approvalId
       ? visibleApprovals.find((item) => item.id === approvalId)
@@ -219,7 +213,8 @@ export function ComposerActivity({
     }
   })
 
-  const remoteInputCount = !approvalId ? taskRemoteHumanInputs(task).length : 0
+  const directorActive = isDirector(task)
+  const remoteInputCount = !approvalId && !directorActive ? taskRemoteHumanInputs(task).length : 0
   const totalApprovals = approvalCount + remoteInputCount
   const hasQuestion = questionCount > 0 || Boolean(questionId)
   const hasSecureInput = secureInputCount > 0
@@ -257,46 +252,6 @@ export function ComposerActivity({
   const isRunning = task.status === 'running' || Boolean(startup)
   const startedAtMs = runningTurn?.startedAt ? Date.parse(runningTurn.startedAt) : null
 
-  const runtime = useRuntime()
-  const captainActive = isCaptain(task)
-  const crewContext = useMemo(
-    () => (captainActive ? mobileCrewSourcesFromRuntime(runtime) : null),
-    [captainActive, runtime],
-  )
-  const captainRoster = useMemo(
-    () =>
-      captainActive && crewContext
-        ? captainCrewMembers({
-            captainTask: task,
-            localRuntimeId: crewContext.localRuntimeId,
-            localComputerName: crewContext.localComputerName,
-            localProfileId: crewContext.localProfileId,
-            localSnapshot: runtime.snapshot,
-            fleetSources: crewContext.fleetSources,
-          })
-        : null,
-    [captainActive, crewContext, task, runtime.snapshot],
-  )
-  const crewDecisions = useMemo(
-    () =>
-      captainActive && crewContext
-        ? captainCrewDecisions({
-            captainTask: task,
-            localRuntimeId: crewContext.localRuntimeId,
-            localComputerName: crewContext.localComputerName,
-            localProfileId: crewContext.localProfileId,
-            localSnapshot: runtime.snapshot,
-            fleetSources: crewContext.fleetSources,
-          })
-        : [],
-    [captainActive, crewContext, task, runtime.snapshot],
-  )
-  const hasCrewActivity =
-    captainActive &&
-    (crewDecisions.length > 0 ||
-      (captainRoster?.counts.crewRunning ?? 0) > 0 ||
-      (captainRoster?.counts.watchingTotal ?? 0) > 0)
-
   const model = useMemo(
     () =>
       buildComposerPillModel({
@@ -330,16 +285,7 @@ export function ComposerActivity({
               label: uiText('Plan'),
             }
           : null,
-        crew: hasCrewActivity
-          ? {
-              id: `${task.id}:crew:${crewDecisions[0]?.requestId ?? captainRoster?.counts.crewRunning ?? 0}:${captainRoster?.counts.watchingTotal ?? 0}`,
-              running: captainRoster?.counts.crewRunning ?? 0,
-              needsInput: crewDecisions.length,
-              total:
-                (captainRoster?.counts.crewTotal ?? 0) + (captainRoster?.counts.watchingTotal ?? 0),
-              label: crewDecisions.length > 0 ? uiText('Crew needs you') : uiText('Crew'),
-            }
-          : null,
+        crew: null,
         status: isRunning
           ? {
               id: task.activeRunId ?? runningTurn?.id ?? task.id,
@@ -400,9 +346,6 @@ export function ComposerActivity({
       queueCount,
       pausedCount,
       goal,
-      hasCrewActivity,
-      crewDecisions,
-      captainRoster,
       uiText,
     ],
   )
@@ -451,7 +394,6 @@ export function ComposerActivity({
   const showChecklistPanel = open && activeEntry?.kind === 'checklist'
   const showQueuePanel = open && activeEntry?.kind === 'queue'
   const showGoalPanel = open && activeEntry?.kind === 'goal'
-  const showCrewPanel = open && activeEntry?.kind === 'crew'
   // These panels are lists with an icon column, which runs to the edge of the card.
   const lined = showStatusPanel || showChecklistPanel || showQueuePanel
 
@@ -642,18 +584,6 @@ export function ComposerActivity({
               {goal && (
                 <View style={{ display: showGoalPanel ? 'flex' : 'none' }}>
                   <NativeGoal key={`${task.id}:${task.sessionId}`} task={task} embedded />
-                </View>
-              )}
-              {hasCrewActivity && (
-                <View style={{ display: showCrewPanel ? 'flex' : 'none' }}>
-                  {crewDecisions.length > 0 ? (
-                    <CaptainDecisionList decisions={crewDecisions} embedded />
-                  ) : (
-                    <Text style={styles.muted}>
-                      {captainRoster?.counts.crewRunning ?? 0} {uiText('crew running')} ·{' '}
-                      {captainRoster?.counts.watchingTotal ?? 0} {uiText('watching')}
-                    </Text>
-                  )}
                 </View>
               )}
             </ScrollView>

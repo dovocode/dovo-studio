@@ -43,6 +43,13 @@ import {
   type SharedBrowserProfiles,
 } from './shared-browser-profiles.js'
 import {
+  emptySharedOverviewSections,
+  mergeSharedOverviewSections,
+  pendingSharedOverviewSections,
+  sharedOverviewSectionsSchema,
+  type SharedOverviewSections,
+} from './shared-overview-sections.js'
+import {
   mergeSharedSettings,
   pendingSharedSettings,
   sharedSettingsSyncSchema,
@@ -58,10 +65,12 @@ type Session = {
   organizationError?: string
   pinnedTabsError?: string
   browserProfilesError?: string
+  overviewSectionsError?: string
   fingerprint: string
   organizationExchange?: string
   pinnedTabsExchange?: string
   browserProfilesExchange?: string
+  overviewSectionsExchange?: string
   /** Remote settings revision applied from the legacy endpoint. */
   received?: string
   worker?: Worker
@@ -77,6 +86,8 @@ export interface SharedStateSyncOptions {
   publishPinnedTabs?(pinnedTabs: SharedPinnedTabs): void
   readBrowserProfiles?(): SharedBrowserProfiles
   publishBrowserProfiles?(profiles: SharedBrowserProfiles): void
+  readOverviewSections?(): SharedOverviewSections
+  publishOverviewSections?(sections: SharedOverviewSections): void
   request(
     profile: RuntimeProfile,
     path: string,
@@ -121,6 +132,14 @@ const browserProfilesExchangeKey = (target: Target, local: SharedBrowserProfiles
   JSON.stringify([
     target.profile.connection.runtimeId ?? target.snapshot?.runtimeId,
     browserProfilesSnapshot(target),
+    local,
+  ])
+const overviewSectionsSnapshot = (target: Target) =>
+  target.snapshot?.defaults?.sharedOverviewSections ?? emptySharedOverviewSections()
+const overviewSectionsExchangeKey = (target: Target, local: SharedOverviewSections) =>
+  JSON.stringify([
+    target.profile.connection.runtimeId ?? target.snapshot?.runtimeId,
+    overviewSectionsSnapshot(target),
     local,
   ])
 
@@ -175,6 +194,7 @@ export class SharedStateSynchronization {
       this.options.readOrganizations?.(),
       this.options.readPinnedTabs?.(),
       this.options.readBrowserProfiles?.(),
+      this.options.readOverviewSections?.(),
       targets
         .map((target) =>
           JSON.stringify([
@@ -188,6 +208,8 @@ export class SharedStateSynchronization {
             target.snapshot?.defaults?.sharedPinnedTabs,
             target.snapshot?.sharedBrowserProfilesSupported,
             target.snapshot?.defaults?.sharedBrowserProfiles,
+            target.snapshot?.sharedOverviewSectionsSupported,
+            target.snapshot?.defaults?.sharedOverviewSections,
             target.snapshot?.defaults?.scopedSettings?.shared ?? [],
           ]),
         )
@@ -279,6 +301,10 @@ export class SharedStateSynchronization {
             this.options.readBrowserProfiles &&
             previous.browserProfilesExchange !==
               browserProfilesExchangeKey(target, this.options.readBrowserProfiles())) ||
+          (target.snapshot.sharedOverviewSectionsSupported &&
+            this.options.readOverviewSections &&
+            previous.overviewSectionsExchange !==
+              overviewSectionsExchangeKey(target, this.options.readOverviewSections())) ||
           (previous.received !== undefined && previous.received !== remoteRevision(target))
         )
           previous.worker?.retry()
@@ -457,6 +483,56 @@ export class SharedStateSynchronization {
           session.browserProfilesError = `${session.target.profile.name}: ${message}`
         }
       }
+      const syncOverviewSections = async (signal: AbortSignal) => {
+        const { profile, snapshot } = session.target
+        if (
+          !this.options.readOverviewSections ||
+          !this.options.publishOverviewSections ||
+          !snapshot?.sharedOverviewSectionsSupported
+        )
+          return
+        const remote = overviewSectionsSnapshot(session.target)
+        const local = this.options.readOverviewSections()
+        let merged = mergeSharedOverviewSections(local, remote)
+        const expected = profile.connection.runtimeId ?? snapshot.runtimeId
+        if (overviewSectionsExchangeKey(session.target, local) === session.overviewSectionsExchange)
+          return
+        const send = pendingSharedOverviewSections(merged, remote)
+        if (send) {
+          const result = await this.options.request(
+            profile,
+            '/api/state/overview-sections',
+            {
+              targetRuntimeId: expected,
+              overviewSections: send,
+            },
+            signal,
+          )
+          if (signal.aborted || !valid()) return
+          const received = decode(
+            Schema.Struct({ overviewSections: sharedOverviewSectionsSchema }),
+            result,
+          )
+          merged = mergeSharedOverviewSections(
+            this.options.readOverviewSections(),
+            received.overviewSections,
+          )
+        }
+        session.overviewSectionsExchange = JSON.stringify([expected, remote, merged])
+        if (JSON.stringify(merged) !== JSON.stringify(this.options.readOverviewSections()))
+          this.options.publishOverviewSections(merged)
+        if (send && valid()) await this.options.refreshed?.(profile)
+      }
+      const exchangeOverviewSections = async (signal: AbortSignal) => {
+        try {
+          await syncOverviewSections(signal)
+          session.overviewSectionsError = ''
+        } catch (cause) {
+          if (signal.aborted || !valid()) return
+          const message = cause instanceof Error ? cause.message : String(cause)
+          session.overviewSectionsError = `${session.target.profile.name}: ${message}`
+        }
+      }
       if (target.snapshot.stateReplicationVersion === 1) {
         const worker = startReplication({
           state,
@@ -486,6 +562,7 @@ export class SharedStateSynchronization {
             await exchangeOrganizations(signal)
             await exchangePinnedTabs(signal)
             await exchangeBrowserProfiles(signal)
+            await exchangeOverviewSections(signal)
             return result
           },
         })
@@ -500,6 +577,7 @@ export class SharedStateSynchronization {
               await exchangeOrganizations(signal)
               await exchangePinnedTabs(signal)
               await exchangeBrowserProfiles(signal)
+              await exchangeOverviewSections(signal)
               const remote = remoteRevision(session.target)
               const pending = pendingSharedSettings(
                 sharedValue(state),
@@ -566,7 +644,8 @@ export class SharedStateSynchronization {
                 session.error ||
                 session.organizationError ||
                 session.pinnedTabsError ||
-                session.browserProfilesError,
+                session.browserProfilesError ||
+                session.overviewSectionsError,
             )
             .filter(Boolean)
             .join('\n'),

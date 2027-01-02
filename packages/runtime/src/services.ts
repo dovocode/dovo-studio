@@ -7,6 +7,7 @@ import { Dashboards } from './dashboards/dashboards.js'
 import { BriefStore } from './storage/briefs.js'
 import { BriefGitReader } from './briefs/git-reader.js'
 import { BriefService } from './briefs/brief-service.js'
+import { DirectorStore } from './storage/directors.js'
 import { CaptainReceiptStore } from './storage/captain-receipts.js'
 import { CaptainWakeCoordinator } from './agents/tasks/captain-wake.js'
 import { runClientEffect } from '@dovo/client-runtime'
@@ -90,6 +91,8 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { RuntimeDefaults } from './storage/runtime-defaults.js'
 import { RuntimePreferences } from './storage/runtime-preferences.js'
+import { releaseManagement } from './agents/tasks/director-claims.js'
+import { notifyDirectors } from './agents/tasks/director-attention.js'
 import { PushNotifications } from './notifications/push.js'
 import { LiveActivities } from './notifications/live-activities.js'
 import { TitleGeneration } from './agents/tasks/title-generation.js'
@@ -1120,6 +1123,7 @@ export function createServices(
   let inputCheckQueued = false
   let pushDisposed = false
   let liveDisposed = false
+  let actionableInputs = new Set<string>()
   let lastApprovalRevision = approvals.revision
   let lastQuestionRevision = questions.revision
   let lastSecureInputRevision = secureInputs.revision
@@ -1142,6 +1146,18 @@ export function createServices(
       lastApprovalRevision = approvalRevision
       lastQuestionRevision = questionRevision
       lastSecureInputRevision = secureInputRevision
+      const inputs = [
+        ...questions.list().filter((q) => q.routing !== 'parent'),
+        ...approvals.list(),
+        ...secureInputs.list(),
+      ]
+      const previous = actionableInputs
+      actionableInputs = new Set(inputs.map((input) => input.id))
+      for (const input of inputs) {
+        if (previous.has(input.id)) continue
+        const task = store.get().tasks.find((t) => t.id === input.taskId)
+        if (task) notifyDirectors(services, task, input.id, 'needs-input')
+      }
       pushNotifications.notifyInputChange()
       liveActivities.notifyInputChange()
     })
@@ -1276,13 +1292,37 @@ export function createServices(
     },
   )
   tasks.setBriefs(briefs)
-  const captainReceipts = new CaptainReceiptStore(db)
-  tasks.setCaptainReceipts(captainReceipts)
-  const captainWake = new CaptainWakeCoordinator(db, () => {
-    if (!db.open || services.acpController.signal.aborted) return
-    tasks.resumeSubagentInbox()
+  const directors = new DirectorStore(db)
+  const captainReceipts = new CaptainReceiptStore(db, {
+    targetedCrew: (child) => directors.targetedCrew(child, services.runtimeId, store.get().tasks),
+    brief: (id) => briefs.getDetail(id),
+    program: (id) => missions.read(id).program,
   })
-  tasks.setCaptainWake(captainWake, secretScrubber)
+  tasks.setCaptainReceipts(captainReceipts)
+  const captainWake = new CaptainWakeCoordinator(
+    db,
+    () => {
+      if (!db.open || services.acpController.signal.aborted) return
+      tasks.resumeSubagentInbox()
+    },
+    {},
+    (id) => {
+      const task = store.get().tasks.find((t) => t.id === id)
+      const managed = task?.captain?.attached?.filter((ref) => ref.mode === 'managed')
+      if (!task?.captain?.enabled || task.archived || task.archivedAt || !managed?.length) return
+      if ((task.subagentInbox?.length ?? 0) >= 100) return
+      tasks.queue.addSubagentResult(
+        id,
+        'director-claim:' + randomUUID(),
+        'Managed threads updated. Review director_crew_status before steering workers.',
+        'director-claim',
+      )
+      tasks.resumeSubagentInbox()
+    },
+  )
+  tasks.setCaptainWake(captainWake, (task, runId) =>
+    notifyDirectors(services, task, runId, task.status),
+  )
   tasks.setCaptainMissionGate((task) => {
     const programId = task.captain?.missionProgramId
     if (!programId) return { allow: true }
@@ -1908,6 +1948,7 @@ export function createServices(
     mcpApps,
     dashboards: new Dashboards(db, mcpApps, store, dataDirectory),
     briefs,
+    directors,
     captainReceipts,
     captainWake,
     queueTemplates: new QueueTemplates(db),
@@ -2357,6 +2398,9 @@ export function createServices(
     for (const task of after.tasks) {
       const prior = previous.get(task.id)
       if (!prior || prior === task) continue
+      // Archive can originate in the human lifecycle route or automatic housekeeping.
+      if (!prior.archivedAt && task.archivedAt && task.captain && !task.replica)
+        store.transaction(() => releaseManagement(services, task))
       const turn = task.history.latestTurn,
         old = prior.history.latestTurn
       if (turn?.status === 'completed' && (old?.id !== turn.id || old.status !== turn.status))
@@ -2433,6 +2477,7 @@ export interface Services {
   mcpApps: McpApps
   dashboards: Dashboards
   briefs: BriefService
+  directors: DirectorStore
   captainReceipts: CaptainReceiptStore
   captainWake: CaptainWakeCoordinator
   studioExtensions: StudioExtensions

@@ -65,3 +65,33 @@ it('ignores structurally equal replacements but detects changed message history'
     )[0].changes,
   ).toEqual({ messages: { before: [], after: messages } })
 })
+
+it('never sends runtime-owned Director state back as a client edit', () => {
+  const task = decode(taskSchema, {
+    id: 't',
+    title: 'Task',
+    repositoryId: '',
+    agentId: '',
+    status: 'draft',
+    createdAt: '',
+    messages: [],
+    files: [],
+    draft: '',
+    example: false,
+  })
+  const before = { ...createWorkspace(), tasks: [task] }
+  const claimedAt = '2026-12-01T10:00:00.000Z'
+  const after = updateTask(before, 't', (current) => ({
+    ...current,
+    captain: { enabled: true, revision: 'r', updatedAt: claimedAt },
+    directorClaim: {
+      claimId: 'c',
+      generation: 1,
+      directorRuntimeId: 'mac',
+      directorTaskId: 'd',
+      claimedAt,
+    },
+  }))
+  expect(workspacePatches(before, after)).toEqual([])
+  expect(workspacePatches(after, before)).toEqual([])
+})

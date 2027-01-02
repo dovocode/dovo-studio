@@ -1122,3 +1122,56 @@ it('defaults mobile browser nested tabs and tab groups on, persists collapse sta
     collapsedBrowserTabIds: [],
   })
 })
+
+it('persists custom section advanced filters and sharedOverviewSections across mobile reloads', async () => {
+  let saved = '{}'
+  storage.getItem = async () => saved
+  storage.setItem = async (value) => {
+    saved = value
+  }
+  let preferences = await loadPreferences()
+  await preferences.preferencesReady
+
+  const pullSections = {
+    pinAllOnTop: true,
+    sections: [
+      {
+        id: 'custom-urgent',
+        name: 'Urgent PRs',
+        roles: ['review-requested', 'authored'] as (
+          | 'review-requested'
+          | 'authored'
+          | 'assigned'
+          | 'involved'
+          | 'other'
+        )[],
+        status: 'open' as const,
+        enabled: true,
+        filter: {
+          mode: 'all' as const,
+          rules: [
+            { field: 'label' as const, operator: 'is' as const, value: 'urgent' },
+            { field: 'checks' as const, operator: 'is-not' as const, value: 'failing' },
+          ],
+        },
+      },
+    ],
+  }
+  const shared = {
+    pulls: { sections: pullSections, updatedAt: 200, changeId: 'mobile-1' },
+  }
+
+  preferences.updateMobilePreferences({
+    pullOverviewSections: pullSections,
+    sharedOverviewSections: shared,
+  })
+  await vi.waitFor(() => {
+    const parsed = JSON.parse(saved)
+    expect(parsed.pullOverviewSections).toEqual(pullSections)
+    expect(parsed.sharedOverviewSections).toEqual(shared)
+  })
+  preferences = await loadPreferences()
+  await preferences.preferencesReady
+  expect(preferences.readMobilePreferences().pullOverviewSections).toEqual(pullSections)
+  expect(preferences.readMobilePreferences().sharedOverviewSections).toEqual(shared)
+})

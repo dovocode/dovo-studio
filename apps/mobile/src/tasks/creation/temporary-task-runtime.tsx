@@ -11,14 +11,14 @@ import {
 import { Effect, Schema } from 'effect'
 import { runClientEffect } from '@dovo/client-runtime'
 import {
-  captainResultSchema,
   confirmedThreadStart,
   decode,
+  directorResultSchema,
   runtimeComputerName,
   sameRuntimeConnection,
   taskSchema,
   threadStartMessage,
-  type CaptainStartIntent,
+  type DirectorStartIntent,
   type Task,
 } from '@dovo/protocol'
 import * as runtimeProvider from '../../runtime/connection/provider'
@@ -205,9 +205,9 @@ export function TemporaryTaskRuntime({
             input.captain
           ) {
             // Early-committed drafts (for example after attachment upload) no longer carry
-            // `createTask` on `/api/tasks/message`, so apply Captain mode before sending.
+            // `createTask` on `/api/tasks/message`, so apply Director mode before sending.
             const { captain, ...messageInput } = input as Record<string, unknown> & {
-              captain?: CaptainStartIntent
+              captain?: DirectorStartIntent
             }
             requestInput = messageInput
             if (captain?.enabled && !current.current.captain?.enabled) {
@@ -215,16 +215,11 @@ export function TemporaryTaskRuntime({
                 rootCall(
                   '/api/tasks/captain',
                   {
+                    ...captain,
                     taskId: task.id,
                     enabled: true,
-                    ...(captain.rules ? { rules: captain.rules } : {}),
-                    ...(captain.wake ? { wake: captain.wake } : {}),
-                    ...(captain.briefId ? { briefId: captain.briefId } : {}),
-                    ...(captain.missionProgramId
-                      ? { missionProgramId: captain.missionProgramId }
-                      : {}),
                   },
-                  captainResultSchema,
+                  directorResultSchema,
                   undefined,
                   options,
                 ),
@@ -326,6 +321,10 @@ export function TemporaryTaskRuntime({
     }),
     [firstReplyStatus, refreshingConversation, refreshConversation],
   )
+  const isTemporaryTask = useCallback(
+    (id: string) => id === task.id && !committed.current && !hosted.current,
+    [task.id],
+  )
   const localAttachmentDraft = useCallback(
     (id: string) =>
       id === task.id &&
@@ -356,6 +355,7 @@ export function TemporaryTaskRuntime({
   const value = useMemo(
     () => ({
       ...runtime,
+      isTemporaryTask,
       localAttachmentDraft,
       snapshot,
       readEffect: requestEffect,
@@ -364,7 +364,15 @@ export function TemporaryTaskRuntime({
       read: request,
       call: request,
     }),
-    [runtime, localAttachmentDraft, snapshot, requestEffect, readOnComputer, request],
+    [
+      runtime,
+      isTemporaryTask,
+      localAttachmentDraft,
+      snapshot,
+      requestEffect,
+      readOnComputer,
+      request,
+    ],
   )
   return (
     <FirstReplyStatusContext.Provider value={firstReplyContext}>

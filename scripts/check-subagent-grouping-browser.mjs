@@ -906,35 +906,35 @@ try {
         ])
         window.renderList(false)
       })
-      await page.getByRole('button', { name: 'Captains, 1 tasks', exact: true }).waitFor()
+      await page.getByRole('button', { name: 'Directors, 1 tasks', exact: true }).waitFor()
       await page.getByRole('button', { name: 'Pinned, 1 tasks', exact: true }).waitFor()
       await page.getByRole('switch', { name: 'Keep pinned items on top', exact: true }).click()
       assert.equal(
         await page.getByRole('button', { name: 'Pinned, 1 tasks', exact: true }).count(),
         0,
       )
-      await page.getByRole('button', { name: 'Captains, 2 tasks', exact: true }).waitFor()
+      await page.getByRole('button', { name: 'Directors, 2 tasks', exact: true }).waitFor()
       await page.getByRole('switch', { name: 'Keep pinned items on top', exact: true }).click()
       await page.getByRole('button', { name: 'Pinned, 1 tasks', exact: true }).waitFor()
       await page.getByRole('button', { name: 'By status', exact: true }).click()
       assert.equal(
-        await page.getByRole('button', { name: 'Captains, 1 tasks', exact: true }).count(),
+        await page.getByRole('button', { name: 'Directors, 1 tasks', exact: true }).count(),
         0,
       )
       await page.getByRole('button', { name: 'Open, 2 tasks', exact: true }).waitFor()
       await page.getByRole('button', { name: 'Reset to defaults', exact: true }).click()
-      await page.getByRole('button', { name: 'Captains, 1 tasks', exact: true }).waitFor()
+      await page.getByRole('button', { name: 'Directors, 1 tasks', exact: true }).waitFor()
       await page.getByRole('button', { name: 'Add section', exact: true }).click()
       await page.getByLabel('New section name', { exact: true }).fill('Lead Captains')
       await page.getByRole('button', { name: 'New section name: Threads', exact: true }).click()
-      await page.getByRole('button', { name: 'New section name: Captains', exact: true }).click()
+      await page.getByRole('button', { name: 'New section name: Directors', exact: true }).click()
       await page.getByRole('button', { name: 'Add section', exact: true }).click()
       for (let i = 0; i < 6; i++) {
         await page.getByRole('button', { name: 'Move Lead Captains up', exact: true }).click()
       }
       await page.getByRole('button', { name: 'Lead Captains, 1 tasks', exact: true }).waitFor()
       await page.getByRole('button', { name: 'Reset to defaults', exact: true }).click()
-      await page.getByRole('button', { name: 'Captains, 1 tasks', exact: true }).waitFor()
+      await page.getByRole('button', { name: 'Directors, 1 tasks', exact: true }).waitFor()
       await page.evaluate(() => {
         const base = {
           ...window.workspace.tasks[0],

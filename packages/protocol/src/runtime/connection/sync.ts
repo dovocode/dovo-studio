@@ -88,7 +88,11 @@ const automationsKeyed = keyedDeltaSchemas(automationSchema)
 const terminalsKeyed = keyedDeltaSchemas(terminalSchema)
 const runsKeyed = keyedDeltaSchemas(jobRunSchema)
 const approvalsKeyed = keyedDeltaSchemas(approvalSchema)
-const questionsKeyed = keyedDeltaSchemas(pendingQuestionSchema)
+const questionsKeyed = {
+  ...keyedDeltaSchemas(pendingQuestionSchema),
+  // Older decoders accept a replacement record but reject unknown keys in `removed`.
+  replaceOnRemoval: ['graceEndsAt', 'directorAnswering'],
+}
 const secureInputsKeyed = keyedDeltaSchemas(pendingSecureInputSchema)
 const botItemsKeyed = keyedDeltaSchemas(botItemSchema)
 const botSuggestionsKeyed = keyedDeltaSchemas(botSuggestionSchema)
@@ -712,6 +716,7 @@ function fileDelta(previous: Task['files'], next: Task['files']) {
 type KeyedDeltaSpec<T extends { id: string }, FD, D> = {
   fieldDeltaSchema: Schema.Codec<FD, unknown>
   deltaSchema: Schema.Codec<D, unknown>
+  replaceOnRemoval?: readonly string[]
   assertItem: (input: unknown) => asserts input is T
 }
 type KeyedDelta<T extends { id: string }> = {
@@ -754,10 +759,11 @@ function diffKeyedCollection<T extends { id: string }, FD, D>(
     const item = next[index]!
     const before = orderChanged ? old!.get(item.id) : previous[index]
     if (before && (before === item || equalFields(before, item))) continue
+    const patch = before && changedFields(before, item)
     changes.push({
       id: item.id,
-      ...(before
-        ? { fieldDelta: decode(spec.fieldDeltaSchema, changedFields(before, item)) }
+      ...(patch && !spec.replaceOnRemoval?.some((key) => patch.removed.includes(key))
+        ? { fieldDelta: decode(spec.fieldDeltaSchema, patch) }
         : { fields: item }),
     })
   }
@@ -825,17 +831,19 @@ export function snapshotDelta(
     if (before === task) continue
     const { messages } = task
     const oldMessages = before?.messages ?? []
+    // Releasing a worker must never send a v1 client an unknown 'directorClaim' removal.
+    const patchTask = fieldUpdates && !(before?.directorClaim && !task.directorClaim)
     // Old snapshots with duplicate paths retain their atomic representation. A path-based
     // patch must never merge two entries or silently drop their order.
     const patchFiles = !!(
       fileUpdates &&
-      fieldUpdates &&
+      patchTask &&
       before &&
       (before.files === task.files || (hasUniquePaths(before.files) && hasUniquePaths(task.files)))
     )
     const files = patchFiles && before ? fileDelta(before.files, task.files) : undefined
     const turns =
-      incremental && fieldUpdates && before && task.turns !== undefined
+      incremental && patchTask && before && task.turns !== undefined
         ? turnDelta(before.turns, task.turns)
         : undefined
     const fieldsChanged =
@@ -843,7 +851,7 @@ export function snapshotDelta(
       !!turns ||
       !!files ||
       (incremental && before.turns !== undefined && task.turns === undefined) ||
-      !equalTaskMetadata(task, before, compact, incremental && fieldUpdates, patchFiles)
+      !equalTaskMetadata(task, before, compact, incremental && patchTask, patchFiles)
     const updatedAtChanged =
       compact && before && !fieldsChanged && task.updatedAt !== before.updatedAt
     const messageChanges: Schema.Schema.Type<typeof messagesSchema>['changes'] = []
@@ -873,7 +881,7 @@ export function snapshotDelta(
     }
     const messagesChanged = messageChanges.length > 0 || messageOrderChanged
     const fieldDelta =
-      fieldsChanged && fieldUpdates && before
+      fieldsChanged && patchTask && before
         ? (() => {
             const values: Record<string, unknown> = {}
             const removed: string[] = []
@@ -947,7 +955,12 @@ export function snapshotDelta(
       : ({ kind: 'full' } as const)
   const stateCollections: Record<string, unknown> = {}
   const patchedStateKeys = new Set<string>()
-  if (incremental && collectionUpdates) {
+  // A v1 client can read a replacement snapshot state when a Director capability disappears.
+  const patchState =
+    incremental &&
+    !(previous.directorV2Supported && !next.directorV2Supported) &&
+    !(previous.directorTakeoverSupported && !next.directorTakeoverSupported)
+  if (patchState && collectionUpdates) {
     for (const key of stateCollectionKeys) {
       const prevItems = Reflect.get(previous, key) as readonly { id: string }[] | undefined
       const nextItems = Reflect.get(next, key) as readonly { id: string }[] | undefined
@@ -966,7 +979,7 @@ export function snapshotDelta(
   const hasStateCollections = patchedStateKeys.size > 0
   let stateDelta: Schema.Schema.Type<typeof stateFieldDeltaSchema> | undefined
   let fullState: Omit<RuntimeSnapshot, 'workspace'> | undefined
-  if (incremental) {
+  if (patchState) {
     const rawDelta = changedFields(previous, next, stateSkipKeys)
     if (hasStateCollections) {
       for (const key of patchedStateKeys) delete rawDelta.values[key]
@@ -988,7 +1001,7 @@ export function snapshotDelta(
     metadataPayload = metadata
   }
   return {
-    ...(incremental
+    ...(patchState
       ? {
           ...(stateDelta ? { stateDelta } : {}),
           ...(hasStateCollections

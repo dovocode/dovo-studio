@@ -1,12 +1,24 @@
 import { Schema } from 'effect'
 import { mutableArray, mutableStruct } from '../shared/schema.js'
+import {
+  cloneSectionFilter,
+  makeSectionFilterSchema,
+  matchesSectionFilter,
+  normalizeSectionFilter,
+  sameSectionFilter,
+  sectionFilterBooleanOperators,
+  sectionFilterEnumOperators,
+  sectionFilterTextOperators,
+  type SectionFilter,
+  type SectionFilterFieldDef,
+} from '../shared/section-filters.js'
 import { defaultThreadSectionOrder, type ThreadSection } from './thread-sections.js'
 
 export const threadSectionItemKinds = ['captain', 'thread'] as const
 export type ThreadSectionItemKind = (typeof threadSectionItemKinds)[number]
 
 export const threadSectionItemKindLabels: Record<ThreadSectionItemKind, string> = {
-  captain: 'Captains',
+  captain: 'Directors',
   thread: 'Threads',
 }
 
@@ -39,6 +51,124 @@ export type ThreadOverviewItemStatus =
   | 'snoozed'
   | 'settled'
 
+export const threadSectionRoleValues = ['standalone', 'director', 'managed', 'crew'] as const
+export type ThreadSectionRoleValue = (typeof threadSectionRoleValues)[number]
+
+export const threadSectionFilterFields = [
+  'project',
+  'computer',
+  'branch',
+  'provider',
+  'model',
+  'title',
+  'role',
+  'has-pr',
+  'unread',
+  'failed',
+  'offline',
+] as const
+export type ThreadSectionFilterField = (typeof threadSectionFilterFields)[number]
+
+export const threadSectionFilterFieldDefs: readonly SectionFilterFieldDef<ThreadSectionFilterField>[] =
+  [
+    {
+      field: 'project',
+      label: 'Project',
+      kind: 'text',
+      operators: sectionFilterTextOperators,
+      placeholder: 'e.g. dovo-studio',
+    },
+    {
+      field: 'computer',
+      label: 'Computer',
+      kind: 'text',
+      operators: sectionFilterTextOperators,
+      placeholder: 'e.g. MacBook',
+    },
+    {
+      field: 'branch',
+      label: 'Branch',
+      kind: 'text',
+      operators: sectionFilterTextOperators,
+      placeholder: 'e.g. feat/*',
+    },
+    {
+      field: 'provider',
+      label: 'Provider',
+      kind: 'text',
+      operators: sectionFilterTextOperators,
+      placeholder: 'e.g. claude, codex',
+    },
+    {
+      field: 'model',
+      label: 'Model',
+      kind: 'text',
+      operators: sectionFilterTextOperators,
+      placeholder: 'e.g. opus, gpt-*',
+    },
+    {
+      field: 'title',
+      label: 'Title',
+      kind: 'text',
+      operators: sectionFilterTextOperators,
+      placeholder: 'e.g. release',
+    },
+    {
+      field: 'role',
+      label: 'Role',
+      kind: 'enum',
+      operators: sectionFilterEnumOperators,
+      options: [
+        { value: 'standalone', label: 'Standalone' },
+        { value: 'director', label: 'Director' },
+        { value: 'managed', label: 'Managed' },
+        { value: 'crew', label: 'Crew' },
+      ],
+    },
+    {
+      field: 'has-pr',
+      label: 'Has pull request',
+      kind: 'boolean',
+      operators: sectionFilterBooleanOperators,
+    },
+    {
+      field: 'unread',
+      label: 'Unread',
+      kind: 'boolean',
+      operators: sectionFilterBooleanOperators,
+    },
+    {
+      field: 'failed',
+      label: 'Failed',
+      kind: 'boolean',
+      operators: sectionFilterBooleanOperators,
+    },
+    {
+      field: 'offline',
+      label: 'Offline',
+      kind: 'boolean',
+      operators: sectionFilterBooleanOperators,
+    },
+  ]
+
+export const threadSectionFilterSchema = makeSectionFilterSchema(threadSectionFilterFields)
+export type ThreadSectionFilter = SectionFilter<ThreadSectionFilterField>
+
+export function threadOverviewItemRole(task: {
+  captain?: { enabled?: boolean } | null
+  bot?: unknown
+  directorClaim?: unknown
+  delegation?: { parentTaskId?: string | null } | null
+  sideThread?: { parentTaskId?: string | null } | null
+  spawnParent?: { threadId?: string | null } | null
+}): ThreadSectionRoleValue {
+  if (task.captain?.enabled && !task.bot) return 'director'
+  if (task.directorClaim) return 'managed'
+  if (task.delegation?.parentTaskId || task.sideThread?.parentTaskId || task.spawnParent?.threadId)
+    return 'crew'
+  return 'standalone'
+}
+
 export const threadOverviewSectionSchema = mutableStruct({
   id: Schema.String.pipe(Schema.check(Schema.isMinLength(1))),
   name: Schema.String.pipe(Schema.check(Schema.isMinLength(1))),
@@ -51,6 +181,7 @@ export const threadOverviewSectionSchema = mutableStruct({
   ),
   status: Schema.Literals(threadSectionStatusFilters),
   enabled: Schema.Boolean,
+  filter: Schema.optional(threadSectionFilterSchema),
 })
 export type ThreadOverviewSection = Schema.Schema.Type<typeof threadOverviewSectionSchema>
 
@@ -69,7 +200,7 @@ export const threadOverviewSectionsSchema = mutableStruct({
 })
 export type ThreadOverviewSectionsConfig = Schema.Schema.Type<typeof threadOverviewSectionsSchema>
 
-/** Default Thread Overview layout: surface attention first, separate Captains from Open threads, then lifecycle buckets. */
+/** Show attention first, then Directors, Open threads and lifecycle sections. */
 export const defaultThreadOverviewSections: ThreadOverviewSectionsConfig = {
   pinAllOnTop: true,
   sections: [
@@ -82,7 +213,7 @@ export const defaultThreadOverviewSections: ThreadOverviewSectionsConfig = {
     },
     {
       id: 'captains',
-      name: 'Captains',
+      name: 'Directors',
       kinds: ['captain'],
       status: 'all',
       enabled: true,
@@ -125,7 +256,7 @@ export const defaultThreadOverviewSections: ThreadOverviewSectionsConfig = {
   ],
 }
 
-/** Classic status-based Thread Overview preset grouping Captains and regular threads together by status. */
+/** Group Directors and regular threads together by status. */
 export const statusThreadOverviewSections: ThreadOverviewSectionsConfig = {
   pinAllOnTop: true,
   sections: [
@@ -185,10 +316,17 @@ export function cloneThreadOverviewSections(
 ): ThreadOverviewSectionsConfig {
   return {
     pinAllOnTop: config.pinAllOnTop,
-    sections: config.sections.map((section) => ({
-      ...section,
-      kinds: [...section.kinds],
-    })),
+    sections: config.sections.map((section) => {
+      const filter = cloneSectionFilter(section.filter)
+      return {
+        id: section.id,
+        name: section.name,
+        kinds: [...section.kinds],
+        status: section.status,
+        enabled: section.enabled,
+        ...(filter ? { filter } : {}),
+      }
+    }),
   }
 }
 
@@ -202,18 +340,21 @@ export function normalizeThreadOverviewSections(
   const sections: ThreadOverviewSection[] = []
   for (const section of config.sections) {
     const id = section.id.trim()
-    const name = section.name.trim()
+    const rawName = section.name.trim()
+    const name = id === 'captains' && rawName === 'Captains' ? 'Directors' : rawName
     const kinds = [...new Set(section.kinds)].filter((kind): kind is ThreadSectionItemKind =>
       threadSectionItemKinds.includes(kind),
     )
     if (!id || !name || seen.has(id) || kinds.length === 0) continue
     seen.add(id)
+    const filter = normalizeSectionFilter(section.filter, threadSectionFilterFieldDefs)
     sections.push({
       id,
       name,
       kinds,
       status: threadSectionStatusFilters.includes(section.status) ? section.status : 'all',
       enabled: Boolean(section.enabled),
+      ...(filter ? { filter } : {}),
     })
   }
   if (sections.length === 0) {
@@ -300,6 +441,7 @@ export function sameThreadOverviewSections(
       section.name === other.name &&
       section.status === other.status &&
       section.enabled === other.enabled &&
+      sameSectionFilter(section.filter, other.filter) &&
       section.kinds.length === other.kinds.length &&
       section.kinds.every((kind, kindIndex) => kind === other.kinds[kindIndex])
     )
@@ -336,12 +478,17 @@ export function updateThreadOverviewSection(
         ? [...new Set(patch.kinds)].filter((kind) => threadSectionItemKinds.includes(kind))
         : section.kinds
     if (!nextName || nextKinds.length === 0) return section
+    const nextFilter =
+      'filter' in patch
+        ? normalizeSectionFilter(patch.filter, threadSectionFilterFieldDefs)
+        : cloneSectionFilter(section.filter)
     return {
       id: section.id,
       name: nextName,
       kinds: nextKinds,
       status: patch.status ?? section.status,
       enabled: patch.enabled ?? section.enabled,
+      ...(nextFilter ? { filter: nextFilter } : {}),
     }
   })
   return { ...config, sections }
@@ -373,6 +520,7 @@ export function addThreadOverviewSection(
     kinds: readonly ThreadSectionItemKind[]
     status?: ThreadSectionStatusFilter
     enabled?: boolean
+    filter?: ThreadSectionFilter
   },
 ): ThreadOverviewSectionsConfig {
   const name = draft.name.trim()
@@ -384,12 +532,14 @@ export function addThreadOverviewSection(
     requestedId && !existingIds.has(requestedId) && !['pinned', 'other'].includes(requestedId)
       ? requestedId
       : createUniqueThreadSectionId(name, config.sections)
+  const filter = normalizeSectionFilter(draft.filter, threadSectionFilterFieldDefs)
   const created: ThreadOverviewSection = {
     id,
     name,
     kinds,
     status: draft.status ?? 'all',
     enabled: draft.enabled ?? true,
+    ...(filter ? { filter } : {}),
   }
   return {
     ...config,
@@ -422,6 +572,37 @@ export type ThreadOverviewGroupItem = {
   kind: ThreadSectionItemKind
   pinned: boolean
   status: ThreadOverviewItemStatus
+  title?: string
+  project?: string
+  computer?: string
+  branch?: string
+  provider?: string
+  model?: string
+  role?: ThreadSectionRoleValue
+  hasPr?: boolean
+  unread?: boolean
+  failed?: boolean
+  offline?: boolean
+}
+
+function matchesThreadOverviewSectionFilter(
+  filter: ThreadSectionFilter | undefined,
+  item: ThreadOverviewGroupItem,
+): boolean {
+  if (!filter || filter.rules.length === 0) return true
+  return matchesSectionFilter(filter, {
+    project: item.project,
+    computer: item.computer,
+    branch: item.branch,
+    provider: item.provider,
+    model: item.model,
+    title: item.title,
+    role: item.role ?? (item.kind === 'captain' ? 'director' : 'standalone'),
+    'has-pr': item.hasPr,
+    unread: item.unread,
+    failed: item.failed,
+    offline: item.offline,
+  })
 }
 
 export type ThreadOverviewGroupedSection<T> = {
@@ -486,7 +667,8 @@ export function groupThreadOverviewItems<T extends ThreadOverviewGroupItem>(
     const target = enabledSections.find(
       (section) =>
         section.kinds.includes(item.kind) &&
-        matchesThreadOverviewSectionStatus(item, section.status, groupWorking),
+        matchesThreadOverviewSectionStatus(item, section.status, groupWorking) &&
+        matchesThreadOverviewSectionFilter(section.filter, item),
     )
     if (target) {
       buckets.get(target.id)!.push(item)

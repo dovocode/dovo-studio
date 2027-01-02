@@ -117,6 +117,8 @@ export const fleetRoutes = {
     | 'peer-sync'
     | 'captains'
     | 'captain-attach'
+    | 'director-v2'
+    | 'director-takeover'
   >,
   string
 >

@@ -1,4 +1,6 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
+import { canToggleCaptain } from '../captains/captain-actions'
+import { DirectorPromotion } from '../directors/director-promotion'
 import { ThreadInfoSettingsSlot } from './thread-info-panel'
 import { ThreadInfoUsage } from './thread-info-usage'
 import { ChatTerminalHandoffBanner } from '../bots/usage-roster-and-handoff'
@@ -34,6 +36,7 @@ import {
   orderedThreadInfoSections,
   threadInfoSummarySections,
   resolveTaskAgent,
+  isDirector,
   resolveScopedAgents,
   modelDisplayName,
   reasoningShortLabel,
@@ -180,6 +183,7 @@ export function TaskProjectPanel({
     chatTerminalHandoffSupported,
     gitPushCancelSupported,
     threadExecutionOwner,
+    canDirect,
     connected,
     connection,
     request,
@@ -198,6 +202,7 @@ export function TaskProjectPanel({
     chatTerminalHandoffSupported: store.snapshot?.chatTerminalHandoffSupported === true,
     gitPushCancelSupported: store.snapshot?.gitPushCancelSupported === true,
     threadExecutionOwner: store.snapshot?.threadExecutionOwners?.[task.id],
+    canDirect: canToggleCaptain(task, store.snapshot),
     connected: store.connected,
     connection: store.connection,
     request: store.request,
@@ -630,6 +635,14 @@ export function TaskProjectPanel({
           </Button>
         )}
         <ThreadInfoSettingsSlot visible={show('settings') && details} />
+        {show('settings') && (canDirect || isDirector(task)) && (
+          <DirectorPromotion
+            task={task}
+            request={request}
+            connected={connected}
+            onOpenDirector={() => onSurface('agents')}
+          />
+        )}
       </>
     ),
     project: (

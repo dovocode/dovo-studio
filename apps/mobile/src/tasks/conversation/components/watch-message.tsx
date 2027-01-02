@@ -66,10 +66,12 @@ export const WatchMessageCard = memo(function WatchMessageCard({
   update,
   taskId,
   renderTitle,
+  compact = false,
 }: {
   update: WatchMessage
   taskId: string
   renderTitle?: (content: ReactNode) => ReactNode
+  compact?: boolean
 }) {
   const uiText = useInterfaceText()
 
@@ -84,6 +86,7 @@ export const WatchMessageCard = memo(function WatchMessageCard({
     paddingVertical: 8,
   }
   const [expanded, setExpanded] = useState(false)
+  const [chipOpen, setChipOpen] = useState(false)
   const origin = useLinkOrigin(taskId)
   const tone: PipelineSignal['tone'] =
     update.tone ?? (update.status ? pipelineSignal(update.status).tone : 'neutral')
@@ -118,6 +121,58 @@ export const WatchMessageCard = memo(function WatchMessageCard({
       ? parsePipelineDetailBlocks(update.details, update.title)
       : []
   const headerTone = toneColor(tone)
+  if (compact && !chipOpen) {
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={uiText('{value0} · {value1}', {
+          value0: update.label,
+          value1: update.title,
+        })}
+        onPress={() => setChipOpen(true)}
+        style={({ pressed }) => ({
+          minHeight: designTokens.touchTarget,
+          paddingHorizontal: 12,
+          paddingVertical: 8,
+          borderRadius: designTokens.radius.control,
+          borderWidth: hairline,
+          borderColor: colors.border,
+          backgroundColor: pressed ? colors.selection : colors.surface,
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 8,
+        })}
+      >
+        <View
+          style={{
+            width: 7,
+            height: 7,
+            borderRadius: 4,
+            backgroundColor: headerTone,
+            flexShrink: 0,
+          }}
+        />
+        <Text
+          numberOfLines={1}
+          style={[
+            styles.muted,
+            {
+              fontSize: 12,
+              fontWeight: '600',
+              color: tone === 'danger' || tone === 'warning' ? headerTone : colors.muted,
+              flexShrink: 0,
+            },
+          ]}
+        >
+          {update.label}
+        </Text>
+        <Text numberOfLines={1} style={[styles.text, { flex: 1, fontSize: 13 }]}>
+          {update.title}
+        </Text>
+        <Icon name="next" size={14} color={colors.muted} />
+      </Pressable>
+    )
+  }
   const title = (
     <Text
       numberOfLines={2}

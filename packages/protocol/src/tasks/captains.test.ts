@@ -3,26 +3,67 @@ import { Schema } from 'effect'
 import {
   CAPTAIN_MAX_ATTACHED,
   CAPTAIN_MAX_RULES_CHARS,
+  RUNTIME_CAPABILITY_CATALOG,
   applySnapshotDelta,
+  applySubthreadPromotionToTask,
+  buildSubthreadPromotionInput,
   captainCrewDecisions,
   captainCrewMembers,
+  captainSchema,
+  captainSetRequestSchema,
   captainStartIntentSchema,
+  collectCaptainCrew,
+  collectDirectorCrew,
+  collectDirectorDecisions,
   decode,
   defaultTaskHarness,
+  directorClaimRequestSchema,
+  directorClaimResultSchema,
+  directorConfig,
+  directorGoalInputSchema,
+  directorGoalSchema,
+  directorHasUnreadNews,
+  directorInitBriefRequestSchema,
+  directorInitBriefResultSchema,
+  directorIsQuiet,
+  directorLiveStatusSchema,
+  directorNeedsUser,
+  directorNotesRequestSchema,
+  directorNotesResultSchema,
+  directorQuietRequestSchema,
+  directorQuietResultSchema,
+  directorReleaseRequestSchema,
+  directorReleaseResultSchema,
+  directorSchema,
+  directorStartIntentSchema,
+  directorTakeoverSupported,
+  directorV2Supported,
+  directorWatchingSupported,
+  directorWorkerClaim,
+  directorsSupported,
+  evaluateSubthreadPromotion,
   formatCaptainOfflineReason,
   hasCaptainRecord,
+  hasDirectorRecord,
   isCaptain,
+  isDirector,
   isEligibleMainThreadForAgentRouting,
+  pendingQuestionSchema,
   shouldUseMidTurnFork,
   snapshotDelta,
   snapshotDeltaSchema,
   snapshotSchema,
   startsCleanDraft,
+  summarizeTask,
+  taskHasParentLink,
   taskInputVisible,
   taskMessageSchema,
+  taskMetadataSchema,
   taskSchema,
   threadStartMessage,
   type CaptainCrewSource,
+  type DirectorClaim,
+  type DirectorStartIntent,
   type RuntimeSnapshot,
   type Task,
 } from '../index.js'
@@ -79,7 +120,67 @@ function makeSnapshot(tasks: Task[], extra: Partial<RuntimeSnapshot> = {}): Runt
   })
 }
 
+const updatedAt = '2026-10-01T10:00:00.000Z'
+const target = { runtimeId: 'rt-local', threadId: 'worker' }
+const claim: DirectorClaim = {
+  claimId: 'claim-1',
+  generation: 1,
+  directorRuntimeId: 'rt-local',
+  directorTaskId: 'lead',
+  directorTitle: 'Release lead',
+  claimedAt: updatedAt,
+  pausedByUser: true,
+}
+
 describe('Captain protocol schemas and sync compatibility', () => {
+  it('round-trips a v1 record without introducing v2 keys or a second Director record', () => {
+    const captain = {
+      enabled: true,
+      revision: 'v1',
+      updatedAt,
+      attached: [{ ...target, addedAt: updatedAt }],
+    }
+    const task = makeTask({ captain })
+    expect(directorSchema).toBe(captainSchema)
+    expect(Schema.encodeSync(taskSchema)(task).captain).toStrictEqual(captain)
+    expect(task).not.toHaveProperty('director')
+    expect(task).not.toHaveProperty('directorClaim')
+    expect(directorHasUnreadNews(task)).toBe(false)
+    expect(directorIsQuiet(task)).toBe(false)
+    expect(directorNeedsUser(task)).toBe(false)
+  })
+
+  it('clears worker claims and question grace fields without unknown removals for v1 clients', () => {
+    const worker = makeTask({ id: target.threadId })
+    const question = decode(pendingQuestionSchema, {
+      id: 'q1',
+      taskId: worker.id,
+      createdAt: updatedAt,
+      prompt: {
+        title: 'Release',
+        questions: [{ id: 'branch', header: 'Branch', question: 'Which branch?' }],
+      },
+    })
+    const grace = { graceEndsAt: '2026-10-01T10:00:30.000Z', directorAnswering: true }
+    const before = makeSnapshot([{ ...worker, directorClaim: claim }], {
+      questions: [{ ...question, ...grace }],
+    })
+    expect(before.questions[0]).toMatchObject(grace)
+    expect(() => decode(pendingQuestionSchema, { ...question, graceEndsAt: 'now' })).toThrow(
+      /graceEndsAt/,
+    )
+    const next = makeSnapshot([worker], { revision: 2, questions: [question] })
+    const delta = decode(
+      snapshotDeltaSchema,
+      JSON.parse(JSON.stringify(snapshotDelta(before, next, true, true, true, true, true))),
+    )
+    expect(delta.workspace.tasks?.changes[0]?.fieldDelta?.removed ?? []).not.toContain(
+      'directorClaim',
+    )
+    expect(delta.stateCollections?.questions?.changes[0]?.fieldDelta?.removed ?? []).toEqual([])
+    expect(applySnapshotDelta(before, delta)).toEqual(next)
+  })
+
   it('keeps older sync clients compatible when adding, updating, and demoting task.captain', () => {
     // Model an older client whose task schema does not know about the `captain` field.
     const legacyTaskKeys = Object.keys(taskSchema.fields).filter((key) => key !== 'captain')
@@ -260,7 +361,419 @@ describe('Captain protocol schemas and sync compatibility', () => {
   })
 })
 
+describe('Directors v2', () => {
+  const intent = {
+    enabled: true,
+    description: 'Coordinate the release',
+    preset: 'feature',
+    rules: 'Run the tests',
+    instructions: 'Report progress to the release owner',
+    executionMode: 'hybrid',
+    crewDefaults: {
+      runtimeId: 'rt-local',
+      agentId: 'agent-1',
+      provider: 'codex',
+      model: 'default',
+      execution: 'worktree',
+    },
+    goal: {
+      kind: 'metric',
+      title: 'Reduce open issues',
+      status: 'active',
+      baseline: 15,
+      current: 8,
+      target: 5,
+      targetOperator: 'lte',
+      unit: 'issues',
+      guardrail: 'Keep release blockers open',
+      acceptanceCriteria: 'Verify all fixes',
+    },
+  } satisfies DirectorStartIntent
+  const captain = {
+    ...intent,
+    revision: 'r1',
+    updatedAt,
+    goal: { ...intent.goal, updatedAt },
+    status: { text: 'Verifying fixes', updatedAt },
+    attention: { newsSequence: 4, lastViewedSequence: 3, lastNewsAt: updatedAt, unanswered: true },
+    attached: [{ ...target, addedAt: updatedAt, mode: 'managed' as const, claimId: claim.claimId }],
+  }
+  const taskId = claim.directorTaskId
+  const result = { ok: true, taskId, revision: captain.revision, captain }
+
+  it('uses the existing flags for v1 and gates v2 and takeover independently', () => {
+    const v1 = makeSnapshot([])
+    expect(directorsSupported(v1)).toBe(true)
+    expect(directorWatchingSupported(v1)).toBe(true)
+    expect(directorV2Supported(v1)).toBe(false)
+    expect(directorTakeoverSupported(v1)).toBe(false)
+    const v2 = makeSnapshot([], { directorV2Supported: true })
+    expect(directorV2Supported(v2)).toBe(true)
+    expect(directorTakeoverSupported(v2)).toBe(false)
+    expect(directorTakeoverSupported(makeSnapshot([], { directorTakeoverSupported: true }))).toBe(
+      true,
+    )
+    for (const flag of [
+      'captainsSupported',
+      'captainAttachSupported',
+      'directorV2Supported',
+      'directorTakeoverSupported',
+    ]) {
+      expect(RUNTIME_CAPABILITY_CATALOG.find((item) => item.flag === flag)?.label).toContain(
+        'Director',
+      )
+    }
+  })
+
+  it('can withdraw v2 capabilities without sending v1 clients unknown removal keys', () => {
+    const before = makeSnapshot([], { directorV2Supported: true, directorTakeoverSupported: true })
+    const next = makeSnapshot([], { revision: 2 })
+    const delta = snapshotDelta(before, next, true, true, true, true, true)
+    expect(delta.stateDelta?.removed ?? []).toEqual([])
+    expect(applySnapshotDelta(before, delta)).toEqual(next)
+  })
+
+  it('reports claims per target and accepts release from either computer', () => {
+    const other = { runtimeId: 'remote', threadId: 'busy' }
+    const request = {
+      taskId,
+      targets: [target, other],
+      forceTransfer: true,
+      expectedRevision: 'r0',
+    }
+    expect(decode(directorClaimRequestSchema, request)).toEqual(request)
+    expect(() => decode(directorClaimRequestSchema, { taskId, targets: [] })).toThrow(/targets/)
+    const results = [
+      { ...target, ok: true, claimId: claim.claimId, generation: 1 },
+      { ...other, ok: false, reason: 'Offline' },
+    ]
+    expect(decode(directorClaimResultSchema, { ...result, results }).results).toEqual(results)
+    const release = { target, claimId: claim.claimId, reason: 'Resume manually' }
+    expect(decode(directorReleaseRequestSchema, release)).toEqual(release)
+    expect(decode(directorReleaseRequestSchema, { taskId, ...release })).toEqual({
+      taskId,
+      ...release,
+    })
+    expect(() => decode(directorReleaseRequestSchema, { taskId })).toThrow(/target/)
+    const local = { ok: true, released: true }
+    expect(decode(directorReleaseResultSchema, local)).toEqual(local)
+    expect(decode(directorReleaseResultSchema, { ...result, released: false }).released).toBe(false)
+  })
+
+  it('decodes attention, Brief and notes requests with distinct config and notes revisions', () => {
+    for (const action of ['quiet', 'reopen', 'acknowledge']) {
+      expect(decode(directorQuietRequestSchema, { taskId, action }).action).toBe(action)
+    }
+    expect(decode(directorQuietResultSchema, result)).toEqual(result)
+    const init = { taskId, title: 'Release notes' }
+    expect(decode(directorInitBriefRequestSchema, init)).toEqual(init)
+    const brief = { ...result, briefId: 'brief-1' }
+    expect(decode(directorInitBriefResultSchema, brief)).toEqual(brief)
+    expect(decode(directorNotesRequestSchema, { taskId, action: 'read' }).taskId).toBe(taskId)
+    const replace = { taskId, action: 'replace', expectedRevision: 1, markdown: '# Updates' }
+    expect(decode(directorNotesRequestSchema, replace)).toEqual(replace)
+    const notes = { ok: true, taskId, revision: 2, markdown: replace.markdown }
+    expect(decode(directorNotesResultSchema, notes)).toEqual(notes)
+    expect(() =>
+      decode(directorNotesRequestSchema, { ...replace, expectedRevision: 'r1' }),
+    ).toThrow(/expectedRevision/)
+  })
+
+  it('accepts an unstamped goal on start and update, and accepts explicit clears only on update', () => {
+    expect(decode(directorStartIntentSchema, intent)).toStrictEqual(intent)
+    const message = threadStartMessage(
+      { id: taskId, messageId: 'start-1', text: 'Start the release', captain: intent },
+      makeTask({ id: taskId }),
+    )
+    expect(decode(taskMessageSchema, message).captain).toStrictEqual(intent)
+    expect(decode(captainSetRequestSchema, { taskId, ...intent })).toEqual({ taskId, ...intent })
+    const clear = {
+      taskId,
+      enabled: true,
+      instructions: null,
+      description: null,
+      preset: null,
+      executionMode: null,
+      goal: null,
+      crewDefaults: null,
+    }
+    expect(decode(captainSetRequestSchema, clear)).toEqual(clear)
+    expect(() => decode(directorStartIntentSchema, clear)).toThrow(/instructions/)
+    expect(() => decode(directorGoalSchema, intent.goal)).toThrow(/updatedAt/)
+    expect(decode(directorGoalInputSchema, captain.goal)).toEqual(captain.goal)
+    expect(() => decode(directorGoalInputSchema, { ...intent.goal, target: Infinity })).toThrow(
+      /target/,
+    )
+    expect(() => decode(directorLiveStatusSchema, { text: '', updatedAt })).toThrow(/text/)
+  })
+
+  it.each([
+    ['instructions', 8000],
+    ['description', 500],
+    ['status', 60],
+    ['acceptanceCriteria', 1500],
+  ] as const)('enforces the %s limit on the wire', (field, limit) => {
+    const record = (text: string) => {
+      if (field === 'status') return { ...captain, status: { text, updatedAt } }
+      if (field === 'acceptanceCriteria')
+        return { ...captain, goal: { ...captain.goal, acceptanceCriteria: text } }
+      return { ...captain, [field]: text }
+    }
+    const atLimit = record('x'.repeat(limit))
+    expect(decode(directorSchema, atLimit)).toEqual(atLimit)
+    expect(() => decode(directorSchema, record('x'.repeat(limit + 1)))).toThrow(
+      `Expected at most ${limit}`,
+    )
+  })
+
+  it('keeps quiet, read and unanswered state distinct and stops signaling after demotion', () => {
+    const task = makeTask({ id: taskId, captain })
+    expect(isDirector(task)).toBe(true)
+    expect(directorConfig(task)).toStrictEqual(captain)
+    expect(directorHasUnreadNews(task)).toBe(true)
+    expect(directorNeedsUser(task)).toBe(true)
+    expect(directorIsQuiet(task)).toBe(false)
+    const attention = { newsSequence: 4, lastViewedSequence: 4, quietThroughSequence: 4 }
+    const quiet = { captain: { ...captain, attention } }
+    expect(directorHasUnreadNews(quiet)).toBe(false)
+    expect(directorNeedsUser(quiet)).toBe(false)
+    expect(directorIsQuiet(quiet)).toBe(true)
+    const news = { captain: { ...captain, attention: { ...attention, newsSequence: 5 } } }
+    expect(directorHasUnreadNews(news)).toBe(true)
+    expect(directorIsQuiet(news)).toBe(false)
+    const demoted = { captain: { ...captain, enabled: false } }
+    expect(hasDirectorRecord(demoted)).toBe(true)
+    expect(directorConfig(demoted)?.instructions).toBe(intent.instructions)
+    expect(directorHasUnreadNews(demoted)).toBe(false)
+    expect(directorNeedsUser(demoted)).toBe(false)
+  })
+
+  it('keeps claims on the worker across list, detail and promotion without granting parent rights', () => {
+    const worker = makeTask({ id: target.threadId, directorClaim: claim })
+    expect(directorWorkerClaim(worker)).toEqual(claim)
+    expect(directorWorkerClaim(summarizeTask(worker))).toEqual(claim)
+    expect(decode(taskMetadataSchema, worker).directorClaim).toEqual(claim)
+    expect(isDirector(worker)).toBe(false)
+    expect(hasDirectorRecord(worker)).toBe(false)
+    expect(startsCleanDraft(worker)).toBe(false)
+    expect(taskHasParentLink(worker)).toBe(false)
+    const child = {
+      ...worker,
+      delegation: { parentTaskId: 'other', parentRunId: 'run', key: 'child' },
+    }
+    expect(
+      evaluateSubthreadPromotion(buildSubthreadPromotionInput({ ...child, status: 'running' })),
+    ).toEqual({
+      allowed: false,
+      reason: 'running-subthread',
+    })
+    const decision = evaluateSubthreadPromotion(buildSubthreadPromotionInput(child))
+    if (!decision.allowed) throw new Error(decision.reason)
+    const promoted = applySubthreadPromotionToTask(child, decision, updatedAt)
+    expect(taskHasParentLink(promoted)).toBe(false)
+    expect(directorWorkerClaim(promoted)).toEqual(claim)
+  })
+
+  it('shows a managed worker’s latest turn, pause and pull without giving it delegated Stop', () => {
+    const director = makeTask({ id: taskId, captain })
+    const finishedAt = '2026-10-01T10:01:00.000Z'
+    const pull = { number: 42, url: 'https://example.com/pull/42', title: 'Fix', state: 'open' }
+    const worker = makeTask({
+      id: target.threadId,
+      status: 'done',
+      directorClaim: claim,
+      turns: [
+        {
+          id: 'turn',
+          assistantId: 'answer',
+          agentId: 'agent',
+          status: 'completed',
+          provider: 'codex',
+          model: 'requested',
+          executedModel: 'actual',
+          startedAt: updatedAt,
+          finishedAt,
+        },
+      ],
+      pullStatus: { ...pull, checkedAt: finishedAt },
+    })
+    const input = {
+      captainTask: director,
+      localRuntimeId: target.runtimeId,
+      localComputerName: 'Local',
+      localSnapshot: makeSnapshot([director, worker]),
+    }
+    expect(collectDirectorCrew(input).watching[0]).toMatchObject({
+      threadId: worker.id,
+      mode: 'managed',
+      claimId: claim.claimId,
+      pausedByUser: true,
+      provider: 'codex',
+      model: 'actual',
+      startedAt: updatedAt,
+      finishedAt,
+      pull,
+      canStop: false,
+    })
+    const transferred = {
+      ...worker,
+      directorClaim: { ...claim, directorTaskId: 'new-lead', claimId: 'claim-2', generation: 2 },
+    }
+    const afterTransfer = collectDirectorCrew({
+      ...input,
+      localSnapshot: makeSnapshot([director, transferred]),
+    })
+    expect(afterTransfer.watching[0]?.pausedByUser).toBeUndefined()
+    expect(afterTransfer.watching[0]?.claimId).toBe(claim.claimId)
+  })
+})
+
 describe('Captain Crew vs Watching selectors and decision routing', () => {
+  it('clears answered watch requests when the online owner has no pending inputs', () => {
+    const ref = { runtimeId: 'remote', threadId: 'watched' }
+    const question = decode(pendingQuestionSchema, {
+      id: 'answered',
+      taskId: ref.threadId,
+      createdAt: updatedAt,
+      prompt: {
+        title: 'Release',
+        questions: [{ id: 'branch', header: 'Branch', question: 'Which branch?' }],
+      },
+    })
+    const captainTask = makeTask({
+      captain: {
+        enabled: true,
+        revision: 'r1',
+        updatedAt,
+        attached: [{ ...ref, addedAt: updatedAt }],
+      },
+      threadWatches: [
+        {
+          ...ref,
+          computerName: 'Remote',
+          relation: 'linked',
+          status: 'watching',
+          offline: false,
+          snapshot: {
+            runtimeId: ref.runtimeId,
+            title: 'Release',
+            revision: 'old',
+            phase: 'needs-input',
+            attention: [question.id],
+            watches: { pipelines: 0, pullRequests: 0, failures: 0 },
+            questions: [question],
+            humanInputs: [
+              {
+                id: 'approved',
+                runtimeId: ref.runtimeId,
+                taskId: ref.threadId,
+                title: 'Run checks',
+                threadTitle: 'Release',
+                kind: 'approval',
+              },
+            ],
+          },
+        },
+      ],
+    })
+    const source = {
+      name: 'Remote',
+      runtimeId: ref.runtimeId,
+      online: true,
+      snapshot: { approvals: [], questions: [], secureInputs: [] },
+    }
+    const input = {
+      captainTask,
+      localRuntimeId: 'local',
+      localComputerName: 'Local',
+      localSnapshot: makeSnapshot([captainTask]),
+      fleetSources: [source],
+    }
+    for (const fallback of [
+      { ...source, online: false },
+      { ...source, snapshot: null },
+    ]) {
+      const cached = { ...input, fleetSources: [fallback] }
+      expect(collectDirectorDecisions(cached).map((d) => d.requestId)).toEqual([
+        'answered',
+        'approved',
+      ])
+      expect(collectDirectorCrew(cached).watching[0]?.needsInputCount).toBe(2)
+    }
+    expect(collectDirectorDecisions(input)).toEqual([])
+    expect(collectDirectorCrew(input).watching[0]?.needsInputCount).toBe(0)
+    expect(collectDirectorCrew(input).counts.totalNeedsInput).toBe(0)
+  })
+
+  it('treats missing request arrays in intermediate snapshots as empty', () => {
+    const captainTask = makeTask({
+      captain: {
+        enabled: true,
+        revision: 'r1',
+        updatedAt,
+        attached: [{ ...target, addedAt: updatedAt }],
+      },
+    })
+    const localSnapshot = makeSnapshot([captainTask, makeTask({ id: target.threadId })])
+    for (const key of ['questions', 'approvals', 'secureInputs'])
+      Reflect.deleteProperty(localSnapshot, key)
+    const input = {
+      captainTask,
+      localSnapshot,
+      localRuntimeId: target.runtimeId,
+      localComputerName: 'Local',
+    }
+    expect(collectDirectorDecisions(input)).toEqual([])
+    expect(collectDirectorCrew(input).watching[0]?.needsInputCount).toBe(0)
+  })
+
+  it('keeps remote links and decisions available when snapshots omit workspace tasks', () => {
+    const captainTask = makeTask({
+      captain: {
+        enabled: true,
+        revision: 'r1',
+        updatedAt: '2026-10-01T10:00:00.000Z',
+        attached: [
+          { runtimeId: 'remote', threadId: 'watched', addedAt: '2026-10-01T10:00:00.000Z' },
+        ],
+      },
+    })
+    const input = {
+      captainTask,
+      localRuntimeId: 'local',
+      localComputerName: 'Local',
+      localSnapshot: { approvals: [], questions: [], workspace: {} },
+      fleetSources: [
+        {
+          runtimeId: 'remote',
+          name: 'Remote',
+          online: true,
+          snapshot: {
+            workspace: {},
+            approvals: [
+              {
+                id: 'approval-1',
+                taskId: 'watched',
+                title: 'Run checks',
+                detail: 'Run the test suite',
+                scopes: { once: true, session: true, always: false },
+                createdAt: '2026-10-01T10:00:00.000Z',
+              },
+            ],
+            questions: [],
+          },
+        },
+      ],
+    }
+    expect(collectCaptainCrew(input).watching[0]).toMatchObject({
+      threadId: 'watched',
+      mode: 'watch',
+      needsInputCount: 1,
+      phase: 'needs-input',
+    })
+    expect(collectDirectorDecisions(input)[0]?.threadTitle).toBe('watched')
+  })
+
   it('separates owned Crew from attached Watching threads and formats offline diagnostics', () => {
     const captain = makeTask({
       id: 'cap-1',
@@ -355,6 +868,8 @@ describe('Captain Crew vs Watching selectors and decision routing', () => {
       'watched-remote',
     ])
     expect(result.counts.crewRunning).toBe(2)
+    expect(result.crew.map((member) => member.mode)).toEqual(['crew', 'crew'])
+    expect(result.watching.map((member) => member.mode)).toEqual(['watch', 'watch'])
 
     const remoteWatched = result.watching.find((m) => m.threadId === 'watched-remote')
     expect(remoteWatched?.offline).toBe(true)
@@ -515,5 +1030,20 @@ describe('Captain Crew vs Watching selectors and decision routing', () => {
     expect(remoteSec?.secureInput?.publicKey).toBe(
       '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
     )
+    const online = captainCrewDecisions({
+      captainTask: captain,
+      localRuntimeId: 'rt-local',
+      localComputerName: 'Mac Studio',
+      localSnapshot,
+      fleetSources: [
+        {
+          runtimeId: 'rt-remote',
+          name: 'Linux Box',
+          online: true,
+          snapshot: { approvals: [], questions: [], secureInputs: [] },
+        },
+      ],
+    })
+    expect(online.map((decision) => decision.requestId)).toEqual(['appr-crew', 'q-watched'])
   })
 })

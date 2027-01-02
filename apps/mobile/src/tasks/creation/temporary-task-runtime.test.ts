@@ -10,11 +10,21 @@ vi.mock('../../runtime/connection/provider', async () => {
   return await import('../../runtime/connection/context')
 })
 
+vi.mock('../../runtime/state/detail-draft-storage', () => ({
+  detailDraftStorage: {
+    getAllKeys: async () => [],
+    getItem: async () => null,
+    setItem: async () => {},
+    removeItem: async () => {},
+  },
+}))
+
 import {
   RuntimeValueProvider,
   useRuntimeRef,
   useRuntimeSelector,
 } from '../../runtime/connection/context'
+import { isTemporaryDirectorDraft } from '../directors/director-draft'
 import { TemporaryTaskRuntime } from './temporary-task-runtime'
 
 function sampleTask(id = 'draft-thread'): Task {
@@ -220,4 +230,94 @@ it('renders safely when a hosted summary snapshot omits task.messages', () => {
   )
 
   expect(renderedTask?.id).toBe(task.id)
+})
+
+it('sends temporary Director first message atomically with createTask and captain instead of pre-creating via /api/workspace', async () => {
+  const calls: Array<{ path: string; input: unknown; method?: string }> = []
+  const outer = makeRuntime(calls)
+  const task = sampleTask('draft-director')
+  let selectedRuntime: Runtime | undefined
+
+  function Consumer() {
+    selectedRuntime = useRuntimeRef().current
+    return null
+  }
+
+  renderInsideTemporaryRuntime(outer, task, Consumer)
+
+  expect(selectedRuntime).toBeDefined()
+  // Even though TemporaryTaskRuntime projects the draft into snapshot.workspace.tasks,
+  // it must still identify as temporary so first-send stays atomic.
+  expect(selectedRuntime!.snapshot?.workspace.tasks.some((item) => item.id === task.id)).toBe(true)
+  expect(selectedRuntime!.isTemporaryTask?.(task.id)).toBe(true)
+  expect(isTemporaryDirectorDraft(selectedRuntime!, task.id)).toBe(true)
+
+  await Effect.runPromise(
+    selectedRuntime!.callEffect(
+      '/api/tasks/message',
+      {
+        id: task.id,
+        messageId: 'msg-dir-1',
+        text: 'Coordinate the mobile audit fix',
+        attachmentIds: [],
+        captain: {
+          enabled: true,
+          executionMode: 'coordinator',
+          instructions: 'Delegate and verify.',
+        },
+      },
+      Schema.Unknown,
+    ),
+  )
+
+  expect(calls).toHaveLength(1)
+  expect(calls[0]?.path).toBe('/api/tasks/message')
+  const startInput = calls[0]?.input as
+    | { createTask?: Task; captain?: { enabled?: boolean; executionMode?: string } }
+    | undefined
+  expect(startInput?.createTask?.id).toBe(task.id)
+  expect(startInput?.captain).toEqual({
+    enabled: true,
+    executionMode: 'coordinator',
+    instructions: 'Delegate and verify.',
+  })
+})
+
+it('falls back cleanly when threadStartSupported is false for a temporary Director draft', async () => {
+  const calls: Array<{ path: string; input: unknown; method?: string }> = []
+  const outer = makeRuntime(calls)
+  outer.snapshot = {
+    threadStartSupported: false,
+    workspace: { tasks: [] },
+  } as unknown as RuntimeSnapshot
+  const task = sampleTask('draft-director-legacy')
+  let selectedRuntime: Runtime | undefined
+
+  function Consumer() {
+    selectedRuntime = useRuntimeRef().current
+    return null
+  }
+
+  renderInsideTemporaryRuntime(outer, task, Consumer)
+
+  await Effect.runPromise(
+    selectedRuntime!.callEffect(
+      '/api/tasks/message',
+      {
+        id: task.id,
+        messageId: 'msg-dir-legacy',
+        text: 'Coordinate on older computer',
+        attachmentIds: [],
+        captain: { enabled: true, rules: 'Keep diffs focused.' },
+      },
+      Schema.Unknown,
+    ),
+  )
+
+  expect(calls.map((c) => c.path)).toEqual([
+    '/api/workspace',
+    '/api/tasks/captain',
+    '/api/tasks/message',
+  ])
+  expect((calls[2]?.input as Record<string, unknown> | undefined)?.captain).toBeUndefined()
 })

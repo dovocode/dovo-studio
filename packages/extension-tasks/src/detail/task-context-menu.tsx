@@ -370,7 +370,12 @@ export function TaskContextMenu({
     })
   const { toggle: toggleCaptain } = useToggleCaptainMode(task, client, onError)
   const canCaptain =
-    canEdit && source.captainsSupported === true && !task.bot && !task.replica && !task.archivedAt
+    canEdit &&
+    source.captainsSupported === true &&
+    !task.bot &&
+    !task.replica &&
+    !task.archivedAt &&
+    (!task.directorClaim || isCaptain(task))
   const captainActive = isCaptain(task)
   const commands = useRef({ pin, settle, snooze, archive, promoteSubthread, toggleCaptain })
   useLayoutEffect(() => {
@@ -417,7 +422,7 @@ export function TaskContextMenu({
       dispose.push(
         registerCommand({
           id: 'tasks.toggle-captain-current',
-          title: uiText(captainActive ? 'Stop being a Captain' : 'Make Captain'),
+          title: captainActive ? uiText('Stop being a Director') : uiText('Promote to Director'),
           run: () => void commands.current.toggleCaptain(),
         }),
       )

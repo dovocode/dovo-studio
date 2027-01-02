@@ -93,7 +93,7 @@ export function OrchestratorPanel({
       </div>
       <p className="text-muted-foreground">
         {uiText(
-          'Bot Orchestrator is replaced by Captain threads, which keep full project tools, crew delegation, and inline approvals. Your legacy list stays intact until you turn it off.',
+          'Bot Orchestrator is replaced by Director threads, which keep full project tools, crew delegation, and inline approvals. Your legacy list stays intact until you turn it off.',
         )}
       </p>
       <div className="flex flex-wrap items-center gap-1.5">
@@ -105,7 +105,9 @@ export function OrchestratorPanel({
             onClick={() => void startCaptain()}
           >
             <Compass aria-hidden="true" className="size-3.5" />
-            {migrating ? uiText('Starting Captain…') : uiText('Start a Captain with these threads')}
+            {migrating
+              ? uiText('Starting Director…')
+              : uiText('Start a Director with these threads')}
           </Button>
         )}
         <Button

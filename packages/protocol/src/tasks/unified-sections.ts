@@ -1,6 +1,20 @@
 import { Schema } from 'effect'
 import { mutableArray, mutableStruct } from '../shared/schema.js'
 import {
+  cloneSectionFilter,
+  extractUrlHostname,
+  makeSectionFilterSchema,
+  matchesSectionFilter,
+  normalizeSectionFilter,
+  sameSectionFilter,
+  sectionFilterBooleanOperators,
+  sectionFilterEnumOperators,
+  sectionFilterTextOperators,
+  type SectionFilter,
+  type SectionFilterFieldDef,
+} from '../shared/section-filters.js'
+import type { ThreadSectionRoleValue } from './thread-overview-sections.js'
+import {
   defaultThreadSectionOrder,
   orderThreadSections,
   type ThreadSection,
@@ -10,7 +24,7 @@ export const unifiedSectionItemKinds = ['captain', 'thread', 'browser', 'termina
 export type UnifiedSectionItemKind = (typeof unifiedSectionItemKinds)[number]
 
 export const unifiedSectionItemKindLabels: Record<UnifiedSectionItemKind, string> = {
-  captain: 'Captains',
+  captain: 'Directors',
   thread: 'Threads',
   browser: 'Browser',
   terminal: 'Terminals',
@@ -33,6 +47,115 @@ export type UnifiedWorkspaceItemStatus =
   | 'snoozed'
   | 'settled'
 
+export const unifiedSectionFilterFields = [
+  'project',
+  'computer',
+  'title',
+  'branch',
+  'provider',
+  'domain',
+  'url',
+  'browser-group',
+  'role',
+  'has-pr',
+  'unread',
+  'offline',
+] as const
+export type UnifiedSectionFilterField = (typeof unifiedSectionFilterFields)[number]
+
+export const unifiedSectionFilterFieldDefs: readonly SectionFilterFieldDef<UnifiedSectionFilterField>[] =
+  [
+    {
+      field: 'project',
+      label: 'Project',
+      kind: 'text',
+      operators: sectionFilterTextOperators,
+      placeholder: 'e.g. dovo-studio',
+    },
+    {
+      field: 'computer',
+      label: 'Computer',
+      kind: 'text',
+      operators: sectionFilterTextOperators,
+      placeholder: 'e.g. MacBook',
+    },
+    {
+      field: 'title',
+      label: 'Title',
+      kind: 'text',
+      operators: sectionFilterTextOperators,
+      placeholder: 'e.g. deploy',
+    },
+    {
+      field: 'branch',
+      label: 'Branch',
+      kind: 'text',
+      operators: sectionFilterTextOperators,
+      placeholder: 'e.g. feat/*',
+    },
+    {
+      field: 'provider',
+      label: 'Provider',
+      kind: 'text',
+      operators: sectionFilterTextOperators,
+      placeholder: 'e.g. claude, codex',
+    },
+    {
+      field: 'domain',
+      label: 'Domain',
+      kind: 'text',
+      operators: sectionFilterTextOperators,
+      placeholder: 'e.g. *.github.com',
+    },
+    {
+      field: 'url',
+      label: 'URL',
+      kind: 'text',
+      operators: sectionFilterTextOperators,
+      placeholder: 'e.g. *localhost*',
+    },
+    {
+      field: 'browser-group',
+      label: 'Tab group',
+      kind: 'text',
+      operators: sectionFilterTextOperators,
+      placeholder: 'e.g. Docs',
+    },
+    {
+      field: 'role',
+      label: 'Role',
+      kind: 'enum',
+      operators: sectionFilterEnumOperators,
+      options: [
+        { value: 'standalone', label: 'Standalone' },
+        { value: 'director', label: 'Director' },
+        { value: 'managed', label: 'Managed' },
+        { value: 'crew', label: 'Crew' },
+      ],
+    },
+    {
+      field: 'has-pr',
+      label: 'Has pull request',
+      kind: 'boolean',
+      operators: sectionFilterBooleanOperators,
+    },
+    {
+      field: 'unread',
+      label: 'Unread',
+      kind: 'boolean',
+      operators: sectionFilterBooleanOperators,
+    },
+    {
+      field: 'offline',
+      label: 'Offline',
+      kind: 'boolean',
+      operators: sectionFilterBooleanOperators,
+    },
+  ]
+
+export const unifiedSectionFilterSchema = makeSectionFilterSchema(unifiedSectionFilterFields)
+export type UnifiedSectionFilter = SectionFilter<UnifiedSectionFilterField>
+
 export const unifiedWorkspaceSectionSchema = mutableStruct({
   id: Schema.String.pipe(Schema.check(Schema.isMinLength(1))),
   name: Schema.String.pipe(Schema.check(Schema.isMinLength(1))),
@@ -46,6 +169,7 @@ export const unifiedWorkspaceSectionSchema = mutableStruct({
   status: Schema.Literals(unifiedSectionStatusFilters),
   enabled: Schema.Boolean,
   collapsedByDefault: Schema.optional(Schema.Boolean),
+  filter: Schema.optional(unifiedSectionFilterSchema),
 })
 export type UnifiedWorkspaceSection = Schema.Schema.Type<typeof unifiedWorkspaceSectionSchema>
 
@@ -79,7 +203,7 @@ export const defaultUnifiedWorkspaceSections: UnifiedWorkspaceSectionsConfig = {
     },
     {
       id: 'captains',
-      name: 'Captains',
+      name: 'Directors',
       kinds: ['captain'],
       status: 'all',
       enabled: true,
@@ -142,10 +266,18 @@ export function cloneUnifiedWorkspaceSections(
 ): UnifiedWorkspaceSectionsConfig {
   return {
     pinAllOnTop: config.pinAllOnTop,
-    sections: config.sections.map((section) => ({
-      ...section,
-      kinds: [...section.kinds],
-    })),
+    sections: config.sections.map((section) => {
+      const filter = cloneSectionFilter(section.filter)
+      return {
+        id: section.id,
+        name: section.name,
+        kinds: [...section.kinds],
+        status: section.status,
+        enabled: section.enabled,
+        ...(section.collapsedByDefault ? { collapsedByDefault: true } : {}),
+        ...(filter ? { filter } : {}),
+      }
+    }),
   }
 }
 
@@ -159,12 +291,14 @@ export function normalizeUnifiedWorkspaceSections(
   const sections: UnifiedWorkspaceSection[] = []
   for (const section of config.sections) {
     const id = section.id.trim()
-    const name = section.name.trim()
+    const rawName = section.name.trim()
+    const name = id === 'captains' && rawName === 'Captains' ? 'Directors' : rawName
     const kinds = [...new Set(section.kinds)].filter((kind): kind is UnifiedSectionItemKind =>
       unifiedSectionItemKinds.includes(kind),
     )
     if (!id || !name || seen.has(id) || kinds.length === 0) continue
     seen.add(id)
+    const filter = normalizeSectionFilter(section.filter, unifiedSectionFilterFieldDefs)
     sections.push({
       id,
       name,
@@ -172,6 +306,7 @@ export function normalizeUnifiedWorkspaceSections(
       status: unifiedSectionStatusFilters.includes(section.status) ? section.status : 'all',
       enabled: Boolean(section.enabled),
       ...(section.collapsedByDefault ? { collapsedByDefault: true } : {}),
+      ...(filter ? { filter } : {}),
     })
   }
   if (sections.length === 0) {
@@ -198,6 +333,7 @@ export function sameUnifiedWorkspaceSections(
       section.status === other.status &&
       section.enabled === other.enabled &&
       Boolean(section.collapsedByDefault) === Boolean(other.collapsedByDefault) &&
+      sameSectionFilter(section.filter, other.filter) &&
       section.kinds.length === other.kinds.length &&
       section.kinds.every((kind, kindIndex) => kind === other.kinds[kindIndex])
     )
@@ -236,6 +372,10 @@ export function updateUnifiedWorkspaceSection(
     if (!nextName || nextKinds.length === 0) return section
     const nextCollapsed =
       patch.collapsedByDefault !== undefined ? patch.collapsedByDefault : section.collapsedByDefault
+    const nextFilter =
+      'filter' in patch
+        ? normalizeSectionFilter(patch.filter, unifiedSectionFilterFieldDefs)
+        : cloneSectionFilter(section.filter)
     return {
       id: section.id,
       name: nextName,
@@ -243,6 +383,7 @@ export function updateUnifiedWorkspaceSection(
       status: patch.status ?? section.status,
       enabled: patch.enabled ?? section.enabled,
       ...(nextCollapsed ? { collapsedByDefault: true } : {}),
+      ...(nextFilter ? { filter: nextFilter } : {}),
     }
   })
   return { ...config, sections }
@@ -279,6 +420,7 @@ export function addUnifiedWorkspaceSection(
     status?: UnifiedSectionStatusFilter
     enabled?: boolean
     collapsedByDefault?: boolean
+    filter?: UnifiedSectionFilter
   },
 ): UnifiedWorkspaceSectionsConfig {
   const name = draft.name.trim()
@@ -292,6 +434,7 @@ export function addUnifiedWorkspaceSection(
     !['pinned', 'later', 'snoozed', 'settled', 'other'].includes(requestedId)
       ? requestedId
       : createUniqueSectionId(name, config.sections)
+  const filter = normalizeSectionFilter(draft.filter, unifiedSectionFilterFieldDefs)
   const created: UnifiedWorkspaceSection = {
     id,
     name,
@@ -299,6 +442,7 @@ export function addUnifiedWorkspaceSection(
     status: draft.status ?? 'all',
     enabled: draft.enabled ?? true,
     ...(draft.collapsedByDefault ? { collapsedByDefault: true } : {}),
+    ...(filter ? { filter } : {}),
   }
   return {
     ...config,
@@ -331,6 +475,42 @@ export type UnifiedSectionGroupItem = {
   kind: UnifiedSectionItemKind
   pinned: boolean
   status: UnifiedWorkspaceItemStatus
+  title?: string
+  project?: string
+  computer?: string
+  branch?: string
+  provider?: string
+  domain?: string
+  url?: string
+  browserGroup?: string
+  role?: ThreadSectionRoleValue
+  hasPr?: boolean
+  unread?: boolean
+  offline?: boolean
+}
+
+function matchesUnifiedSectionFilter(
+  filter: UnifiedSectionFilter | undefined,
+  item: UnifiedSectionGroupItem,
+): boolean {
+  if (!filter || filter.rules.length === 0) return true
+  const domain = item.domain ?? extractUrlHostname(item.url)
+  const defaultRole =
+    item.kind === 'captain' ? 'director' : item.kind === 'thread' ? 'standalone' : undefined
+  return matchesSectionFilter(filter, {
+    project: item.project,
+    computer: item.computer,
+    title: item.title,
+    branch: item.branch,
+    provider: item.provider,
+    domain,
+    url: item.url,
+    'browser-group': item.browserGroup,
+    role: item.role ?? defaultRole,
+    'has-pr': item.hasPr,
+    unread: item.unread,
+    offline: item.offline,
+  })
 }
 
 export type UnifiedGroupedMainSection<T> = {
@@ -413,7 +593,8 @@ export function groupUnifiedWorkspaceItems<T extends UnifiedSectionGroupItem>(
     const target = enabledSections.find(
       (section) =>
         section.kinds.includes(item.kind) &&
-        matchesSectionStatus(item, section.status, groupWorking),
+        matchesSectionStatus(item, section.status, groupWorking) &&
+        matchesUnifiedSectionFilter(section.filter, item),
     )
     if (target) {
       buckets.get(target.id)!.push(item)

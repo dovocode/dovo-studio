@@ -65,6 +65,8 @@ type RuntimeReadEffect = <T extends Schema.Codec<unknown, unknown>>(
 export type Runtime = {
   /** Local draft identity before its first server action. */
   localAttachmentDraft?: (taskId: string) => Task | undefined
+  /** True while a temporary draft has not yet been created on the runtime. */
+  isTemporaryTask?: (taskId: string) => boolean
   previewTaskEffect: <A extends WorkspacePatchResult, E>(
     profile: RuntimeProfile,
     taskId: string,

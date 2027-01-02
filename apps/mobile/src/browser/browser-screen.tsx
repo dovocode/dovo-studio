@@ -92,6 +92,8 @@ import {
   browserTabCategory,
   canNestBrowserTabUnder,
   collectBrowserTabDescendantIds,
+  collectFieldFilterSuggestions,
+  extractUrlHostname,
   groupBrowserOverviewItems,
   isNestableBrowserTab,
   normalizeBrowserOverviewSections,
@@ -101,6 +103,7 @@ import {
   cleanBrowserTabs,
   browserTabActivitySchema,
   remoteBrowserCloseResultSchema,
+  type BrowserSectionFilterField,
   type BrowserTabCategory,
   type BrowserTabGroupColor,
   type BrowserTabTreeRow,
@@ -1779,6 +1782,33 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
     ]
       .filter(Boolean)
       .join(' · ')
+  const describeBrowserTabSectionMeta = (tab: BrowserTab) => {
+    const remoteOwner =
+      tab.kind === 'remote'
+        ? runtime.overviews.find((entry) => entry.profile.id === tab.runtimeId)
+        : undefined
+    const computer =
+      tab.kind === 'remote'
+        ? remoteOwner
+          ? runtimeComputerName(remoteOwner)
+          : runtime.profiles.find((profile) => profile.id === tab.runtimeId)?.name
+        : undefined
+    const project = browserTabProjectName(tab, runtime.overviews) || undefined
+    return {
+      kind: browserOverviewItemKind(tab),
+      status: browserTabCategory(tab, clock),
+      pinned: !!tab.pinned,
+      url: tab.url,
+      domain: extractUrlHostname(tab.url),
+      title: tab.title,
+      profile: tab.profileId,
+      group: tab.groupName,
+      computer,
+      project,
+      hasThread: Boolean(tab.thread),
+      hasGroup: Boolean(tab.groupName?.trim()),
+    }
+  }
   const customTabRow = (tab: BrowserTab) => {
     if (!rowLayout) return null
     const owner =
@@ -3186,7 +3216,21 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
           onClose={() => setGroupsOpen(false)}
         />
       )}
-      {sectionsOpen && <BrowserSectionsSheet onClose={() => setSectionsOpen(false)} />}
+      {sectionsOpen && (
+        <BrowserSectionsSheet
+          onClose={() => setSectionsOpen(false)}
+          suggestions={collectFieldFilterSuggestions<
+            BrowserSectionFilterField,
+            ReturnType<typeof describeBrowserTabSectionMeta>
+          >(recentTabs(state.tabs).map(describeBrowserTabSectionMeta), {
+            domain: (meta) => meta.domain,
+            profile: (meta) => meta.profile,
+            group: (meta) => meta.group,
+            computer: (meta) => meta.computer,
+            project: (meta) => meta.project,
+          })}
+        />
+      )}
       {nestingTabId &&
         (() => {
           const sourceTab = state.tabs.find((item) => item.id === nestingTabId)
@@ -3466,11 +3510,7 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
                 const sectionGroups = groupBrowserOverviewItems(
                   filteredTabs,
                   browserSectionsConfig,
-                  (tab) => ({
-                    kind: browserOverviewItemKind(tab),
-                    status: browserTabCategory(tab, clock),
-                    pinned: !!tab.pinned,
-                  }),
+                  describeBrowserTabSectionMeta,
                 )
                 const sectionDot = (section: (typeof sectionGroups)[number]) => {
                   if (section.isPinnedSection) return colors.accent

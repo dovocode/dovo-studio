@@ -1,6 +1,12 @@
 import { agentSecretReferenceSchema } from '../../tasks/secret-references.js'
-import { mutableStruct, mutableArray } from '../../shared/schema.js'
-import { minValue, maxValue, refine } from '../../shared/schema.js'
+import {
+  isoDateTime,
+  maxValue,
+  minValue,
+  mutableArray,
+  mutableStruct,
+  refine,
+} from '../../shared/schema.js'
 import { Schema, Effect } from 'effect'
 import { attachmentIdsSchema, MAX_ATTACHMENTS, type Attachment } from '../../shared/attachments.js'
 export const agentQuestionSchema = mutableStruct({
@@ -50,6 +56,8 @@ export const pendingQuestionSchema = mutableStruct({
   createdAt: Schema.String,
   /** Parent agent resolves ordinary child questions before a human is asked. */
   routing: Schema.optional(Schema.Literals(['parent', 'human'])),
+  graceEndsAt: Schema.optional(isoDateTime(Schema.String)),
+  directorAnswering: Schema.optional(Schema.Boolean),
   /** The runtime accepts per-question attachment references. Older runtimes omit this. */
   attachments: Schema.optional(Schema.Boolean),
   secretReferences: Schema.optional(Schema.Boolean),

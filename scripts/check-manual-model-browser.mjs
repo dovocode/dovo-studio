@@ -120,6 +120,7 @@ for (const [path, names] of [
   ['./chat/thread/side-question', ['SideQuestion']],
   ['../chat/composer/composer-activity', ['ComposerActivity']],
   ['../chat/thread/task-questions', ['TaskQuestions']],
+  ['../directors/director-requests', ['DirectorRequests']],
   ['../chat/actions/run-controls', ['RunControls']],
   ['../chat/thread/preparation-progress', ['PreparationProgress']],
   ['../chat/thread/review-comments-tray', ['ReviewCommentsTray']],

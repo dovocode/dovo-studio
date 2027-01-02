@@ -60,6 +60,7 @@
     "./pipeline-comparison": "./src/scm/pipeline-comparison.ts",
     "./queue-templates": "./src/use-queue-templates.ts",
     "./needs-you": "./src/needs-you.ts",
+    "./directors": "./src/directors/index.ts",
     "./composer-queue": "./src/composer-queue.ts",
     "./fleet-capabilities": "./src/fleet-capabilities.ts",
     "./fleet-client": "./src/fleet-client.ts",

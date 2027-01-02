@@ -1,7 +1,25 @@
+import {
+  changeDirector,
+  claimTargets,
+  peerDirectorAction,
+  releaseManagement,
+  releaseTarget,
+  requireDirector,
+} from '../../agents/tasks/director-claims.js'
 import { randomUUID } from 'node:crypto'
 import type { IncomingMessage } from 'node:http'
 import { Effect } from 'effect'
 import {
+  directorClaimRequestSchema,
+  directorClaimResultSchema,
+  directorReleaseRequestSchema,
+  directorReleaseResultSchema,
+  directorQuietRequestSchema,
+  directorQuietResultSchema,
+  directorNotesRequestSchema,
+  directorNotesResultSchema,
+  directorInitBriefRequestSchema,
+  directorInitBriefResultSchema,
   CAPTAIN_MAX_ATTACHED,
   SCRATCH_PROJECT_ID,
   captainCrewRequestSchema,
@@ -13,6 +31,7 @@ import {
   sameCaptainCrewRef,
   type CaptainConfig,
   type CaptainCrewRef,
+  type CaptainPeerGrantResult,
 } from '@dovo/protocol'
 import { RuntimeServices } from '../../runtime-services.js'
 import { HttpError, runtimeOperation } from '../../errors.js'
@@ -21,6 +40,12 @@ import { routeProgram, serviceResult } from '../support/effect.js'
 import { studioComputer, studioPeers } from '../../studio/peers.js'
 
 const CAPTAIN_PATHS = new Set([
+  '/api/tasks/director/claim',
+  '/api/tasks/director/release',
+  '/api/tasks/director/peer',
+  '/api/tasks/director/quiet',
+  '/api/tasks/director/notes',
+  '/api/tasks/director/init-brief',
   '/api/tasks/captain',
   '/api/tasks/captain/crew',
   '/api/tasks/captain/wake',
@@ -93,84 +118,166 @@ function stopObservationWatches(
   }
 }
 
+function listCaptainPeers(s: typeof RuntimeServices.Service) {
+  const byId = new Map<string, CaptainPeerGrantResult['peers'][number]>()
+  for (const {
+    runtimeId,
+    name,
+    address,
+    updatedAt,
+  } of s.retrievalPeers.listCaptainDurablePeers()) {
+    byId.set(runtimeId, { runtimeId, name, address, updatedAt, durable: true })
+  }
+  const now = new Date().toISOString()
+  for (const peer of [...s.retrievalPeers.list(false), ...studioPeers(s).list()]) {
+    const runtimeId = peer.connection.runtimeId ?? peer.id
+    if (!runtimeId || runtimeId === s.runtimeId) continue
+    const existing = byId.get(runtimeId)
+    byId.set(runtimeId, {
+      runtimeId,
+      name: peer.name,
+      address: peer.connection.address,
+      durable: existing?.durable ?? false,
+      updatedAt: existing?.updatedAt ?? now,
+    })
+  }
+  return [...byId.values()]
+}
+
 export function captainsRoute(request: IncomingMessage, path: string, agentDeviceAccess: boolean) {
   return routeProgram(
     Effect.gen(function* () {
       const s = yield* RuntimeServices
       if (agentDeviceAccess) {
-        throw new HttpError(403, 'Manage Captains from a paired human client.')
+        throw new HttpError(403, 'Manage Directors from a paired human client.')
       }
 
       const method = request.method ?? 'GET'
 
-      // List known peers with durable Captain peer-grant status (tokens are never returned).
       if ((method === 'GET' || method === 'POST') && path === '/api/tasks/captain/peers') {
-        const durableIds = new Set(
-          s.retrievalPeers.listCaptainDurablePeers().map((p) => p.runtimeId),
-        )
-        const livePeers = studioPeers(s).list()
-        const retrievalPeers = s.retrievalPeers.list(false)
-        const byId = new Map<
-          string,
-          { runtimeId: string; name: string; address: string; durable: boolean; updatedAt: string }
-        >()
-        const now = new Date().toISOString()
-        for (const durable of s.retrievalPeers.listCaptainDurablePeers()) {
-          byId.set(durable.runtimeId, {
-            runtimeId: durable.runtimeId,
-            name: durable.name,
-            address: durable.address,
-            durable: true,
-            updatedAt: durable.updatedAt,
-          })
-        }
-        for (const peer of [...retrievalPeers, ...livePeers]) {
-          const rid = peer.connection.runtimeId ?? peer.id
-          if (!rid || rid === s.runtimeId) continue
-          const existing = byId.get(rid)
-          byId.set(rid, {
-            runtimeId: rid,
-            name: peer.name,
-            address: peer.connection.address,
-            durable: durableIds.has(rid),
-            updatedAt: existing?.updatedAt ?? now,
-          })
-        }
-        return { ok: true as const, peers: [...byId.values()] }
+        return { ok: true as const, peers: listCaptainPeers(s) }
       }
 
       if (method !== 'POST') {
         throw new HttpError(405, 'Method not allowed')
       }
 
-      // 1. Toggle, configure, upgrade, or demote a Captain thread (works mid-run, never removes `captain`).
+      if (path.startsWith('/api/tasks/director/')) {
+        const raw = yield* serviceResult(body(request, 512 * 1024))
+        if (path === '/api/tasks/director/peer')
+          return yield* serviceResult(peerDirectorAction(s, raw))
+        if (path === '/api/tasks/director/release')
+          return decode(
+            directorReleaseResultSchema,
+            yield* serviceResult(releaseTarget(s, decode(directorReleaseRequestSchema, raw))),
+          )
+        if (path === '/api/tasks/director/claim') {
+          const input = decode(directorClaimRequestSchema, raw)
+          const results = yield* serviceResult(claimTargets(s, input))
+          const { captain } = requireDirector(s, input.taskId)
+          ensureObservationWatches(
+            s,
+            input.taskId,
+            captain.attached?.filter((ref) =>
+              results.some((r) => r.ok && r.claimId === ref.claimId),
+            ) ?? [],
+          )
+          return decode(directorClaimResultSchema, {
+            ok: true,
+            taskId: input.taskId,
+            revision: captain.revision,
+            captain,
+            results,
+          })
+        }
+        if (path === '/api/tasks/director/notes') {
+          const input = decode(directorNotesRequestSchema, raw)
+          const task = requireDirector(s, input.taskId)
+          return decode(directorNotesResultSchema, s.directors.notes(input, task.captain.briefId))
+        }
+        if (path === '/api/tasks/director/quiet') {
+          const { taskId, action } = decode(directorQuietRequestSchema, raw)
+          const task = requireDirector(s, taskId)
+          const attention = task.captain.attention ?? { newsSequence: 0 }
+          const captain = {
+            ...task.captain,
+            attention: {
+              ...attention,
+              ...(action === 'acknowledge'
+                ? { lastViewedSequence: attention.newsSequence }
+                : {
+                    quietThroughSequence: action === 'quiet' ? attention.newsSequence : undefined,
+                  }),
+            },
+          }
+          s.store.updateTask(taskId, (t) => ({ ...t, captain }))
+          return decode(directorQuietResultSchema, {
+            ok: true,
+            taskId,
+            revision: captain.revision,
+            captain,
+          })
+        }
+        const { taskId, title } = decode(directorInitBriefRequestSchema, raw)
+        const task = requireDirector(s, taskId)
+        const briefId = task.captain.briefId ?? task.briefId
+        s.store.transaction(() => {
+          const id =
+            briefId ??
+            s.briefs.saveBrief({
+              title: title?.trim() || 'Playbook',
+              repositoryId: task.repositoryId,
+            }).id
+          if (!briefId) {
+            for (const page of ['Plan', 'Notes'])
+              s.briefs.store.savePage({ briefId: id, title: page, body: '# ' + page + '\n' })
+          }
+          if (task.captain.briefId !== id) changeDirector(s, taskId, { briefId: id })
+          if (task.briefId !== id) s.store.updateTask(taskId, (t) => ({ ...t, briefId: id }))
+        })
+        const { captain } = requireDirector(s, taskId)
+        return decode(directorInitBriefResultSchema, {
+          ok: true,
+          taskId,
+          briefId: captain.briefId,
+          revision: captain.revision,
+          captain,
+        })
+      }
+
+      // 1. Toggle, configure, upgrade, or demote a Director thread (works mid-run, never removes `captain`).
       if (path === '/api/tasks/captain') {
         const input = decode(
           captainSetRequestSchema,
           yield* serviceResult(body(request, 64 * 1024)),
         )
         const task = s.store.taskSummary(input.taskId)
+        if (input.enabled && task.directorClaim)
+          throw new HttpError(409, 'Release management before enabling Director mode.')
         if (task.bot) {
           throw new HttpError(
             409,
-            'A Bot thread cannot be converted into a Captain. Start a Captain from the Bot instead.',
+            'A Bot thread cannot be converted into a Director. Start a Director from the Bot instead.',
           )
         }
         if (task.replica) {
           throw new HttpError(
             409,
-            'Open this thread on its owning computer to change Captain mode.',
+            'Open this thread on its owning computer to change Director mode.',
           )
         }
         if (task.archivedAt) {
-          throw new HttpError(409, 'Restore this thread before changing Captain mode.')
+          throw new HttpError(409, 'Restore this thread before changing Director mode.')
         }
         if (
           input.expectedRevision !== undefined &&
           task.captain?.revision &&
           task.captain.revision !== input.expectedRevision
         ) {
-          throw new HttpError(409, 'Captain settings changed on another device. Refresh and retry.')
+          throw new HttpError(
+            409,
+            'Director settings changed on another device. Refresh and retry.',
+          )
         }
 
         const now = new Date().toISOString()
@@ -181,44 +288,66 @@ export function captainsRoute(request: IncomingMessage, path: string, agentDevic
           input.missionProgramId,
           existing?.missionProgramId,
         )
+        const demoting = !input.enabled && existing?.enabled
         const nextCaptain: CaptainConfig = {
+          ...existing,
+          ...(demoting
+            ? { attached: existing.attached?.filter((ref) => ref.mode !== 'managed') }
+            : {}),
           enabled: input.enabled,
           revision: randomUUID(),
-          ...(nextRules !== undefined ? { rules: nextRules } : {}),
-          ...(existing?.attached?.length ? { attached: existing.attached } : {}),
+          rules: nextRules,
           wake: input.wake ?? existing?.wake ?? 'manual',
-          ...(nextBriefId !== undefined ? { briefId: nextBriefId } : {}),
-          ...(nextMissionProgramId !== undefined ? { missionProgramId: nextMissionProgramId } : {}),
+          briefId: nextBriefId,
+          missionProgramId: nextMissionProgramId,
+          instructions: normalizeOptionalText(input.instructions, existing?.instructions),
+          description: normalizeOptionalText(input.description, existing?.description),
+          preset: input.preset === undefined ? existing?.preset : (input.preset ?? undefined),
+          executionMode:
+            input.executionMode === undefined
+              ? existing?.executionMode
+              : (input.executionMode ?? undefined),
+          crewDefaults:
+            input.crewDefaults === undefined
+              ? existing?.crewDefaults
+              : (input.crewDefaults ?? undefined),
+          goal:
+            input.goal === undefined
+              ? existing?.goal
+              : input.goal
+                ? { ...input.goal, updatedAt: now }
+                : undefined,
           updatedAt: now,
         }
 
-        if (nextCaptain.briefId) {
+        if (nextCaptain.briefId && input.briefId !== undefined) {
           // Verify Brief exists before binding (throws 404 when missing).
           s.briefs.getDetail(nextCaptain.briefId)
         }
-        if (nextCaptain.missionProgramId) {
+        if (nextCaptain.missionProgramId && input.missionProgramId !== undefined) {
           // Verify signed Mission Program exists before binding.
           s.missions.read(nextCaptain.missionProgramId)
         }
 
-        s.store.updateTask(task.id, (current) => ({
-          ...current,
-          captain: nextCaptain,
-          ...(input.briefId !== undefined ? { briefId: nextBriefId } : {}),
-          updatedAt: now,
-        }))
-
+        s.store.transaction(() => {
+          if (demoting) releaseManagement(s, task)
+          s.store.updateTask(task.id, (current) => ({
+            ...current,
+            captain: nextCaptain,
+            ...(input.briefId !== undefined ? { briefId: nextBriefId } : {}),
+            updatedAt: now,
+          }))
+        })
         if (nextCaptain.enabled) {
           ensureObservationWatches(s, task.id, nextCaptain.attached ?? [])
         } else {
           stopObservationWatches(s, task.id)
-          s.captainWake.clear(task.id)
         }
 
         s.activity.add(
           'task',
           task.id,
-          nextCaptain.enabled ? 'Enabled Captain mode' : 'Disabled Captain mode',
+          nextCaptain.enabled ? 'Enabled Director mode' : 'Disabled Director mode',
           {
             revision: nextCaptain.revision,
             wake: nextCaptain.wake,
@@ -244,13 +373,16 @@ export function captainsRoute(request: IncomingMessage, path: string, agentDevic
           throw new HttpError(409, 'This thread cannot manage watched threads.')
         }
         if (!task.captain?.enabled) {
-          throw new HttpError(409, 'Enable Captain mode on this thread first.')
+          throw new HttpError(409, 'Enable Director mode on this thread first.')
         }
         if (
           input.expectedRevision !== undefined &&
           task.captain.revision !== input.expectedRevision
         ) {
-          throw new HttpError(409, 'Captain settings changed on another device. Refresh and retry.')
+          throw new HttpError(
+            409,
+            'Director settings changed on another device. Refresh and retry.',
+          )
         }
 
         const isLocalRef = input.ref.runtimeId === 'local' || input.ref.runtimeId === s.runtimeId
@@ -261,7 +393,7 @@ export function captainsRoute(request: IncomingMessage, path: string, agentDevic
 
         if (input.action === 'attach') {
           if (isLocalRef && input.ref.threadId === task.id) {
-            throw new HttpError(409, 'A Captain thread cannot watch itself.')
+            throw new HttpError(409, 'A Director thread cannot watch itself.')
           }
           if (isLocalRef) {
             const target = s.store
@@ -285,7 +417,7 @@ export function captainsRoute(request: IncomingMessage, path: string, agentDevic
             if (currentAttached.length >= CAPTAIN_MAX_ATTACHED) {
               throw new HttpError(
                 429,
-                `A Captain can watch at most ${CAPTAIN_MAX_ATTACHED} threads.`,
+                `A Director can watch at most ${CAPTAIN_MAX_ATTACHED} threads.`,
               )
             }
             currentAttached.push({
@@ -322,6 +454,16 @@ export function captainsRoute(request: IncomingMessage, path: string, agentDevic
           }
         }
 
+        const managed = currentAttached.find(
+          (ref) => sameCaptainCrewRef(ref, normalizedRef) && ref.mode === 'managed',
+        )
+        if (managed) {
+          yield* serviceResult(
+            releaseTarget(s, { taskId: task.id, target: normalizedRef, claimId: managed.claimId }),
+          )
+          const { captain } = requireDirector(s, task.id)
+          return { ok: true as const, taskId: task.id, captain, revision: captain.revision }
+        }
         // action === 'remove'
         const remaining = currentAttached.filter(
           (item) =>
@@ -358,7 +500,7 @@ export function captainsRoute(request: IncomingMessage, path: string, agentDevic
         }
       }
 
-      // 3. Explicit human-triggered "Ask Captain to review" for a watched thread or the full crew.
+      // 3. Explicit human-triggered "Ask Director to review" for a watched thread or the full crew.
       if (path === '/api/tasks/captain/wake') {
         const input = decode(
           captainWakeRequestSchema,
@@ -366,10 +508,10 @@ export function captainsRoute(request: IncomingMessage, path: string, agentDevic
         )
         const task = s.store.taskSummary(input.taskId)
         if (!task.captain?.enabled) {
-          throw new HttpError(409, 'Enable Captain mode on this thread first.')
+          throw new HttpError(409, 'Enable Director mode on this thread first.')
         }
         if (task.archived || task.archivedAt) {
-          throw new HttpError(409, 'Restore this Captain thread before asking it to review.')
+          throw new HttpError(409, 'Restore this Director thread before asking it to review.')
         }
 
         let summaryContext = ''
@@ -420,7 +562,7 @@ export function captainsRoute(request: IncomingMessage, path: string, agentDevic
         return { ok: true as const, taskId: task.id, queued: true }
       }
 
-      // 4. 1-click safe migration from a legacy Bot Orchestrator to a new Captain thread.
+      // 4. 1-click safe migration from a legacy Bot Orchestrator to a new Director thread.
       // Never auto-clears `bot.followedThreadIds`; Bot cleanup remains a separate user choice.
       if (path === '/api/tasks/captain/migrate-bot') {
         const input = decode(
@@ -476,7 +618,7 @@ export function captainsRoute(request: IncomingMessage, path: string, agentDevic
           input.rules?.trim() || botTask.bot.responsibilities?.trim() || undefined
 
         const created = s.tasks.create({
-          title: input.title?.trim() || `${botTask.title} Captain`,
+          title: input.title?.trim() || `${botTask.title} Director`,
           repositoryId,
           agentId: botTask.agentId,
           harness: botTask.harness,
@@ -546,26 +688,19 @@ export function captainsRoute(request: IncomingMessage, path: string, agentDevic
           if (!existingPeer) {
             throw new HttpError(
               404,
-              'Pair or connect to this computer before enabling headless Captain continuity.',
+              'Pair or connect to this computer before enabling headless Director continuity.',
             )
           }
           yield* runtimeOperation(() =>
             Promise.resolve(s.retrievalPeers.setCaptainDurablePeer(input.runtimeId, existingPeer)),
           )
         }
-        const durablePeers = s.retrievalPeers.listCaptainDurablePeers()
-        const isDurable = durablePeers.some((p) => p.runtimeId === input.runtimeId)
+        const peers = listCaptainPeers(s)
         return {
           ok: true as const,
           runtimeId: input.runtimeId,
-          durable: isDurable,
-          peers: durablePeers.map((p) => ({
-            runtimeId: p.runtimeId,
-            name: p.name,
-            address: p.address,
-            durable: true,
-            updatedAt: p.updatedAt,
-          })),
+          durable: peers.some((peer) => peer.runtimeId === input.runtimeId && peer.durable),
+          peers,
         }
       }
 

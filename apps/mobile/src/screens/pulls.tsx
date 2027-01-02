@@ -12,11 +12,13 @@ import {
   updateMobilePreferences,
 } from '../runtime/preferences/app-preferences'
 import {
+  collectFieldFilterSuggestions,
   uniquePulls,
   groupPullOverviewItems,
   normalizePullOverviewSections,
   pullRepositoryKey,
   type PullOverviewSectionGroup,
+  type PullSectionFilterField,
 } from '@dovo/protocol'
 import { PullSectionsSheet } from '../scm/pulls/list/pull-sections-sheet'
 import { AddPullsToThread } from '../scm/pulls/list/add-to-thread'
@@ -255,7 +257,18 @@ export default function PullsScreen() {
   const pullSections = groupPullOverviewItems(pulls, pullSectionsConfig, (pull) => ({
     pull,
     pinned: pinnedPullSet.has(pull.url),
+    repository: pull.repositoryName,
   }))
+  const pullFilterSuggestions = collectFieldFilterSuggestions<PullSectionFilterField, ScopedPull>(
+    scopedPulls,
+    {
+      repository: (pull) => pull.repositoryName,
+      label: (pull) => pull.labels,
+      author: (pull) => pull.author,
+      head: (pull) => pull.head,
+      base: (pull) => pull.base,
+    },
+  )
   const listEntries: PullListEntry[] = pullSections.flatMap((section) => {
     const collapsed = collapsedPullSectionSet.has(section.id)
     return [
@@ -1461,7 +1474,12 @@ export default function PullsScreen() {
           <Action label={uiText('Show pull requests')} onPress={() => setFilters(false)} />
         </Sheet>
       )}
-      {sectionsOpen && <PullSectionsSheet onClose={() => setSectionsOpen(false)} />}
+      {sectionsOpen && (
+        <PullSectionsSheet
+          onClose={() => setSectionsOpen(false)}
+          suggestions={pullFilterSuggestions}
+        />
+      )}
     </View>
   )
 }

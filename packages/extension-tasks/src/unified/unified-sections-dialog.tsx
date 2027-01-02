@@ -3,18 +3,25 @@ import { ArrowDown, ArrowUp, LayoutList, Pencil, Plus, RotateCcw, Trash2 } from 
 import {
   addUnifiedWorkspaceSection,
   applyUnifiedWorkspacePreset,
+  cloneSectionFilter,
   cloneUnifiedWorkspaceSections,
   defaultUnifiedWorkspaceSections,
+  isSectionFilterDraftValid,
   moveUnifiedWorkspaceSection,
   normalizeUnifiedWorkspaceSections,
   removeUnifiedWorkspaceSection,
   sameUnifiedWorkspaceSections,
   statusUnifiedWorkspaceSections,
+  summarizeSectionFilter,
+  unifiedSectionFilterFieldDefs,
   unifiedSectionItemKindLabels,
   unifiedSectionItemKinds,
   unifiedSectionStatusFilterLabels,
   unifiedSectionStatusFilters,
   updateUnifiedWorkspaceSection,
+  type SectionFilterSuggestions,
+  type UnifiedSectionFilter,
+  type UnifiedSectionFilterField,
   type UnifiedSectionItemKind,
   type UnifiedSectionStatusFilter,
   type UnifiedWorkspaceSection,
@@ -22,6 +29,7 @@ import {
 } from '@dovo/protocol'
 import { updateAppPreferences, useAppPreferences } from '@dovo/studio-core'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
+import { SectionFilterEditor } from '@dovo/studio-ui/section-filter-editor'
 import {
   Button,
   Checkbox,
@@ -42,12 +50,14 @@ type SectionDraft = {
   name: string
   kinds: UnifiedSectionItemKind[]
   status: UnifiedSectionStatusFilter
+  filter?: UnifiedSectionFilter
 }
 
 const emptyDraft = (): SectionDraft => ({
   name: '',
   kinds: ['thread'],
   status: 'all',
+  filter: undefined,
 })
 
 function toggleKind(
@@ -63,6 +73,7 @@ function SectionDraftForm({
   draft,
   submitLabel,
   nameLabel,
+  suggestions,
   onChange,
   onSubmit,
   onCancel,
@@ -70,12 +81,16 @@ function SectionDraftForm({
   draft: SectionDraft
   submitLabel: string
   nameLabel: string
+  suggestions?: SectionFilterSuggestions<UnifiedSectionFilterField>
   onChange: (next: SectionDraft) => void
   onSubmit: () => void
   onCancel: () => void
 }) {
   const uiText = useInterfaceText()
-  const valid = draft.name.trim().length > 0 && draft.kinds.length > 0
+  const valid =
+    draft.name.trim().length > 0 &&
+    draft.kinds.length > 0 &&
+    isSectionFilterDraftValid(draft.filter, unifiedSectionFilterFieldDefs)
   return (
     <div className="space-y-2.5 rounded-md border border-border-default bg-surface-inset/50 p-3">
       <div className="space-y-1">
@@ -142,6 +157,12 @@ function SectionDraftForm({
           </SelectContent>
         </Select>
       </div>
+      <SectionFilterEditor
+        fields={unifiedSectionFilterFieldDefs}
+        value={draft.filter}
+        suggestions={suggestions}
+        onChange={(filter) => onChange({ ...draft, filter })}
+      />
       <div className="flex justify-end gap-2 pt-1">
         <Button type="button" size="sm" variant="ghost" onClick={onCancel}>
           {uiText('Cancel')}
@@ -157,9 +178,11 @@ function SectionDraftForm({
 export function UnifiedSectionsDialog({
   menuItem = false,
   onOpen,
+  suggestions,
 }: {
   menuItem?: boolean
   onOpen?: () => void
+  suggestions?: SectionFilterSuggestions<UnifiedSectionFilterField>
 } = {}) {
   const uiText = useInterfaceText()
   const preferences = useAppPreferences()
@@ -197,6 +220,7 @@ export function UnifiedSectionsDialog({
       name: section.name,
       kinds: [...section.kinds],
       status: section.status,
+      filter: cloneSectionFilter(section.filter),
     })
   }
 
@@ -207,6 +231,7 @@ export function UnifiedSectionsDialog({
         name: editDraft.name,
         kinds: editDraft.kinds,
         status: editDraft.status,
+        filter: editDraft.filter,
       }),
     )
     setEditingId(null)
@@ -217,6 +242,7 @@ export function UnifiedSectionsDialog({
       name: addDraft.name,
       kinds: addDraft.kinds,
       status: addDraft.status,
+      filter: addDraft.filter,
     })
     if (next !== config) {
       save(next)
@@ -230,8 +256,16 @@ export function UnifiedSectionsDialog({
       section.kinds.length === unifiedSectionItemKinds.length
         ? uiText('All types')
         : section.kinds.map((kind) => uiText(unifiedSectionItemKindLabels[kind])).join(', ')
-    if (section.status === 'all') return kindsText
-    return `${kindsText} · ${uiText(unifiedSectionStatusFilterLabels[section.status])}`
+    const parts = [kindsText]
+    if (section.status !== 'all')
+      parts.push(uiText(unifiedSectionStatusFilterLabels[section.status]))
+    const filterSummary = summarizeSectionFilter(
+      section.filter,
+      unifiedSectionFilterFieldDefs,
+      uiText,
+    )
+    if (filterSummary) parts.push(filterSummary)
+    return parts.join(' · ')
   }
 
   return (
@@ -262,7 +296,7 @@ export function UnifiedSectionsDialog({
           <DialogTitle className="shrink-0">{uiText('Customize workspace sections')}</DialogTitle>
           <DialogDescription className="shrink-0">
             {uiText(
-              'Choose how Captains, Threads, Browser pages, and Terminals are grouped in the sidebar. Items appear in the first matching section, empty sections stay hidden, and unmatched active items appear in Other.',
+              'Choose how Directors, Threads, Browser pages, and Terminals are grouped in the sidebar. Items appear in the first matching section, empty sections stay hidden, and unmatched active items appear in Other.',
             )}
           </DialogDescription>
 
@@ -373,6 +407,7 @@ export function UnifiedSectionsDialog({
                       draft={editDraft}
                       nameLabel={uiText('Edit section name')}
                       submitLabel={uiText('Save')}
+                      suggestions={suggestions}
                       onChange={setEditDraft}
                       onSubmit={commitEdit}
                       onCancel={() => setEditingId(null)}
@@ -454,6 +489,7 @@ export function UnifiedSectionsDialog({
                 draft={addDraft}
                 nameLabel={uiText('New section name')}
                 submitLabel={uiText('Add section')}
+                suggestions={suggestions}
                 onChange={setAddDraft}
                 onSubmit={commitAdd}
                 onCancel={() => {

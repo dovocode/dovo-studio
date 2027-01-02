@@ -142,9 +142,9 @@ export type RuntimeMutationStatus = {
 const actionLabels: Record<string, string> = {
   '/api/threads/metadata': 'Change shared thread metadata',
   '/api/tasks/message': 'Send message',
-  '/api/tasks/captain': 'Update Captain settings',
-  '/api/tasks/captain/crew': 'Update Captain watched threads',
-  '/api/tasks/captain/wake': 'Ask Captain to review',
+  '/api/tasks/captain': 'Update Director settings',
+  '/api/tasks/captain/crew': 'Update threads the Director watches',
+  '/api/tasks/captain/wake': 'Ask the Director to review',
   '/api/tasks/steer': 'Steer agent',
   '/api/tasks/cancel': 'Stop agent',
   '/api/tasks/lifecycle': 'Change thread state',

@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
-import { isCaptain, sameCaptainCrewRef } from '@dovo/protocol'
+import { isCaptain } from '@dovo/protocol'
 import type { Task } from '@dovo/studio-core'
+import { directorThreadLink } from '@dovo/studio-core/directors'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { ContextMenu, DropdownMenu } from '@dovo/studio-ui'
 import { ChevronRight, Compass, Eye, EyeOff } from 'lucide-react'
@@ -12,9 +13,10 @@ import {
   captainAttachSupported,
   updateCaptainCrew,
 } from './captain-actions'
+import { MoveToDirectorMenu } from '../directors/move-to-director'
 import { useToggleCaptainMode } from './use-toggle-captain-mode'
 
-/** Context/dropdown menu actions for making/demoting a Captain and watching any thread in a Captain. */
+/** Menu actions to start or stop directing, move a thread to a Director, or only watch it there. */
 export function CaptainContextMenuItems({
   task,
   owner,
@@ -78,23 +80,29 @@ export function CaptainContextMenuItems({
       for (const candidate of source.workspace?.tasks ?? []) {
         if (!isCaptain(candidate) || candidate.archivedAt || candidate.replica) continue
         if (sourceRuntimeId === targetRef.runtimeId && candidate.id === task.id) continue
-        const attached = (candidate.captain?.attached ?? []).some((ref) =>
-          sameCaptainCrewRef(ref, targetRef),
+        const link = directorThreadLink(
+          { runtimeId: sourceRuntimeId, task: candidate },
+          { runtimeId: targetRef.runtimeId, task },
         )
+        // This Director runs the thread. Stop watching would give it back without saying so.
+        if (link === 'managed') continue
         items.push({
           key: `${sourceRuntimeId}:${candidate.id}`,
           captain: candidate,
           source,
-          attached,
+          attached: link === 'watch',
         })
       }
     }
     return items
-  }, [sources, task.id, task.bot, task.replica, task.archivedAt, targetRef])
+  }, [sources, task, targetRef])
 
   if (task.bot || task.replica) return null
   const showToggle =
-    Boolean(owner.captainsSupported || ownerSource?.snapshot?.captainsSupported) && !task.archivedAt
+    Boolean(owner.captainsSupported || ownerSource?.snapshot?.captainsSupported) &&
+    !task.archivedAt &&
+    (!task.directorClaim || isCaptain(task))
+  const canMove = ownerSource && !task.archivedAt && !isCaptain(task) && !task.delegation
 
   return (
     <>
@@ -105,14 +113,23 @@ export function CaptainContextMenuItems({
           onSelect={() => void toggle()}
         >
           <Compass />
-          {isCaptain(task) ? uiText('Stop being a Captain') : uiText('Make Captain')}
+          {isCaptain(task) ? uiText('Stop being a Director') : uiText('Promote to Director')}
         </Menu.Item>
+      )}
+      {canMove && (
+        <MoveToDirectorMenu
+          read={() => ({ entries: [{ task, source: ownerSource }], sources })}
+          dropdown={dropdown}
+          itemClass={itemClass}
+          menuClass={menuClass}
+          disabled={disabled}
+        />
       )}
       {watchTargets.length > 0 && (
         <Menu.Sub>
           <Menu.SubTrigger className={itemClass} disabled={disabled}>
             <Eye />
-            {uiText('Watch in Captain')}
+            {uiText('Watch in Director')}
             <ChevronRight className="ml-auto" />
           </Menu.SubTrigger>
           <Menu.SubContent className={menuClass} collisionPadding={8}>

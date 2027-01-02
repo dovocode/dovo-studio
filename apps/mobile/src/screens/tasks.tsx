@@ -22,17 +22,28 @@ import { ClearScrollEdge } from '../ui/layout/clear-scroll-edge'
 import { AppFlatList as FlatList, AppScrollView as ScrollView } from '../ui/layout/scroll'
 import { StatusBarFade } from '../ui/layout/status-bar-fade'
 import {
+  collectFieldFilterSuggestions,
+  directorWorkerClaim,
   groupThreadOverviewItems,
-  isCaptain,
+  hasUnviewedTaskCompletion,
+  isDirector,
   resolveThreadOverviewSections,
   threadDescendants,
+  threadOverviewItemRole,
   type NestedThread,
   type ThreadOverviewItemStatus,
+  type ThreadSectionFilterField,
   settledThreadPreviewLimit,
   taskGroupOptions,
   taskSortOptions,
 } from '@dovo/protocol'
 import { SectionOrderSheet } from '../tasks/list/section-order-sheet'
+import { useOptionalTaskListUndo } from '../tasks/list/task-list-undo'
+import { listActiveDirectors } from '../tasks/directors/director-api'
+import {
+  MoveToDirectorSheet,
+  type MoveToDirectorTarget,
+} from '../tasks/directors/move-to-director-sheet'
 import { useForegroundInterval } from '../runtime/state/app-active'
 import { nativeEffect } from '../runtime/state/native-effect'
 import {
@@ -197,6 +208,8 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
     name: string
     members: readonly RuntimeTask[]
   } | null>(null)
+  const [bulkMoveToDirectorOpen, setBulkMoveToDirectorOpen] = useApplicationState(false)
+  const taskListUndo = useOptionalTaskListUndo()
   const [details, setDetails] = useApplicationState(''),
     [now, setNow] = useApplicationState(Date.now())
   const [selected, setSelected] = useApplicationState<Set<string>>(() => new Set())
@@ -406,6 +419,32 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
     (key: string) => threadSectionKey(grouping, key, customSectionIds),
     [grouping, customSectionIds],
   )
+  const agentsByRuntime = useMemo(
+    () =>
+      new Map(
+        overviews.map((overview) => [
+          overview.profile.id,
+          overview.snapshot?.workspace.agents ?? [],
+        ]),
+      ),
+    [overviews],
+  )
+  const threadFilterSuggestions = useMemo(
+    () =>
+      collectFieldFilterSuggestions<ThreadSectionFilterField, RuntimeTask>(tasks, {
+        project: (entry) => entry.projectName,
+        computer: (entry) => entry.runtimeName,
+        branch: (entry) => entry.task.checkoutBranch,
+        provider: (entry) =>
+          resolveTaskAgent(entry.task, agentsByRuntime.get(entry.runtimeId) ?? [])?.provider ??
+          entry.task.harness?.provider ??
+          entry.task.harnessHandoff?.provider,
+        model: (entry) =>
+          resolveTaskAgent(entry.task, agentsByRuntime.get(entry.runtimeId) ?? [])?.model ??
+          entry.task.harness?.model,
+      }),
+    [tasks, agentsByRuntime],
+  )
   const listItems = useMemo(() => {
     if (archived || car) return tasks.map((entry): TaskListItem => ({ kind: 'task', entry }))
     const { sections: runtimeSections, ungrouped } = groupThreads(overviews, tasks, collapsed)
@@ -417,12 +456,27 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
       if (taskIsWorking(entry.task)) return 'working'
       return 'active'
     }
-    const classified = ungrouped.map((entry) => ({
-      entry,
-      kind: isCaptain(entry.task) ? ('captain' as const) : ('thread' as const),
-      pinned: Boolean(entry.task.pinned),
-      status: classifyStatus(entry),
-    }))
+    const classified = ungrouped.map((entry) => {
+      const agent = resolveTaskAgent(entry.task, agentsByRuntime.get(entry.runtimeId) ?? [])
+      return {
+        entry,
+        kind: isDirector(entry.task) ? ('captain' as const) : ('thread' as const),
+        pinned: Boolean(entry.task.pinned),
+        status: classifyStatus(entry),
+        project: entry.projectName,
+        computer: entry.runtimeName,
+        branch: entry.task.checkoutBranch,
+        provider:
+          agent?.provider ?? entry.task.harness?.provider ?? entry.task.harnessHandoff?.provider,
+        model: agent?.model ?? entry.task.harness?.model,
+        title: entry.task.title,
+        role: threadOverviewItemRole(entry.task),
+        hasPr: Boolean(entry.task.pullRequest),
+        unread: hasUnviewedTaskCompletion(entry.task),
+        failed: entry.task.status === 'failed',
+        offline: !entry.online,
+      }
+    })
     const keepEmptyIds = new Set<string>()
     if (omittedSettled > 0) keepEmptyIds.add('settled')
     const { sections: groupedSections } = groupThreadOverviewItems(classified, sectionConfig, {
@@ -581,6 +635,7 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
   }, [
     tasks,
     overviews,
+    agentsByRuntime,
     grouping,
     now,
     projectGroups,
@@ -756,6 +811,39 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
       setBulkBusy(false)
     }
   }
+  const bulkDirectorTargets = useMemo<MoveToDirectorTarget[]>(() => {
+    if (!selecting || archived) return []
+    return allTasks
+      .filter(
+        (item) =>
+          selected.has(item.key) &&
+          !item.task.replica &&
+          !item.task.bot &&
+          !item.task.archivedAt &&
+          !isDirector(item.task),
+      )
+      .map((item) => {
+        const overview = overviews.find((entry) => entry.profile.id === item.runtimeId)
+        const runtimeId =
+          overview?.snapshot?.runtimeId ?? overview?.profile.connection.runtimeId ?? item.runtimeId
+        return {
+          runtimeId,
+          profileId: item.runtimeId,
+          threadId: item.task.id,
+          title: item.task.title,
+          alreadyClaimed: Boolean(directorWorkerClaim(item.task)),
+        }
+      })
+  }, [selecting, archived, allTasks, selected, overviews])
+  const bulkAvailableDirectors = useMemo(() => {
+    if (!bulkDirectorTargets.length) return []
+    const exclude = new Set<string>()
+    for (const target of bulkDirectorTargets) {
+      exclude.add(`${target.runtimeId}:${target.threadId}`)
+      if (target.profileId) exclude.add(`${target.profileId}:${target.threadId}`)
+    }
+    return listActiveDirectors(overviews, exclude, bulkDirectorTargets)
+  }, [bulkDirectorTargets, overviews])
   const chooseBulk = (action: 'archive' | 'restore' | 'snooze' | 'pin' | 'delete') => {
     if (action === 'snooze')
       return chooseSnoozeDuration('Snooze selected threads', (until) => void bulk(action, until))
@@ -1026,6 +1114,19 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
               onPress={() => chooseBulk(action)}
             />
           ))}
+          {!archived && bulkAvailableDirectors.length > 0 && bulkDirectorTargets.length > 0 && (
+            <Action
+              secondary
+              label={
+                bulkAvailableDirectors.some((d) => d.takeoverSupported)
+                  ? uiText('Move selected threads to Director')
+                  : uiText('Watch selected threads in Director')
+              }
+              icon="agents"
+              disabled={!selected.size || bulkBusy}
+              onPress={() => setBulkMoveToDirectorOpen(true)}
+            />
+          )}
           <IconButton
             label={uiText('Clear task selection')}
             icon="close"
@@ -1121,7 +1222,12 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
         />
       )}
       {inboxOpen && <MobileActivityInboxSheet onClose={() => setInboxOpen(false)} />}
-      {organizing && <SectionOrderSheet onClose={() => setOrganizing(false)} />}
+      {organizing && (
+        <SectionOrderSheet
+          onClose={() => setOrganizing(false)}
+          suggestions={threadFilterSuggestions}
+        />
+      )}
       <ClearScrollEdge>
         <FlatList
           {...listScroll}
@@ -1444,6 +1550,16 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
       </ClearScrollEdge>
       {!selecting && <StatusBarFade />}
       {groupMenu && <ThreadGroupMenu {...groupMenu} onClose={() => setGroupMenu(null)} />}
+      {bulkMoveToDirectorOpen && bulkDirectorTargets.length > 0 && (
+        <MoveToDirectorSheet
+          targets={bulkDirectorTargets}
+          onCompleted={(undo) => {
+            setSelected(new Set())
+            taskListUndo?.showCustomUndo(undo)
+          }}
+          onClose={() => setBulkMoveToDirectorOpen(false)}
+        />
+      )}
       {detail && (
         <Sheet title={uiText('Task details')} onClose={() => setDetails('')}>
           <Text style={styles.title}>{detail.task.title}</Text>

@@ -206,7 +206,10 @@ const remoteAdapter = {
           pattern: '*',
           action: 'allow',
         })
-      if (run.disableSubagents)
+      if (run.coordinatorOnly)
+        for (const permissionName of ['bash', 'edit', 'task'])
+          permission.push({ permission: permissionName, pattern: '*', action: 'deny' })
+      else if (run.disableSubagents)
         permission.push({ permission: 'task', pattern: '*', action: 'deny' })
       for (const link of run.linkedDirectories ?? []) {
         permission.push({

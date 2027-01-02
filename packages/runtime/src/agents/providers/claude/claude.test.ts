@@ -1276,9 +1276,13 @@ it('publishes successful main-thread todo hooks and excludes child hooks', async
   }
 })
 
-it.each([true, false])(
-  'allows only configured conversation/progress and skill-read tools in a read-only Claude run (managed=%s)',
-  async (managed) => {
+it.each([
+  [true, false],
+  [false, false],
+  [true, true],
+])(
+  'limits native Claude tools and checks the task server (managed=%s, coordinator=%s)',
+  async (managed, coordinatorOnly) => {
     const adapter = createClaudeAdapter()
     const decisions: string[] = []
     mocks.query.mockImplementation(({ prompt, options }) => ({
@@ -1293,6 +1297,12 @@ it.each([true, false])(
             'mcp__dovo_task__skill_read',
             'mcp__other__todos',
             'mcp__dovo_task__linked_projects',
+            'mcp__dovo_task__director_dispatch_wave',
+            'Edit',
+            'Write',
+            'Bash',
+            'NotebookEdit',
+            'Read',
           ]) {
             const decision = await options.canUseTool(
               name,
@@ -1312,14 +1322,20 @@ it.each([true, false])(
       mcpServers: managed ? [taskToolsServer(run.taskId!, 1234, 'token', '127.0.0.1', true)] : [],
     })
     try {
-      await adapter.run(run)
+      await adapter.run({ ...run, coordinatorOnly })
       expect(decisions).toEqual([
         managed ? 'allow' : 'deny',
         managed ? 'allow' : 'deny',
         managed ? 'allow' : 'deny',
         managed ? 'allow' : 'deny',
         'deny',
+        coordinatorOnly ? 'allow' : 'deny',
+        coordinatorOnly ? 'allow' : 'deny',
         'deny',
+        'deny',
+        'deny',
+        'deny',
+        'allow',
       ])
       expect(run.approve).not.toHaveBeenCalled()
     } finally {

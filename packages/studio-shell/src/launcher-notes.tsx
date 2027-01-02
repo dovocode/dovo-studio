@@ -250,7 +250,7 @@ export function LauncherNotes({
           aria-expanded={templatesOpen}
           onClick={() => setTemplatesOpen((v) => !v)}
         >
-          <FileText size={12} /> Templates
+          <FileText size={12} /> {uiText('Templates')}
         </Button>
         <Button
           size="sm"

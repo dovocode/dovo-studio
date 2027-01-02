@@ -35,6 +35,7 @@ import {
 import { useConversationHistory } from './use-conversation-history'
 import { pipelineCards } from '@dovo/protocol'
 import { ChatMessage } from './chat-message'
+import { hasRichResult } from './rich-result'
 import { TaskEmptyState } from '../../task-creation/task-empty-state'
 import type { LinkTarget } from '@dovo/studio-core/links'
 import { DeferredTurn } from './deferred-turn'
@@ -46,6 +47,8 @@ import { MarkdownExportDialog } from './markdown-export-dialog'
 import { conversationTurnLabel, createConversationTurnKeys } from './conversation-turns'
 import { compactionsByMessage } from './compactions-by-message'
 import { foldSupersededUpdates } from './superseded-updates'
+import { projectDirectorThread, type DirectorUpdate } from '@dovo/studio-core/directors'
+import { DirectorUpdates } from '../../directors/director-update-chip'
 import { useThreadSearch } from './use-thread-search'
 import {
   Fragment,
@@ -154,7 +157,10 @@ export function ChatThread({
   conversationArchivedAt,
   footer,
   emptyState,
+  onOpenUpdate,
 }: {
+  /** Set for the calm view of a Director. Runtime notices become chips that open their subject. */
+  onOpenUpdate?: (update: DirectorUpdate) => void
   task: Pick<
     Task,
     'id' | 'messages' | 'turns' | 'status' | 'queue' | 'compactions' | 'harnessHandoff'
@@ -591,18 +597,59 @@ export function ChatThread({
   const groupsRef = useRef(groups)
   groupsRef.current = groups
   const [openFolds, setOpenFolds] = useState<ReadonlySet<string>>(() => new Set())
-  const rows = useMemo(
+  const calm = onOpenUpdate !== undefined
+  const [revealed, setRevealed] = useState<ReadonlySet<string>>(() => new Set())
+  // A jump to a hidden message leaves it open, so the reader keeps their place.
+  useEffect(() => {
+    const found = [target, jumpTarget].filter((id) => id !== undefined)
+    if (calm && found.some((id) => !revealed.has(id)))
+      setRevealed((current) => new Set([...current, ...found]))
+  }, [calm, target, jumpTarget, revealed])
+  const rich = useMemo(
     () =>
-      foldSupersededBackgroundUpdates === false
-        ? groups.map((group) => ({ kind: 'turn' as const, group }))
-        : foldSupersededUpdates(
-            groups,
-            ({ key, messageIds }) =>
-              openFolds.has(key) ||
-              [target, jumpTarget].some((id) => id !== undefined && messageIds.includes(id)),
-          ),
-    [groups, openFolds, target, jumpTarget, foldSupersededBackgroundUpdates],
+      new Set(
+        calm
+          ? [...activityGroups.byMessage].flatMap(([id, tools]) =>
+              tools.some(hasRichResult) ? [id] : [],
+            )
+          : [],
+      ),
+    [calm, activityGroups],
   )
+  const rows = useMemo(() => {
+    const jumps = [target, jumpTarget].filter((id) => id !== undefined)
+    if (calm)
+      return projectDirectorThread(groups, {
+        revealed: new Set([...revealed, ...jumps]),
+        keep: rich,
+      }).rows
+    return foldSupersededBackgroundUpdates === false
+      ? groups.map((group) => ({ kind: 'turn' as const, group }))
+      : foldSupersededUpdates(
+          groups,
+          ({ key, messageIds }) =>
+            openFolds.has(key) || jumps.some((id) => messageIds.includes(id)),
+        )
+  }, [groups, calm, revealed, rich, openFolds, target, jumpTarget, foldSupersededBackgroundUpdates])
+  // Hidden work can leave a page too short to scroll, and scrolling is what loads earlier pages.
+  useEffect(() => {
+    if (!calm || !active || !connected || !history.hasMore || history.busy || history.error) return
+    const frame = requestAnimationFrame(() => {
+      const root = turnWindow.scrollRoot
+      if (root && root.clientHeight > 0 && root.scrollHeight <= root.clientHeight) loadEarlier()
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [
+    calm,
+    active,
+    connected,
+    history.hasMore,
+    history.busy,
+    history.error,
+    rows,
+    turnWindow,
+    loadEarlier,
+  ])
   // A jump into a fold leaves it open, so the reader keeps their place when the jump ends.
   useEffect(() => {
     const opened = rows.find((row) => row.kind === 'fold' && row.open && !openFolds.has(row.key))
@@ -822,6 +869,7 @@ export function ChatThread({
       actionTask,
       actionsByMessage,
       actionScope,
+      calm,
     }),
     [
       task.id,
@@ -848,6 +896,7 @@ export function ChatThread({
       actionTask,
       actionsByMessage,
       actionScope,
+      calm,
     ],
   )
   const lastViewedIdx = initialLastViewedTurnId
@@ -1277,6 +1326,14 @@ export function ChatThread({
                         }
                       />
                     )
+                  if (row.kind === 'updates')
+                    return (
+                      <DirectorUpdates
+                        key={row.key}
+                        updates={row.updates}
+                        onOpen={(update) => onOpenUpdate?.(update)}
+                      />
+                    )
                   const { group } = row
                   const reveal = group.messages.some(
                     (message) =>
@@ -1329,31 +1386,33 @@ export function ChatThread({
                     action={action}
                   />
                 ))}
-              <TaskActivity
-                taskId={task.id}
-                connected={connected}
-                request={request}
-                tools={activityGroups.unassigned}
-                showReasoning={task.status === 'running'}
-                working={
-                  connected &&
-                  task.status === 'running' &&
-                  !task.messages.some(
-                    (message) =>
-                      message.role === 'assistant' && turns.get(message.id)?.status === 'running',
-                  )
-                }
-                status={
-                  task.status === 'running'
-                    ? 'running'
-                    : task.status === 'failed'
-                      ? 'failed'
-                      : task.status === 'cancelled'
-                        ? 'cancelled'
-                        : 'completed'
-                }
-                error={activity.error}
-              />
+              {!calm && (
+                <TaskActivity
+                  taskId={task.id}
+                  connected={connected}
+                  request={request}
+                  tools={activityGroups.unassigned}
+                  showReasoning={task.status === 'running'}
+                  working={
+                    connected &&
+                    task.status === 'running' &&
+                    !task.messages.some(
+                      (message) =>
+                        message.role === 'assistant' && turns.get(message.id)?.status === 'running',
+                    )
+                  }
+                  status={
+                    task.status === 'running'
+                      ? 'running'
+                      : task.status === 'failed'
+                        ? 'failed'
+                        : task.status === 'cancelled'
+                          ? 'cancelled'
+                          : 'completed'
+                  }
+                  error={activity.error}
+                />
+              )}
               {active && fullTask && !fullTask.replica && (
                 <>
                   <ThreadMcpSignIn taskId={task.id} status={task.status} />
@@ -1436,6 +1495,7 @@ type TurnContent = Pick<
   actionTask?: Task
   actionsByMessage: ReadonlyMap<string, readonly ThreadAction[]>
   actionScope?: number
+  calm: boolean
 }
 
 type ChatTurnSectionProps = {
@@ -1474,6 +1534,7 @@ function sameChatTurnSectionProps(prev: ChatTurnSectionProps, next: ChatTurnSect
     a.pullStatus !== b.pullStatus ||
     a.proofSummary !== b.proofSummary ||
     a.recordedChecks !== b.recordedChecks ||
+    a.calm !== b.calm ||
     a.actionScope !== b.actionScope
   )
     return false
@@ -1551,6 +1612,7 @@ const ChatTurnSection = memo(function ChatTurnSection({
     actionsByMessage,
     actionScope,
     cards,
+    calm,
     ...messageProps
   } = content
   return (
@@ -1633,6 +1695,7 @@ const ChatTurnSection = memo(function ChatTurnSection({
               turn={group.turn}
               startup={group.turn?.status === 'running' ? content.startup : undefined}
               reveal={reveal}
+              calm={calm}
             >
               {render}
             </TurnWork>

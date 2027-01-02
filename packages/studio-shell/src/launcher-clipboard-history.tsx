@@ -1024,7 +1024,7 @@ export function ClipboardInspectorPane({
         <span className="truncate text-right font-medium text-ink-primary">
           {analysis.hostname ? `URL · ${analysis.hostname}` : formatClipLabel(analysis.kind)}
         </span>
-        <span className="text-ink-tertiary">Size</span>
+        <span className="text-ink-tertiary">{uiText('Size')}</span>
         <span className="truncate text-right font-medium tabular-nums text-ink-primary">
           {formatClipSize(analysis)}
         </span>

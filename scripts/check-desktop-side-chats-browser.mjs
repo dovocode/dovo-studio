@@ -153,6 +153,7 @@ mocks['../../dialogs/saved-prompts-dialog'] =
 // The normal approval and question controls, reduced to what attention navigation focuses.
 mocks['../chat/actions/run-controls'] =
   `import {useWorkspace,taskInputVisible} from '@dovo/studio-core';export const RunControls=({task,approvalId,mode='all'})=>{const {snapshot,workspace}=useWorkspace();if(mode==='non-approvals')return null;return <div data-target-approval={approvalId}>{snapshot.approvals.filter(a=>taskInputVisible(workspace.tasks,task.id,a)).map(a=><div key={a.id}><p data-request-kind="approval" data-request-id={a.id} tabIndex={-1}>Permission {a.id}</p><button>Approve in {task.id}</button></div>).reverse()}</div>};`
+mocks['../directors/director-requests'] = 'export const DirectorRequests=()=>null;'
 mocks['../chat/thread/task-questions'] =
   `import {useWorkspace,taskInputVisible} from '@dovo/studio-core';export const TaskQuestions=({taskId,questionId})=>{const {snapshot,workspace}=useWorkspace();const target=snapshot.questions.find(q=>q.id===questionId&&taskInputVisible(workspace.tasks,taskId,q));return target?<div><p data-request-kind="input" data-request-id={target.id} tabIndex={-1}>Question {target.id}</p><textarea aria-label={'Answer in '+taskId}/></div>:null};`
 mocks['../chat/composer/composer-activity'] =

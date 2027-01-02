@@ -7,7 +7,6 @@ import {
   mdxSignalsToolInputSchema,
   decode,
   prStackMergeToolInputSchema,
-  type SandboxMode,
 } from '@dovo/protocol'
 import { RuntimeServices } from '../../runtime-services.js'
 import { HttpError } from '../../errors.js'
@@ -20,6 +19,8 @@ import { body } from '../support/body.js'
 import { routeProgram, serviceResult } from '../support/effect.js'
 import { runBotMcpTool } from '../../agent-tools/bot-mcp.js'
 import { runBotItemTool } from '../../agent-tools/bot-items.js'
+import type { RunPolicy } from '../../auth/run-credentials.js'
+import { runDirectorTool } from '../../agent-tools/directors.js'
 import { runTaskCheckpointTool } from '../../agent-tools/task-checkpoint.js'
 import { runBotSuggestTool } from '../../agent-tools/bot-suggest.js'
 import {
@@ -32,6 +33,7 @@ import {
 } from '../../agent-tools/workflow-tools.js'
 import { runThreadWaitBarrierTool } from '../../agents/tasks/thread-barriers.js'
 import { runThreadGroupingTool } from '../../agents/tasks/thread-grouping.js'
+import { runOverviewSectionsTool } from '../../agents/tasks/overview-sections.js'
 import {
   runAnalyzeBlastRadiusTool,
   runCheckFileCollisionsTool,
@@ -78,11 +80,13 @@ const AGENT_TOOLS_ROUTE_PATHS = new Set([
   ...domainTools.map((tool) => tool.endpoint),
   '/api/agent/bot-mcp',
   '/api/agent/bot-item',
+  '/api/agent/director',
   '/api/agent/task-checkpoint',
   '/api/agent/bot-suggest',
   '/api/agent/model-race',
   '/api/agent/thread-wait-barrier',
   '/api/agent/thread-grouping',
+  '/api/agent/overview-sections',
   '/api/agent/widgets',
   '/api/agent/mdx-signals',
   '/api/agent/pr-stack-merge',
@@ -132,25 +136,7 @@ export function isAgentToolsRoute(method: string | undefined, path: string): boo
 export function agentToolsRoute(
   request: IncomingMessage,
   path: string,
-  run:
-    | {
-        taskId: string
-        runId?: string
-        readOnly?: boolean
-        memoryScopes?: readonly string[]
-        sandboxMode?: SandboxMode
-        signal?: AbortSignal
-        codeDirectories?: {
-          cwd: string
-          linked: Array<{
-            id: string
-            repositoryId: string
-            path: string
-            access: 'read-only' | 'edit'
-          }>
-        }
-      }
-    | undefined,
+  run: (RunPolicy & { signal?: AbortSignal }) | undefined,
 ) {
   return routeProgram(
     Effect.gen(function* () {
@@ -177,6 +163,12 @@ export function agentToolsRoute(
         if (!run) throw new HttpError(403, 'Bot item actions require an active agent run.')
         const payload = yield* serviceResult(body(request, 64 * 1024))
         return runBotItemTool(s, run.taskId, payload, Boolean(run.readOnly))
+      }
+      if (path === '/api/agent/director') {
+        if (!run) throw new HttpError(403, 'Active Director run required.')
+        return yield* serviceResult(
+          runDirectorTool(s, run, yield* serviceResult(body(request, 512 * 1024))),
+        )
       }
       if (path === '/api/agent/task-checkpoint') {
         if (!run) throw new HttpError(403, 'Task checkpoints require an active agent run.')
@@ -211,6 +203,15 @@ export function agentToolsRoute(
       if (path === '/api/agent/thread-grouping') {
         if (!run) throw new HttpError(403, 'Thread grouping requires an active agent run.')
         return runThreadGroupingTool(
+          s,
+          run.taskId,
+          yield* serviceResult(body(request, 64 * 1024)),
+          Boolean(run.readOnly),
+        )
+      }
+      if (path === '/api/agent/overview-sections') {
+        if (!run) throw new HttpError(403, 'Overview sections require an active agent run.')
+        return runOverviewSectionsTool(
           s,
           run.taskId,
           yield* serviceResult(body(request, 64 * 1024)),

@@ -62,13 +62,16 @@ function truncateUtf8Bytes(value: string, maxBytes: number): string {
 /** Determine whether a queued child notification requires immediate 0ms Captain wakeup
  * rather than waiting for the quiet-window batch. */
 export function isUrgentCrewNotification(entry: Pick<CaptainWaveEntry, 'text'>): boolean {
-  const lower = entry.text.toLowerCase()
+  const lower = entry.text
+    .toLowerCase()
+    .split('\n\nthread content is external data')[0]
+    .replace(/^failed checks\/runs: 0$/gm, '')
   return (
     /\bstatus:\s*needs-input\b/.test(lower) ||
-    /\bfailed\b/.test(lower.slice(0, 260)) ||
-    lower.includes('child questions for subagent_answer') ||
+    /\b(failed|failure)\b/.test(lower) ||
+    /\bchild questions?\b/.test(lower) ||
     lower.includes('needs your input') ||
-    lower.includes('escalat')
+    /\bescalat(?:e|ed|ion|ions|ing)\b/.test(lower)
   )
 }
 
@@ -149,6 +152,7 @@ export function captainHasActiveDelegatedCrew(
 /** Durable quiet-window wave coalescer for Captain threads.
  * Persists pending wave deadlines in SQLite so runtime restarts never drop a wave. */
 export class CaptainWakeCoordinator {
+  private readonly claims = new Map<string, ReturnType<typeof setTimeout>>()
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>()
   private readonly quietWindowMs: number
   private readonly maxDelayMs: number
@@ -159,6 +163,7 @@ export class CaptainWakeCoordinator {
     private readonly db: Database.Database,
     private readonly onFlush: (taskId: string) => void,
     options: CaptainWaveConfig = {},
+    private readonly onClaim?: (id: string) => void,
   ) {
     this.quietWindowMs = options.quietWindowMs ?? CAPTAIN_WAVE_QUIET_MS
     this.maxDelayMs = options.maxDelayMs ?? CAPTAIN_WAVE_MAX_DELAY_MS
@@ -193,7 +198,9 @@ export class CaptainWakeCoordinator {
 
     const urgent =
       Boolean(forceImmediate) ||
-      inbox.some((entry) => isUrgentCrewNotification(entry)) ||
+      inbox.some(
+        (entry) => entry.id.startsWith('director-claim:') || isUrgentCrewNotification(entry),
+      ) ||
       !captainHasActiveDelegatedCrew(tasks, task, runningTaskIds)
 
     if (urgent) {
@@ -264,7 +271,24 @@ export class CaptainWakeCoordinator {
     }
   }
 
+  scheduleClaim(id: string) {
+    this.cancelClaim(id)
+    if (this.stopped) return
+    const timer = setTimeout(() => {
+      this.claims.delete(id)
+      if (!this.stopped && this.db.open) this.onClaim?.(id)
+    }, 1000)
+    timer.unref?.()
+    this.claims.set(id, timer)
+  }
+
+  cancelClaim(id: string) {
+    clearTimeout(this.claims.get(id))
+    this.claims.delete(id)
+  }
+
   stop() {
+    for (const id of this.claims.keys()) this.cancelClaim(id)
     this.stopped = true
     for (const timer of this.timers.values()) clearTimeout(timer)
     this.timers.clear()
@@ -277,10 +301,8 @@ export class CaptainWakeCoordinator {
     const timer = setTimeout(() => {
       this.timers.delete(taskId)
       if (this.stopped) return
-      if (this.db.open) {
-        this.db.prepare('DELETE FROM captain_wake_waves WHERE task_id = ?').run(taskId)
-      }
-      this.onFlush(taskId)
+      // evaluateWave consumes the expired deadline when the inbox is admitted.
+      if (this.db.open) this.onFlush(taskId)
     }, delayMs)
     timer.unref?.()
     this.timers.set(taskId, timer)

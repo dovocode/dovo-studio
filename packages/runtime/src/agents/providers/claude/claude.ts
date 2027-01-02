@@ -67,6 +67,22 @@ function contextErrorAssistant(message: SDKMessage) {
 }
 
 function claudeToolDisposition(run: AgentRun, name: string) {
+  if (run.coordinatorOnly && run.tools !== 'none') {
+    if (
+      (name.startsWith('mcp__dovo_task__') &&
+        run.taskId &&
+        run.agent.resources?.mcpServers.some(
+          (server) =>
+            server.enabled &&
+            server.name === 'dovo_task' &&
+            (server.envValues?.DOVO_TASK_ID === run.taskId ||
+              server.headerValues?.['X-Dovo-Task-Id'] === run.taskId),
+        )) ||
+      ['Read', 'Glob', 'Grep', 'ToolSearch', 'AskUserQuestion'].includes(name)
+    )
+      return 'allow'
+    return 'deny'
+  }
   if (
     name === 'AskUserQuestion' ||
     ([
@@ -285,7 +301,7 @@ function claudeOptions(
             action: 'decline',
           }
     },
-    ...(run.tools !== 'none' && run.agent.permission === 'read-only'
+    ...(run.tools !== 'none' && (run.coordinatorOnly || run.agent.permission === 'read-only')
       ? {
           tools: ['Read', 'Glob', 'Grep', 'ToolSearch', 'AskUserQuestion'],
         }

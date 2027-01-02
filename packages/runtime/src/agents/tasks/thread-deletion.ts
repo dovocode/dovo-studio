@@ -1,3 +1,4 @@
+import { removeDirectorLinks } from './director-claims.js'
 import { taskFamilyIds, type TaskSummary } from '@dovo/protocol'
 import { Effect } from 'effect'
 import type { Services } from '../../services.js'
@@ -140,6 +141,7 @@ export function deleteThreadRecords(
         .prepare('DELETE FROM documents WHERE id IN (?,?)')
         .run('race-comparison:' + task.raceId, 'race-pending:' + task.raceId)
   }
+  removeDirectorLinks(s, ids)
   s.captainReceipts.forgetTasks([...ids])
   for (const taskId of ids) {
     s.store.forgetWorktreeHead(taskId)
@@ -147,6 +149,7 @@ export function deleteThreadRecords(
     s.activity.deleteScope(taskId)
     s.agentThread.deleteTask(taskId)
     s.captainWake.clear(taskId)
+    s.captainWake.cancelClaim(taskId)
     s.memory.removeBot(taskId)
     s.memoryReaddGuard.deleteByBot(taskId)
     s.botItems.deleteByBot(taskId)

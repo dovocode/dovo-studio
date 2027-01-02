@@ -3,18 +3,25 @@ import { Pressable, View } from 'react-native'
 import {
   addUnifiedWorkspaceSection,
   applyUnifiedWorkspacePreset,
+  cloneSectionFilter,
   cloneUnifiedWorkspaceSections,
   defaultUnifiedWorkspaceSections,
+  isSectionFilterDraftValid,
   moveUnifiedWorkspaceSection,
   normalizeUnifiedWorkspaceSections,
   removeUnifiedWorkspaceSection,
   sameUnifiedWorkspaceSections,
   statusUnifiedWorkspaceSections,
+  summarizeSectionFilter,
+  unifiedSectionFilterFieldDefs,
   unifiedSectionItemKindLabels,
   unifiedSectionItemKinds,
   unifiedSectionStatusFilterLabels,
   unifiedSectionStatusFilters,
   updateUnifiedWorkspaceSection,
+  type SectionFilterSuggestions,
+  type UnifiedSectionFilter,
+  type UnifiedSectionFilterField,
   type UnifiedSectionItemKind,
   type UnifiedSectionStatusFilter,
   type UnifiedWorkspaceSection,
@@ -31,6 +38,7 @@ import { Action } from '../ui/controls/action'
 import { Choice } from '../ui/controls/choice'
 import { Field } from '../ui/controls/field'
 import { Icon } from '../ui/controls/icon'
+import { SectionFilterEditor } from '../ui/controls/section-filter-editor'
 import { Sheet } from '../ui/layout/sheet'
 import { useTheme } from '../ui/theme'
 
@@ -38,12 +46,14 @@ type SectionDraft = {
   name: string
   kinds: UnifiedSectionItemKind[]
   status: UnifiedSectionStatusFilter
+  filter?: UnifiedSectionFilter
 }
 
 const emptyDraft = (): SectionDraft => ({
   name: '',
   kinds: ['thread'],
   status: 'all',
+  filter: undefined,
 })
 
 function toggleKind(
@@ -57,6 +67,7 @@ function SectionDraftEditor({
   draft,
   nameLabel,
   submitLabel,
+  suggestions,
   onChange,
   onSubmit,
   onCancel,
@@ -64,13 +75,17 @@ function SectionDraftEditor({
   draft: SectionDraft
   nameLabel: string
   submitLabel: string
+  suggestions?: SectionFilterSuggestions<UnifiedSectionFilterField>
   onChange: (next: SectionDraft) => void
   onSubmit: () => void
   onCancel: () => void
 }) {
   const uiText = useInterfaceText()
   const { colors, styles } = useTheme()
-  const valid = draft.name.trim().length > 0 && draft.kinds.length > 0
+  const valid =
+    draft.name.trim().length > 0 &&
+    draft.kinds.length > 0 &&
+    isSectionFilterDraftValid(draft.filter, unifiedSectionFilterFieldDefs)
 
   return (
     <View
@@ -134,6 +149,12 @@ function SectionDraftEditor({
           }
         }}
       />
+      <SectionFilterEditor
+        fields={unifiedSectionFilterFieldDefs}
+        value={draft.filter}
+        suggestions={suggestions}
+        onChange={(filter) => onChange({ ...draft, filter })}
+      />
       <View style={{ flexDirection: 'row', gap: 8 }}>
         <View style={{ flex: 1 }}>
           <Action secondary label={uiText('Cancel')} onPress={onCancel} />
@@ -146,7 +167,13 @@ function SectionDraftEditor({
   )
 }
 
-export function UnifiedSectionsSheet({ onClose }: { onClose: () => void }) {
+export function UnifiedSectionsSheet({
+  onClose,
+  suggestions,
+}: {
+  onClose: () => void
+  suggestions?: SectionFilterSuggestions<UnifiedSectionFilterField>
+}) {
   const uiText = useInterfaceText()
   const { colors, styles } = useTheme()
   const preferences = useMobilePreferences()
@@ -174,8 +201,16 @@ export function UnifiedSectionsSheet({ onClose }: { onClose: () => void }) {
       section.kinds.length === unifiedSectionItemKinds.length
         ? uiText('All types')
         : section.kinds.map((kind) => uiText(unifiedSectionItemKindLabels[kind])).join(', ')
-    if (section.status === 'all') return kindsText
-    return `${kindsText} · ${uiText(unifiedSectionStatusFilterLabels[section.status])}`
+    const parts = [kindsText]
+    if (section.status !== 'all')
+      parts.push(uiText(unifiedSectionStatusFilterLabels[section.status]))
+    const filterSummary = summarizeSectionFilter(
+      section.filter,
+      unifiedSectionFilterFieldDefs,
+      uiText,
+    )
+    if (filterSummary) parts.push(filterSummary)
+    return parts.join(' · ')
   }
 
   return (
@@ -183,7 +218,7 @@ export function UnifiedSectionsSheet({ onClose }: { onClose: () => void }) {
       <View style={{ gap: 14 }}>
         <Text style={styles.muted}>
           {uiText(
-            'Choose how Captains, Threads, Browser pages, and Terminals are grouped. Items appear in the first matching section, empty sections stay hidden, and unmatched active items appear in Other.',
+            'Choose how Directors, Threads, Browser pages, and Terminals are grouped. Items appear in the first matching section, empty sections stay hidden, and unmatched active items appear in Other.',
           )}
         </Text>
 
@@ -255,6 +290,7 @@ export function UnifiedSectionsSheet({ onClose }: { onClose: () => void }) {
                   draft={editDraft}
                   nameLabel={uiText('Edit section name')}
                   submitLabel={uiText('Save')}
+                  suggestions={suggestions}
                   onChange={setEditDraft}
                   onSubmit={() => {
                     save(
@@ -262,6 +298,7 @@ export function UnifiedSectionsSheet({ onClose }: { onClose: () => void }) {
                         name: editDraft.name,
                         kinds: editDraft.kinds,
                         status: editDraft.status,
+                        filter: editDraft.filter,
                       }),
                     )
                     setEditingId(null)
@@ -329,6 +366,7 @@ export function UnifiedSectionsSheet({ onClose }: { onClose: () => void }) {
                           name: section.name,
                           kinds: [...section.kinds],
                           status: section.status,
+                          filter: cloneSectionFilter(section.filter),
                         })
                       }}
                       style={{
@@ -367,12 +405,14 @@ export function UnifiedSectionsSheet({ onClose }: { onClose: () => void }) {
             draft={addDraft}
             nameLabel={uiText('New section name')}
             submitLabel={uiText('Add section')}
+            suggestions={suggestions}
             onChange={setAddDraft}
             onSubmit={() => {
               const next = addUnifiedWorkspaceSection(config, {
                 name: addDraft.name,
                 kinds: addDraft.kinds,
                 status: addDraft.status,
+                filter: addDraft.filter,
               })
               if (next !== config) {
                 save(next)

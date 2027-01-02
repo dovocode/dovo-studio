@@ -27,8 +27,9 @@ import { useSoftwareKeyboard } from '../../shell/use-software-keyboard'
 import { contentColumn } from '../../ui/layout/content-column'
 import {
   createRuntimeClient,
+  directorWorkerClaim,
   generatedTitleSchema,
-  isCaptain,
+  isDirector,
   taskPullLinks,
   nativeFailureKey,
   nativeAgentKey as nativeThreadKey,
@@ -98,6 +99,11 @@ import { LinkedProjects } from './linked-projects'
 import { RenameThread } from './rename-thread'
 import { ThreadNotice } from './thread-notice'
 import { useTaskLifecycle } from './use-task-lifecycle'
+import { listActiveDirectors } from '../directors/director-api'
+import { DirectorSettingsSheet } from '../directors/director-settings-sheet'
+import { DirectorWorkerBar } from '../directors/director-worker-bar'
+import { MoveToDirectorSheet } from '../directors/move-to-director-sheet'
+import { useOptionalTaskListUndo } from '../list/task-list-undo'
 import {
   AccessibilityInfo,
   ActivityIndicator,
@@ -1402,9 +1408,39 @@ function TaskDetailContent({
       onClose={() => setNativeThread(undefined)}
     />
   )
+  const [directorSettingsOpen, setDirectorSettingsOpen] = useState(false)
+  const [moveToDirectorOpen, setMoveToDirectorOpen] = useState(false)
+  const [directorFocusDecisionKey, setDirectorFocusDecisionKey] = useState<string | undefined>(
+    undefined,
+  )
+  const taskListUndo = useOptionalTaskListUndo()
+  const activeDirectorChoices = useMemo(
+    () =>
+      !task.bot && !task.archivedAt && !task.replica && !isDirector(task)
+        ? listActiveDirectors(
+            runtimeRef.current.overviews,
+            new Set([
+              `${runtimeRef.current.snapshot?.runtimeId ?? activeId ?? 'local'}:${task.id}`,
+              ...(activeId ? [`${activeId}:${task.id}`] : []),
+            ]),
+            [
+              {
+                runtimeId:
+                  runtimeRef.current.snapshot?.runtimeId ??
+                  profile?.connection.runtimeId ??
+                  activeId ??
+                  'local',
+                profileId: activeId ?? undefined,
+              },
+            ],
+          )
+        : [],
+    [task, activeId, snapshotRuntimeId, profile?.connection.runtimeId],
+  )
   const sideChatNeedsAttention = useSideChatNeedsAttention(task.id)
   const pinnedAboveChat =
     task.bot?.state === 'paused' ||
+    Boolean(directorWorkerClaim(task)) ||
     parentNavigation ||
     task.sideThread ||
     sideChatNeedsAttention ||
@@ -1495,7 +1531,7 @@ function TaskDetailContent({
           {
             id: 'agents',
             group: 'workspace' as const,
-            label: isCaptain(task) ? uiText('Crew') : uiText('Agents'),
+            label: isDirector(task) ? uiText('Crew') : uiText('Agents'),
             icon: 'agents' as const,
             badge:
               (task.subagents?.length ?? 0) + (task.captain?.attached?.length ?? 0) > 0
@@ -1758,17 +1794,49 @@ function TaskDetailContent({
                       },
                     },
                     ...(copyStudioId ? [{ ...copyStudioId, group: 'Thread', overflow: true }] : []),
-                    ...(!task.bot && !task.archivedAt && lifecycle.captainsSupported
+                    ...(!task.bot &&
+                    !task.archivedAt &&
+                    lifecycle.directorsSupported &&
+                    (isDirector(task) || !directorWorkerClaim(task))
                       ? [
+                          ...(isDirector(task)
+                            ? [
+                                {
+                                  label: uiText('Director settings'),
+                                  group: 'Thread',
+                                  icon: 'settings' as const,
+                                  overflow: true,
+                                  onPress: () => setDirectorSettingsOpen(true),
+                                },
+                              ]
+                            : []),
                           {
-                            label: isCaptain(task)
-                              ? uiText('Stop being a Captain')
-                              : uiText('Make Captain'),
+                            label: isDirector(task)
+                              ? uiText('Stop being a Director')
+                              : uiText('Promote to Director'),
                             group: 'Thread',
                             icon: 'agents' as const,
                             overflow: true,
                             disabled: !lifecycle.enabled || lifecycle.busy,
                             onPress: lifecycle.toggleCaptain,
+                          },
+                        ]
+                      : []),
+                    ...(!task.bot &&
+                    !task.archivedAt &&
+                    !task.replica &&
+                    !isDirector(task) &&
+                    activeDirectorChoices.length > 0
+                      ? [
+                          {
+                            label: activeDirectorChoices.some((d) => d.takeoverSupported)
+                              ? uiText('Move to Director')
+                              : uiText('Watch in Director'),
+                            group: 'Thread',
+                            icon: 'agents' as const,
+                            overflow: true,
+                            disabled: !connected,
+                            onPress: () => setMoveToDirectorOpen(true),
                           },
                         ]
                       : []),
@@ -1954,6 +2022,7 @@ function TaskDetailContent({
           </Text>
         </View>
       )}
+      {!fullChild && !native && !expandedPreview && <DirectorWorkerBar task={task} />}
       {!fullChild && !native && !expandedPreview && parentNavigation}
       {!fullChild && !native && !expandedPreview && task.sideThread && (
         <View style={inspector?.keyboardVisible ? { display: 'none' } : undefined}>
@@ -2126,6 +2195,8 @@ function TaskDetailContent({
                   onStartInBackground={startup?.onStartInBackground}
                   questionId={questionId}
                   secureInputActive={focused && pane === 'chat'}
+                  directorFocusDecisionKey={directorFocusDecisionKey}
+                  onClearDirectorFocusDecision={() => setDirectorFocusDecisionKey(undefined)}
                   floatOverContent
                   renderAbove={(setup, bottomInset) =>
                     renderLoading?.(bottomInset ?? 0) ?? (
@@ -2385,6 +2456,10 @@ function TaskDetailContent({
                     key={task.id}
                     task={task}
                     onOpenChild={openChild}
+                    onSelectDecision={(decisionKeyOrThreadId) => {
+                      setDirectorFocusDecisionKey(decisionKeyOrThreadId)
+                      setPane('chat')
+                    }}
                     onOpenThread={(thread) => {
                       dismissComposerKeyboard()
                       setNativeThread({ ...thread, parentKey: JSON.stringify([activeId, task.id]) })
@@ -2564,6 +2639,30 @@ function TaskDetailContent({
         <ProjectApprovalRules
           repositoryId={task.repositoryId}
           onClose={() => setEditingApprovalRules(false)}
+        />
+      )}
+      {directorSettingsOpen && isDirector(task) && (
+        <DirectorSettingsSheet task={task} onClose={() => setDirectorSettingsOpen(false)} />
+      )}
+      {moveToDirectorOpen && (
+        <MoveToDirectorSheet
+          targets={[
+            {
+              runtimeId:
+                runtimeRef.current.snapshot?.runtimeId ??
+                profile?.connection.runtimeId ??
+                activeId ??
+                'local',
+              profileId: activeId ?? undefined,
+              threadId: task.id,
+              title: task.title,
+              alreadyClaimed: Boolean(directorWorkerClaim(task)),
+            },
+          ]}
+          onCompleted={(undo) => {
+            taskListUndo?.showCustomUndo(undo)
+          }}
+          onClose={() => setMoveToDirectorOpen(false)}
         />
       )}
     </View>

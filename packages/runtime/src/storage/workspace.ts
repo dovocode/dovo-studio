@@ -2103,6 +2103,7 @@ export class WorkspaceStore {
           record.consumedMessageIds !== undefined ||
           record.bot !== undefined ||
           record.captain !== undefined ||
+          record.directorClaim !== undefined ||
           record.threadActions !== undefined ||
           record.workflows !== undefined)
       )

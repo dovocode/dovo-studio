@@ -1,5 +1,9 @@
 import { useEffect, useSyncExternalStore } from 'react'
-import { createQuestionRecovery, runtimeRecoveryScope } from '@dovo/protocol'
+import {
+  createQuestionRecovery,
+  runtimeRecoveryScope,
+  type RuntimeConnection,
+} from '@dovo/protocol'
 import { useWorkspace, type WorkspaceContextValue } from './context'
 import { useWorkspaceSelector } from './selector'
 export const questionRecovery = createQuestionRecovery({
@@ -10,8 +14,10 @@ export const questionRecovery = createQuestionRecovery({
 function selectQuestionRecoveryScope(store: WorkspaceContextValue) {
   return runtimeRecoveryScope(store.connection)
 }
-export function useQuestionRecovery() {
-  const scope = useWorkspaceSelector(selectQuestionRecoveryScope, Object.is, useWorkspace)
+/** Saved answers belong to the computer that asked. Without `owner` that is the active computer. */
+export function useQuestionRecovery(owner?: RuntimeConnection) {
+  const activeScope = useWorkspaceSelector(selectQuestionRecoveryScope, Object.is, useWorkspace)
+  const scope = owner ? runtimeRecoveryScope(owner) : activeScope
   useSyncExternalStore(questionRecovery.subscribe, () => questionRecovery.version(scope))
   useEffect(() => {
     void questionRecovery.load(scope)
