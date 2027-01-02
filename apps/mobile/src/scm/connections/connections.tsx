@@ -23,8 +23,11 @@ import { View } from 'react-native'
 import { AppScrollView as ScrollView } from '../../ui/layout/scroll'
 import { Schema, Effect } from 'effect'
 import {
+  defaultGithubRepositoryFromIdentity,
   forgeLabels,
+  isDefaultGithubCliConnectionId,
   projectDisplayName,
+  selectableForgeConnections,
   forgeProviderSchema,
   forgeConnectionSchema,
   forgeConnectionsSchema,
@@ -116,7 +119,10 @@ function ConnectionsContent() {
     [project, setProject] = useApplicationState<string | null>(null)
   const [loading, setLoading] = useApplicationState(false)
   const projects = snapshot?.workspace.repositories.filter((repo) => !repo.kind) ?? []
-  const automaticProjects = projects.filter((repo) => !repo.forge)
+  const defaultGithubSupported = snapshot?.defaultGithubCliBindingSupported === true
+  const automaticProjects = projects.filter(
+    (repo) => !repo.forge || isDefaultGithubCliConnectionId(repo.forge.connectionId),
+  )
   useEffect(() => {
     let active = true
     let received = false
@@ -305,7 +311,7 @@ function ConnectionsContent() {
           <Action
             secondary
             label={uiText('Clone a project')}
-            disabled={!connected || !connections.length}
+            disabled={!connected || (!defaultGithubSupported && !connections.length)}
             onPress={() => setProject('new')}
           />
         </View>
@@ -318,7 +324,13 @@ function ConnectionsContent() {
                 title={projectDisplayName(repo)}
                 subtitle={
                   repo.forge
-                    ? `${connections.find((connection) => connection.id === repo.forge?.connectionId)?.name ?? uiText('Account')} · ${repo.forge.repository}`
+                    ? `${
+                        isDefaultGithubCliConnectionId(repo.forge.connectionId)
+                          ? uiText('Default GitHub CLI')
+                          : (connections.find(
+                              (connection) => connection.id === repo.forge?.connectionId,
+                            )?.name ?? uiText('Account'))
+                      } · ${repo.forge.repository}`
                     : uiText('Automatic GitHub connection')
                 }
                 icon="folder"
@@ -327,6 +339,7 @@ function ConnectionsContent() {
                 last={index === projects.length - 1}
               />
               {(!repo.forge ||
+                isDefaultGithubCliConnectionId(repo.forge.connectionId) ||
                 connections.find((connection) => connection.id === repo.forge?.connectionId)
                   ?.provider === 'github') && (
                 <GithubConnectionStatus
@@ -789,10 +802,18 @@ function ProjectConnection({
 
   const { snapshot, connected, readEffect, callEffect } = useRuntime()
   const project = snapshot?.workspace.repositories.find((repo) => repo.id === projectId)
-  const [connectionId, setConnection] = useApplicationState(
-      project?.forge?.connectionId ?? connections[0]?.id ?? '',
-    ),
-    [repository, setRepository] = useApplicationState(project?.forge?.repository ?? '')
+  const defaultGithubSupported = snapshot?.defaultGithubCliBindingSupported === true
+  const selectableConnections = selectableForgeConnections(connections, {
+    includeDefaultGithubCli: defaultGithubSupported,
+    selectedConnectionId: project?.forge?.connectionId,
+  })
+  const defaultGithubRepo = defaultGithubRepositoryFromIdentity(project?.gitIdentity)
+  const initialConnectionId = project?.forge?.connectionId ?? selectableConnections[0]?.id ?? ''
+  const [connectionId, setConnection] = useApplicationState(initialConnectionId),
+    [repository, setRepository] = useApplicationState(
+      project?.forge?.repository ??
+        (isDefaultGithubCliConnectionId(initialConnectionId) ? defaultGithubRepo : ''),
+    )
   const [directory, setDirectory] = useApplicationState(''),
     [customName, setName] = useApplicationState<string | null>(null),
     [browsing, setBrowsing] = useApplicationState(false),
@@ -932,12 +953,14 @@ function ProjectConnection({
               setChoices([])
               setPage(1)
               setMore(false)
-              setRepository('')
+              setRepository(isDefaultGithubCliConnectionId(id) ? defaultGithubRepo : '')
             }}
             disabled={busy}
-            items={connections.map((connection) => ({
+            items={selectableConnections.map((connection) => ({
               id: connection.id,
-              name: connection.name,
+              name: isDefaultGithubCliConnectionId(connection.id)
+                ? uiText('Default GitHub CLI')
+                : connection.name,
             }))}
           />
           <Field
@@ -947,12 +970,12 @@ function ProjectConnection({
             editable={!busy}
             autoCorrect={false}
             placeholder={
-              connections.find((connection) => connection.id === connectionId)?.provider ===
-              'azure-devops'
+              selectableConnections.find((connection) => connection.id === connectionId)
+                ?.provider === 'azure-devops'
                 ? uiText('project/repository')
                 : ['gitlab'].includes(
-                      connections.find((connection) => connection.id === connectionId)?.provider ??
-                        '',
+                      selectableConnections.find((connection) => connection.id === connectionId)
+                        ?.provider ?? '',
                     )
                   ? uiText('group/subgroup/project')
                   : uiText('owner/repository')

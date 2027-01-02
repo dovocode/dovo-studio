@@ -25,6 +25,7 @@ import {
   forgeConnectionsSchema,
   forgeLabels,
   forgeProviderSchema,
+  isDefaultGithubCliConnectionId,
   responses,
   useWorkspace,
   type ForgeConnection,
@@ -622,7 +623,10 @@ function ConnectionsContent({
   const [busy, setBusy] = useApplicationState(false)
   const [failure, setFailure] = useApplicationState('')
   const running = useRef(false)
-  const automaticProjects = workspace.repositories.filter((repo) => !repo.forge && !repo.kind)
+  const automaticProjects = workspace.repositories.filter(
+    (repo) =>
+      !repo.kind && (!repo.forge || isDefaultGithubCliConnectionId(repo.forge.connectionId)),
+  )
   if (editing)
     return (
       <ConnectionForm
@@ -667,9 +671,13 @@ function ConnectionsContent({
                       className="grid gap-1.5 py-2.5 first:pt-0 last:pb-0"
                       aria-label={`Automatic connection for ${repo.name}`}
                     >
-                      <p className="break-words text-xs font-medium">{repo.name}</p>
+                      <p className="break-words text-xs font-medium">
+                        {repo.name}
+                        {repo.forge?.repository ? ` · ${repo.forge.repository}` : ''}
+                      </p>
                       <GithubConnectionStatus
-                        key={`${repo.id}:${repo.path}`}
+                        key={`${repo.id}:${repo.path}:${repo.forge?.connectionId ?? ''}:${repo.forge?.repository ?? ''}`}
+                        connectionId={repo.forge?.connectionId}
                         repositoryId={repo.id}
                       />
                     </div>

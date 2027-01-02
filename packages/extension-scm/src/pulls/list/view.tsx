@@ -8,6 +8,9 @@ import { SearchField } from '@dovo/studio-ui/search-field'
 import {
   uniquePulls,
   forgePullTarget,
+  groupPullOverviewItems,
+  normalizePullOverviewSections,
+  pullIsReadyToMerge,
   pullRepositoryIdentity,
   pullRepositoryKey,
   pullLabelChoices,
@@ -19,15 +22,26 @@ import {
 import { AddPullsToThread } from './add-to-thread'
 import { useApplicationState } from '@dovo/studio-core/state'
 import { useEffect, useLayoutEffect, useRef } from 'react'
-import { ChevronRight, Plug, Plus, RefreshCw, SlidersHorizontal, X } from 'lucide-react'
+import {
+  ChevronDown,
+  ChevronRight,
+  Pin,
+  Plug,
+  Plus,
+  RefreshCw,
+  SlidersHorizontal,
+  X,
+} from 'lucide-react'
 import {
   comparePulls,
   matchesPull,
+  matchingUrlPullConnections,
   pullNeedsAttention,
   pullChecks,
   useAppPreferences,
   updateAppPreferences,
   useStudioHost,
+  useWorkspace,
   WorkspaceRuntimeScope,
   repositorySourceKey,
   type WorkspaceContextValue,
@@ -51,6 +65,7 @@ import {
 } from '@dovo/studio-ui'
 import { usePulls } from './use-pulls'
 import { PullRow } from './row'
+import { PullSectionsDialog } from './pull-sections-dialog'
 import { usePullIntentPrefetch } from './intent-prefetch'
 import { PullDetail } from '../detail/detail'
 import { CreatePull } from './create'
@@ -93,17 +108,8 @@ export function toggleAuthorFilter(query: string, author: string): string {
 export function pullMatchesQuickPreset(pull: PullSummary, preset: PullQuickPreset): boolean {
   if (preset === 'all') return true
   if (pull.state !== 'open' || pull.draft) return false
-  const checks = pullChecks(pull)
+  if (preset === 'ready-to-merge') return pullIsReadyToMerge(pull)
   const review = (pull.reviewDecision ?? '').toUpperCase()
-  const hasConflict = (pull.statusError ?? '').toLowerCase().includes('conflict')
-  if (preset === 'ready-to-merge') {
-    return (
-      checks.tone === 'positive' &&
-      !hasConflict &&
-      review !== 'CHANGES_REQUESTED' &&
-      review !== 'REVIEW_REQUIRED'
-    )
-  }
   return pull.viewerReviewRequested === true || review === 'CHANGES_REQUESTED'
 }
 type PullRuntimeSummary = {
@@ -148,7 +154,27 @@ export default function PullRequestsView({ entityId, pullTarget, navigationKey }
     samePullListRuntimes,
   )
   // This is a merged collection, independent of the computer selected for task execution.
-  const { pullProjectVisibility } = useAppPreferences()
+  const {
+    pullProjectVisibility,
+    pullOverviewSections,
+    pinnedPullUrls = [],
+    collapsedPullSections = [],
+  } = useAppPreferences()
+  const pullSectionsConfig = normalizePullOverviewSections(pullOverviewSections)
+  const pinnedPullSet = new Set(pinnedPullUrls)
+  const collapsedPullSectionSet = new Set(collapsedPullSections)
+  const togglePinPull = (url: string) => {
+    const next = pinnedPullSet.has(url)
+      ? pinnedPullUrls.filter((entry) => entry !== url)
+      : [...pinnedPullUrls, url]
+    updateAppPreferences({ pinnedPullUrls: next })
+  }
+  const togglePullSection = (id: string) => {
+    const next = collapsedPullSectionSet.has(id)
+      ? collapsedPullSections.filter((entry) => entry !== id)
+      : [...collapsedPullSections, id]
+    updateAppPreferences({ collapsedPullSections: next })
+  }
   const listKey = 'merged-pulls'
   const retainSelection = pullTarget !== null
   const [repositoryId, setRepository] = useRetainedPullState(
@@ -457,6 +483,13 @@ export default function PullRequestsView({ entityId, pullTarget, navigationKey }
   }, [listScrollKey, rowCount, hasDetail, sidebarVisible])
   const urlRuntimeId = urlOwnerId
   const rowKey = (pull: (typeof pulls)[number]) => JSON.stringify([pull.source.key, pull.number])
+  const pullSections = groupPullOverviewItems(pulls, pullSectionsConfig, (pull) => ({
+    pull,
+    pinned: pinnedPullSet.has(pull.url),
+  }))
+  const visibleOrderedPulls = pullSections.flatMap((section) =>
+    collapsedPullSectionSet.has(section.id) ? [] : section.items,
+  )
   const requestedReviews = new Set(
     pulls
       .filter((pull) => pull.state === 'open' && !pull.draft && pull.viewerReviewRequested)
@@ -471,10 +504,14 @@ export default function PullRequestsView({ entityId, pullTarget, navigationKey }
       )
       selectionAnchor.current = key
     } else if (event.shiftKey && selectionAnchor.current) {
-      const start = pulls.findIndex((item) => rowKey(item) === selectionAnchor.current)
-      const end = pulls.indexOf(pull)
-      if (start >= 0)
-        setMarked(pulls.slice(Math.min(start, end), Math.max(start, end) + 1).map(rowKey))
+      const start = visibleOrderedPulls.findIndex(
+        (item) => rowKey(item) === selectionAnchor.current,
+      )
+      const end = visibleOrderedPulls.indexOf(pull)
+      if (start >= 0 && end >= 0)
+        setMarked(
+          visibleOrderedPulls.slice(Math.min(start, end), Math.max(start, end) + 1).map(rowKey),
+        )
     } else {
       setMarked([])
       selectionAnchor.current = key
@@ -549,6 +586,7 @@ export default function PullRequestsView({ entityId, pullTarget, navigationKey }
             className={`@container/pr-list flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden ${hasDetail ? 'studio-overview-pane studio-embedded-list' : 'studio-page-pane studio-page-surface'}`}
           >
             <PageHeader title={uiText('Pull requests')} embedded={hasDetail}>
+              <PullSectionsDialog />
               <Button
                 size="icon"
                 variant="ghost"
@@ -1146,11 +1184,7 @@ export default function PullRequestsView({ entityId, pullTarget, navigationKey }
                   )}
                   {!!pulls.length && (
                     <div
-                      className={
-                        hasDetail
-                          ? 'space-y-0.5'
-                          : 'divide-y divide-border-hairline border-y border-border-hairline'
-                      }
+                      className={hasDetail ? 'space-y-1.5' : 'space-y-3'}
                       onKeyDown={(event) => {
                         if (event.nativeEvent.isComposing) return
                         const target = event.target as HTMLElement | null
@@ -1192,7 +1226,7 @@ export default function PullRequestsView({ entityId, pullTarget, navigationKey }
                           return
                         }
                         if (event.key === 'x' && currentIndex >= 0) {
-                          const pull = pulls[currentIndex]
+                          const pull = visibleOrderedPulls[currentIndex]
                           if (!pull) return
                           event.preventDefault()
                           const key = rowKey(pull)
@@ -1205,60 +1239,122 @@ export default function PullRequestsView({ entityId, pullTarget, navigationKey }
                           return
                         }
                         if (event.key === 'Enter' && currentIndex >= 0 && !activeButton) {
-                          const pull = pulls[currentIndex]
+                          const pull = visibleOrderedPulls[currentIndex]
                           if (!pull) return
                           event.preventDefault()
                           open(pull.source, pull.number)
                         }
                       }}
                     >
-                      {pulls.map((p) => (
-                        <PullRow
-                          key={JSON.stringify([p.source.key, p.number])}
-                          pull={p}
-                          compact={hasDetail}
-                          repository={`${p.repositoryName} · ${p.source.runtimeName}${p.source.connected ? '' : ' · Offline'}`}
-                          selected={
-                            marked.includes(rowKey(p)) ||
-                            (selected?.source.key === p.source.key && selected.number === p.number)
-                          }
-                          onAddToThread={() => addSelection(p)}
-                          onFilterAuthor={(author) => {
-                            setMarked([])
-                            setSearch((current) => toggleAuthorFilter(current, author))
-                          }}
-                          selectionCount={marked.includes(rowKey(p)) ? marked.length : 1}
-                          onClick={(event) => selectRow(p, event)}
-                          onSelect={() => open(p.source, p.number)}
-                          showReviewActionColumn={requestedReviews.size > 0 || hasFailedChecks}
-                          onReviewChanges={
-                            requestedReviews.has(rowKey(p))
-                              ? () => open(p.source, p.number, undefined, false, { tab: 'changes' })
-                              : undefined
-                          }
-                          onFailedChecks={
-                            pullChecks(p).tone === 'danger'
-                              ? () => open(p.source, p.number, undefined, false, { tab: 'checks' })
-                              : undefined
-                          }
-                          onOpenAgentReview={
-                            runtimes.some(
-                              (runtime) =>
-                                runtime.profile.id === p.source.runtimeId &&
-                                runtime.codeReviewsEnabled,
-                            )
-                              ? (intent) =>
-                                  open(p.source, p.number, undefined, false, {
-                                    tab: 'review',
-                                    intent,
-                                  })
-                              : undefined
-                          }
-                          onIntent={(resting) =>
-                            intent(resting ? { source: p.source, number: p.number } : null)
-                          }
-                        />
-                      ))}
+                      {pullSections.map((section) => {
+                        const collapsed = collapsedPullSectionSet.has(section.id)
+                        return (
+                          <details
+                            key={section.id}
+                            className="group studio-list-section studio-pull-section"
+                            data-section={section.id}
+                            data-section-status={section.status}
+                            open={!collapsed}
+                          >
+                            <summary
+                              className="studio-list-section-header"
+                              onClick={(event) => {
+                                event.preventDefault()
+                                togglePullSection(section.id)
+                              }}
+                            >
+                              <ChevronDown
+                                size={11}
+                                className="studio-list-section-chevron"
+                                aria-hidden="true"
+                              />
+                              {section.isPinnedSection ? (
+                                <Pin
+                                  size={11}
+                                  className="shrink-0 text-primary"
+                                  aria-hidden="true"
+                                />
+                              ) : (
+                                <span className="studio-thread-section-dot" aria-hidden="true" />
+                              )}
+                              <span className="min-w-0 truncate">{uiText(section.name)}</span>
+                              <span className="tabular-nums opacity-60">
+                                {section.items.length}
+                              </span>
+                            </summary>
+                            {!collapsed && (
+                              <div
+                                className={
+                                  hasDetail
+                                    ? 'space-y-0.5 pt-1'
+                                    : 'mt-1 divide-y divide-border-hairline border-y border-border-hairline'
+                                }
+                              >
+                                {section.items.map((p) => (
+                                  <PullRow
+                                    key={JSON.stringify([p.source.key, p.number])}
+                                    pull={p}
+                                    compact={hasDetail}
+                                    pinned={pinnedPullSet.has(p.url)}
+                                    onTogglePin={() => togglePinPull(p.url)}
+                                    repository={`${p.repositoryName} · ${p.source.runtimeName}${p.source.connected ? '' : ' · Offline'}`}
+                                    selected={
+                                      marked.includes(rowKey(p)) ||
+                                      (selected?.source.key === p.source.key &&
+                                        selected.number === p.number)
+                                    }
+                                    onAddToThread={() => addSelection(p)}
+                                    onFilterAuthor={(author) => {
+                                      setMarked([])
+                                      setSearch((current) => toggleAuthorFilter(current, author))
+                                    }}
+                                    selectionCount={marked.includes(rowKey(p)) ? marked.length : 1}
+                                    onClick={(event) => selectRow(p, event)}
+                                    onSelect={() => open(p.source, p.number)}
+                                    showReviewActionColumn={
+                                      requestedReviews.size > 0 || hasFailedChecks
+                                    }
+                                    onReviewChanges={
+                                      requestedReviews.has(rowKey(p))
+                                        ? () =>
+                                            open(p.source, p.number, undefined, false, {
+                                              tab: 'changes',
+                                            })
+                                        : undefined
+                                    }
+                                    onFailedChecks={
+                                      pullChecks(p).tone === 'danger'
+                                        ? () =>
+                                            open(p.source, p.number, undefined, false, {
+                                              tab: 'checks',
+                                            })
+                                        : undefined
+                                    }
+                                    onOpenAgentReview={
+                                      runtimes.some(
+                                        (runtime) =>
+                                          runtime.profile.id === p.source.runtimeId &&
+                                          runtime.codeReviewsEnabled,
+                                      )
+                                        ? (intent) =>
+                                            open(p.source, p.number, undefined, false, {
+                                              tab: 'review',
+                                              intent,
+                                            })
+                                        : undefined
+                                    }
+                                    onIntent={(resting) =>
+                                      intent(
+                                        resting ? { source: p.source, number: p.number } : null,
+                                      )
+                                    }
+                                  />
+                                ))}
+                              </div>
+                            )}
+                          </details>
+                        )
+                      })}
                       {prefetch}
                     </div>
                   )}
@@ -1486,15 +1582,13 @@ export default function PullRequestsView({ entityId, pullTarget, navigationKey }
 }
 
 function UrlPullDetail({ target, onBack }: { target: StudioPullTarget; onBack: () => void }) {
+  const { snapshot } = useWorkspace()
   const { connections } = useForgeConnections()
   const host = useStudioHost()
   const url = target.url ?? ''
-  const matching = connections.filter((connection) => {
-    try {
-      return new URL(connection.baseUrl).host === new URL(url).host
-    } catch {
-      return false
-    }
+  const matching = matchingUrlPullConnections(url, connections, {
+    includeDefaultGithubCli: snapshot?.defaultGithubCliBindingSupported === true,
+    selectedConnectionId: target.connectionId,
   })
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">

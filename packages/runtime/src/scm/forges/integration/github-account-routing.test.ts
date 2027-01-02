@@ -263,3 +263,121 @@ it('rechecks destination immediately before a budget-queued GitHub mutation disp
   await Promise.all(reading)
   expect(writes).not.toHaveBeenCalled()
 })
+
+it('routes projects and PR URLs bound to the built-in default GitHub CLI profile alongside saved GitHub connections', async () => {
+  const { DEFAULT_GITHUB_CLI_CONNECTION_ID, DEFAULT_GITHUB_CLI_CONNECTION_REVISION } =
+    await import('@dovo/protocol')
+  const project = await fixture()
+  cleanup.push(project.cleanup)
+  const gh = join(project.directory, 'fixture-default-gh.cjs')
+  await writeFile(
+    gh,
+    `#!/usr/bin/env node
+const args = process.argv.slice(2);
+const userIndex = args.indexOf('--user');
+const login = process.env.GH_ACCOUNT || (userIndex >= 0 ? args[userIndex + 1] : 'default-user');
+if (args[0] === 'auth' && args[1] === 'token') {
+  process.stdout.write('fixture-token-' + login);
+} else process.exit(8);
+`,
+    { mode: 0o700 },
+  )
+  vi.spyOn(GithubTransport.prototype, 'send').mockImplementation(async (request, token) => {
+    const login = token.replace(/^fixture-token-/, '')
+    if (request.path === 'user')
+      return JSON.stringify({
+        id: login === 'default-user' ? 10 : login === 'work-a' ? 11 : 12,
+        login,
+      })
+    if (request.path.startsWith('user/repos'))
+      return JSON.stringify([
+        {
+          id: 99,
+          name: 'app',
+          full_name: `${login}/app`,
+          html_url: `https://github.com/${login}/app`,
+          clone_url: `https://github.com/${login}/app.git`,
+          default_branch: 'main',
+        },
+      ])
+    throw new Error(`Unexpected GitHub request ${request.path}`)
+  })
+  const runtime = await startRuntime({
+    databasePath: ':memory:',
+    ownerToken: 'github-default-cli-owner-token-with-32-characters',
+    port: 0,
+  })
+  cleanup.push(() => runtime.close())
+  const s = runtime.services
+  s.commands.save({ ...s.commands.get(), gh })
+  s.forges.save({
+    name: 'Work A',
+    provider: 'github',
+    baseUrl: 'https://github.com',
+    credential: 'gh',
+    cliProfile: 'work-a',
+  })
+  s.forges.save({
+    name: 'Work B',
+    provider: 'github',
+    baseUrl: 'https://github.com',
+    credential: 'gh-wrapper',
+    cliEnv: { GH_ACCOUNT: 'work-b' },
+  })
+  const repoPath = await realpath(project.directory)
+  project.workspace.repositories = [
+    {
+      ...project.workspace.repositories[0]!,
+      path: repoPath,
+      forge: {
+        connectionId: DEFAULT_GITHUB_CLI_CONNECTION_ID,
+        repository: 'default-user/app',
+        revision: DEFAULT_GITHUB_CLI_CONNECTION_REVISION,
+      },
+    },
+  ]
+  s.store.update(() => project.workspace)
+
+  const { runtimeSnapshot } = await import('../../../http/support/runtime-snapshot.js')
+  const { Effect } = await import('effect')
+  const snapshot = await Effect.runPromise(runtimeSnapshot(s, { id: 'owner', owner: true }))
+  expect(snapshot.defaultGithubCliBindingSupported).toBe(true)
+  expect(snapshot.workspace.repositories.find((repo) => !repo.kind)?.pullIdentity).toBe(
+    'github.com/default-user/app',
+  )
+
+  const scope = await s.pulls.sourceContext(repoPath)
+  expect(scope.connection?.id).toBe(DEFAULT_GITHUB_CLI_CONNECTION_ID)
+  expect(scope.viewerLogin).toBe('default-user')
+
+  const listed = await s.pulls
+    .adapter(DEFAULT_GITHUB_CLI_CONNECTION_ID, 'default-user/app', repoPath)
+    .repositories(1)
+  expect(listed.repositories[0]?.fullName).toBe('default-user/app')
+
+  const explicitUrlScope = await s.pulls
+    .urlTarget('https://github.com/other/repo/pull/9', DEFAULT_GITHUB_CLI_CONNECTION_ID)
+    .sourceContext()
+  expect(explicitUrlScope.connection?.id).toBe(DEFAULT_GITHUB_CLI_CONNECTION_ID)
+  expect(explicitUrlScope.viewerLogin).toBe('default-user')
+
+  const boundProjectUrlScope = await s.pulls
+    .urlTarget('https://github.com/default-user/app/pull/4')
+    .sourceContext()
+  expect(boundProjectUrlScope.connection?.id).toBe(DEFAULT_GITHUB_CLI_CONNECTION_ID)
+  expect(boundProjectUrlScope.viewerLogin).toBe('default-user')
+
+  s.forges.save({
+    name: 'Enterprise',
+    provider: 'github',
+    baseUrl: 'https://github.enterprise.example',
+    credential: 'token',
+    token: 'enterprise-token',
+  })
+  expect(() =>
+    s.pulls.urlTarget(
+      'https://github.enterprise.example/org/repo/pull/1',
+      DEFAULT_GITHUB_CLI_CONNECTION_ID,
+    ),
+  ).toThrow('Choose a GitHub account configured for this host.')
+})

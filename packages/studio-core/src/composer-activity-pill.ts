@@ -3,6 +3,7 @@ export type ComposerPillKind =
   | 'secure-input'
   | 'approval'
   | 'plan'
+  | 'crew'
   | 'status'
   | 'checklist'
   | 'queue'
@@ -45,6 +46,14 @@ export interface ComposerPillInput {
     readonly stepCount: number
     readonly label?: string
   } | null
+  readonly crew?: {
+    readonly id: string
+    readonly running: number
+    readonly needsInput: number
+    readonly total: number
+    readonly label?: string
+    readonly detail?: string
+  } | null
   readonly status?: {
     readonly id: string
     readonly label: string
@@ -86,7 +95,13 @@ export interface ComposerPillModel {
   readonly wide: boolean
 }
 
-const WIDE_KINDS = new Set<ComposerPillKind>(['question', 'secure-input', 'approval', 'plan'])
+const WIDE_KINDS = new Set<ComposerPillKind>([
+  'question',
+  'secure-input',
+  'approval',
+  'plan',
+  'crew',
+])
 
 /**
  * Pure priority reducer for the floating composer activity pill.
@@ -158,6 +173,32 @@ export function buildComposerPillModel(input: ComposerPillInput): ComposerPillMo
       expandable: true,
       autoExpand: true,
       closesOnOutsidePress: false,
+    })
+  }
+
+  if (input.crew && (input.crew.needsInput > 0 || input.crew.running > 0 || input.crew.total > 0)) {
+    const badge =
+      input.crew.needsInput > 0
+        ? String(input.crew.needsInput)
+        : input.crew.running > 0
+          ? `${input.crew.running}/${input.crew.total}`
+          : String(input.crew.total)
+    entries.push({
+      kind: 'crew',
+      id: `crew:${input.crew.id}`,
+      label:
+        input.crew.label ??
+        (input.crew.needsInput > 0
+          ? 'Crew needs input'
+          : input.crew.running > 0
+            ? 'Crew working'
+            : 'Crew'),
+      badge,
+      detail: input.crew.detail,
+      tone: input.crew.needsInput > 0 ? 'warning' : 'accent',
+      expandable: true,
+      autoExpand: input.crew.needsInput > 0,
+      closesOnOutsidePress: input.crew.needsInput === 0,
     })
   }
 

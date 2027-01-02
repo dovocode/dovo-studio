@@ -7,6 +7,8 @@ import { Dashboards } from './dashboards/dashboards.js'
 import { BriefStore } from './storage/briefs.js'
 import { BriefGitReader } from './briefs/git-reader.js'
 import { BriefService } from './briefs/brief-service.js'
+import { CaptainReceiptStore } from './storage/captain-receipts.js'
+import { CaptainWakeCoordinator } from './agents/tasks/captain-wake.js'
 import { runClientEffect } from '@dovo/client-runtime'
 import { forgeWorkOptionsSchema, forgeWorkResultSchema, SCRATCH_PROJECT_ID } from '@dovo/protocol'
 import { QueueTemplates } from './agents/tasks/queue-templates.js'
@@ -1274,6 +1276,36 @@ export function createServices(
     },
   )
   tasks.setBriefs(briefs)
+  const captainReceipts = new CaptainReceiptStore(db)
+  tasks.setCaptainReceipts(captainReceipts)
+  const captainWake = new CaptainWakeCoordinator(db, () => {
+    if (!db.open || services.acpController.signal.aborted) return
+    tasks.resumeSubagentInbox()
+  })
+  tasks.setCaptainWake(captainWake, secretScrubber)
+  tasks.setCaptainMissionGate((task) => {
+    const programId = task.captain?.missionProgramId
+    if (!programId) return { allow: true }
+    try {
+      const outcome = missions.run(
+        services,
+        {
+          action: 'check_gate',
+          programId,
+          gateAction: 'autonomous_step',
+          estimatedSpendUsd: 0,
+        },
+        task.repositoryId,
+        { reserve: true },
+      )
+      if ('decision' in outcome && outcome.decision !== 'allow') {
+        return { allow: false, reason: outcome.reason ?? outcome.decision }
+      }
+      return { allow: true }
+    } catch (error) {
+      return { allow: false, reason: errorMessage(error) }
+    }
+  })
   let knownRepoIds = new Set(store.get().repositories.map((repo) => repo.id))
   store.onCommitted(() => {
     const currentIds = new Set(store.get().repositories.map((repo) => repo.id))
@@ -1879,6 +1911,8 @@ export function createServices(
     mcpApps,
     dashboards: new Dashboards(db, mcpApps, store, dataDirectory),
     briefs,
+    captainReceipts,
+    captainWake,
     queueTemplates: new QueueTemplates(db),
     harnessPlugins,
     studioExtensions: new StudioExtensions(
@@ -2347,6 +2381,8 @@ export function createServices(
   })
   // Deliver any completion watches that remained `watching` across a host restart.
   queueMicrotask(evaluateCompletionWatches)
+  queueMicrotask(() => captainWake.restorePendingTimers())
+  services.acpController.signal.addEventListener('abort', () => captainWake.stop(), { once: true })
   return services
 }
 export interface Services {
@@ -2400,6 +2436,8 @@ export interface Services {
   mcpApps: McpApps
   dashboards: Dashboards
   briefs: BriefService
+  captainReceipts: CaptainReceiptStore
+  captainWake: CaptainWakeCoordinator
   studioExtensions: StudioExtensions
   harnessPlugins: HarnessPlugins
   instanceId: string

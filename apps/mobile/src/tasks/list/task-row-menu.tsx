@@ -1,6 +1,6 @@
 import { useRef } from 'react'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { isSnoozed, latestCompletedTaskTurn, type Task } from '@dovo/protocol'
+import { isCaptain, isSnoozed, latestCompletedTaskTurn, type Task } from '@dovo/protocol'
 import { Action } from '../../ui/controls/action'
 import { Sheet, type SheetHandle } from '../../ui/layout/sheet'
 import { useCopyThreadStudioId } from '../detail/copy-thread-studio-id'
@@ -76,6 +76,14 @@ export function TaskRowMenu({
             disabled={unavailable}
             onPress={() => dismiss(actions.togglePinned)}
           />
+          {!task.bot && !task.archivedAt && actions.captainsSupported && (
+            <Action
+              secondary
+              label={isCaptain(task) ? uiText('Stop being a Captain') : uiText('Make Captain')}
+              disabled={unavailable}
+              onPress={() => dismiss(actions.toggleCaptain)}
+            />
+          )}
           {!task.bot && !task.archivedAt && (
             <Action
               secondary

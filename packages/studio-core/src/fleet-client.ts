@@ -111,7 +111,12 @@ export const fleetRoutes = {
 } as const satisfies Record<
   Exclude<
     FleetFeature,
-    'extensions-v2' | 'proof-carrying-protocols' | 'sovereign-app-runner' | 'peer-sync'
+    | 'extensions-v2'
+    | 'proof-carrying-protocols'
+    | 'sovereign-app-runner'
+    | 'peer-sync'
+    | 'captains'
+    | 'captain-attach'
   >,
   string
 >

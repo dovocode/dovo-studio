@@ -10,6 +10,7 @@ import {
 } from '../shared/schema.js'
 import { attachmentIdsSchema } from '../shared/attachments.js'
 import { messageCitationsSchema, replyToReferenceSchema } from '../conversation/citations.js'
+import { captainStartIntentSchema } from './captain-schema.js'
 import { taskSchema, turnSettingsKey, turnSettingsSchema, type Task } from '../workspace.js'
 
 /** Bind an immediate send to the exact queued input the user reviewed. */
@@ -197,18 +198,21 @@ export const taskMessageSchema = refine(
       /** The unsent local draft this message starts, on runtimes with `threadStartSupported`.
        * Attachments upload to an existing thread, so their drafts are still created first. */
       createTask: Schema.optional(taskSchema),
+      /** Optional atomic Captain start intent stamped server-side only when creating the draft. */
+      captain: Schema.optional(captainStartIntentSchema),
     }),
     (input) => !!input.text || !!input.attachmentIds.length,
     'Add a message or attachment',
   ),
   (input) =>
-    !input.createTask ||
-    (input.createTask.id === input.id &&
-      startsCleanDraft(input.createTask) &&
-      !input.attachmentIds.length &&
-      !input.runId &&
-      !input.sendNow &&
-      input.resumeStoppedChild === undefined),
+    (!input.captain || Boolean(input.createTask)) &&
+    (!input.createTask ||
+      (input.createTask.id === input.id &&
+        startsCleanDraft(input.createTask) &&
+        !input.attachmentIds.length &&
+        !input.runId &&
+        !input.sendNow &&
+        input.resumeStoppedChild === undefined)),
   'Only a new draft without attachments or runtime state can start with this message',
 )
 

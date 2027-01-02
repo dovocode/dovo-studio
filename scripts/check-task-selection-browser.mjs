@@ -10,7 +10,7 @@ const mocks = {
   './section-order-dialog': 'export const SectionOrderDialog=()=>null;',
   '@dovo/studio-core/state': `import {useState,useRef} from 'react'; export function useApplicationState(initial){const [value,setValue]=useState(initial);const ref=useRef(value);ref.current=value;return [value,setValue,ref];}`,
   '@dovo/studio-core': `export {clientScopeKey} from '../client-runtime/src/effects/request-scope';export const useConfirmation=()=>async options=>window.confirmationResponse?.(options)??true;
-export {responses} from '@dovo/protocol';
+export {hasUnviewedTaskCompletion,responses} from '@dovo/protocol';
 import {useSyncExternalStore} from 'react';
 let preferences = {taskSort:'created',taskGrouping:'none',confirmArchive:false,collapsedThreadSections:['working','waiting','snoozed','settled']};
 const preferenceListeners = new Set();
@@ -20,6 +20,8 @@ export const useAppPreferences = () => useSyncExternalStore(subscribePreferences
 export const updateAppPreferences = changes => {preferences={...preferences,...changes};preferenceListeners.forEach(listener=>listener())};
 export const useStudioHost = () => ({});
 export const useToast = () => ({notify() {}});
+export const createTask = () => ({});
+export const resolveTaskDefaults = () => ({});
 export const resolveTaskAgent = () => null;
 export const compareTasks = (a,b) => a.title.localeCompare(b.title);
 export const isSnoozed = () => false;

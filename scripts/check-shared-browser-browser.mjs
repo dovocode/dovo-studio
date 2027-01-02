@@ -2487,10 +2487,21 @@ async function checkBrowserPane() {
   await organizer.getByLabel('Tab group name').fill('Review')
   await organizer.getByRole('button', { name: 'green group' }).click()
   await organizer.getByRole('button', { name: 'Group selected (1)' }).click()
-  const group = page.locator('summary').filter({ hasText: 'Review · 1' })
-  await group.click()
-  assert.equal(await group.evaluate((el) => el.parentElement.open), false)
-  await group.click()
+  const group = page.locator('[data-browser-tab-group="Review"]')
+  await group.getByRole('button', { name: 'Collapse tab group Review' }).click()
+  assert.equal(
+    await group
+      .getByRole('button', { name: 'Expand tab group Review' })
+      .getAttribute('aria-expanded'),
+    'false',
+  )
+  await group.getByRole('button', { name: 'Expand tab group Review' }).click()
+  assert.equal(
+    await group
+      .getByRole('button', { name: 'Collapse tab group Review' })
+      .getAttribute('aria-expanded'),
+    'true',
+  )
   await (await showMenu()).getByRole('button', { name: 'Organize tabs' }).click()
   await organizer.getByRole('button', { name: 'Ungroup' }).click()
   await group.waitFor({ state: 'detached' })
@@ -6482,8 +6493,146 @@ async function checkHeader() {
     await headerPage.close()
   }
 }
+async function checkBrowserOverviewSections() {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+  page.on('pageerror', (error) => errors.push(`browser-overview-sections: ${error.message}`))
+  await page.route('http://localhost/**', (route) =>
+    route.fulfill({
+      contentType: 'text/html',
+      body: '<html class="dark"><body style="margin:0"><div id="app" style="height:800px;display:flex;flex-direction:column"></div></body></html>',
+    }),
+  )
+  await page.goto('http://localhost/')
+  await page.evaluate(() => {
+    const now = Date.now()
+    const tabs = [
+      {
+        id: 'sec-pinned',
+        title: 'Pinned Docs',
+        url: 'http://192.168.1.7:3000/pinned',
+        kind: 'web',
+        profileId: 'default',
+        pinned: true,
+        visitedAt: now,
+      },
+      {
+        id: 'sec-local',
+        title: 'Local Dev',
+        url: 'http://localhost:3000/app',
+        kind: 'web',
+        profileId: 'default',
+        visitedAt: now - 1000,
+      },
+      {
+        id: 'sec-remote',
+        title: 'Mac Preview',
+        url: 'http://mac.local:4000/preview',
+        kind: 'remote',
+        runtimeId: 'mac',
+        profileId: 'default',
+        visitedAt: now - 2000,
+      },
+      {
+        id: 'sec-thread',
+        title: 'Destination thread',
+        url: 'http://localhost:3000/thread',
+        kind: 'web',
+        profileId: 'default',
+        thread: { id: 'target', runtimeId: 'runtime' },
+        visitedAt: now - 3000,
+      },
+      {
+        id: 'sec-snoozed',
+        title: 'Snoozed Doc',
+        url: 'http://localhost:3000/snoozed',
+        kind: 'web',
+        profileId: 'default',
+        snoozedUntil: now + 86_400_000,
+        visitedAt: now - 5000,
+      },
+      {
+        id: 'sec-settled',
+        title: 'Settled Notes',
+        url: 'http://localhost:3000/settled',
+        kind: 'web',
+        profileId: 'default',
+        settledAt: now - 6000,
+        visitedAt: now - 6000,
+      },
+    ]
+    localStorage.setItem(
+      'dovo.shared-browser-tabs.v1',
+      JSON.stringify({ active: 'sec-local', tabs }),
+    )
+  })
+  const assets = root + 'apps/desktop/dist/assets/'
+  for (const file of readdirSync(assets).filter((entry) => entry.endsWith('.css')))
+    await page.addStyleTag({ content: readFileSync(assets + file, 'utf8') })
+  await page.addScriptTag({ content: built.outputFiles[0].text })
+  await page.evaluate(() => window.setExperimental(true))
+
+  const sidebar = page.locator('.studio-browser-sidebar')
+  await sidebar.locator('[aria-label="Pinned browser tabs"]').waitFor()
+  await page.getByRole('button', { name: 'New browser tab options', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'New private tab', exact: true }).click()
+  await sidebar.locator('[data-section="local"] > summary').waitFor()
+  await sidebar.locator('[data-section="remote"] > summary').waitFor()
+  await sidebar.locator('[data-section="thread"] > summary').waitFor()
+  await sidebar.locator('[data-section="private"] > summary').waitFor()
+  await sidebar.locator('[data-section="snoozed"] > summary').waitFor()
+  await sidebar.locator('[data-section="settled"] > summary').waitFor()
+  assert.equal(
+    await sidebar.locator('[data-pinned="tile"]').count(),
+    1,
+    'Pinned tab renders as a tile at top by default',
+  )
+
+  // Open Organize sections dialog and test pinAllOnTop off -> pinned tab renders as a row inside Local.
+  await sidebar.getByRole('button', { name: 'Organize sections', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Organize sections', exact: true })
+  await dialog.waitFor()
+  await dialog.getByRole('checkbox', { name: 'Keep pinned items on top', exact: true }).click()
+  assert.equal(
+    await sidebar.locator('[aria-label="Pinned browser tabs"]').count(),
+    0,
+    'Pinned tile grid hides when Keep pinned items on top is off',
+  )
+  assert.equal(
+    await sidebar.locator('[data-section="local"] [data-pinned="row"]').count(),
+    1,
+    'Pinned tab renders as a labelled row inside its matching section',
+  )
+  await dialog.getByRole('checkbox', { name: 'Keep pinned items on top', exact: true }).click()
+  await sidebar.locator('[aria-label="Pinned browser tabs"]').waitFor()
+
+  // Switch preset to By status, add a custom Remote Focus section, disable Tabs to verify Other fallback.
+  await dialog.getByRole('button', { name: 'By status', exact: true }).click()
+  await sidebar.locator('[data-section="active"] > summary').waitFor()
+  assert.equal(await sidebar.locator('[data-section="local"]').count(), 0)
+  await dialog.getByRole('button', { name: 'Add custom section', exact: true }).click()
+  await dialog.getByLabel('New section name', { exact: true }).fill('Remote Focus')
+  await dialog.getByRole('checkbox', { name: 'New section name: Local', exact: true }).click()
+  await dialog.getByRole('checkbox', { name: 'New section name: Thread tabs', exact: true }).click()
+  await dialog.getByRole('checkbox', { name: 'New section name: Private', exact: true }).click()
+  await dialog.getByRole('button', { name: 'Add section', exact: true }).click()
+  await dialog.getByRole('checkbox', { name: 'Show Tabs', exact: true }).click()
+  await sidebar.locator('[data-section="other"] > summary').waitFor()
+  await sidebar.getByText('Remote Focus', { exact: true }).waitFor()
+  await sidebar.getByText('Mac Preview', { exact: true }).waitFor()
+  await sidebar.getByText('Local Dev', { exact: true }).waitFor()
+
+  // Reset to defaults restores By type preset cleanly.
+  await dialog.getByRole('button', { name: 'Reset to defaults', exact: true }).click()
+  await sidebar.locator('[data-section="local"] > summary').waitFor()
+  await sidebar.locator('[data-section="remote"] > summary').waitFor()
+  assert.equal(await sidebar.getByText('Remote Focus', { exact: true }).count(), 0)
+  await dialog.getByRole('button', { name: 'Done', exact: true }).click()
+  await page.close()
+}
+
 const scenarios = {
   'browser-pane': checkBrowserPane,
+  'browser-overview-sections': checkBrowserOverviewSections,
   'sidebar-and-site-controls': checkSidebarAndSiteControls,
   'loopback-forwards': checkLoopbackForwards,
   'tab-order': checkTabOrder,

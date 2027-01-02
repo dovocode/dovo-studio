@@ -45,8 +45,12 @@ it('groups visible members once across computers and keeps ungrouped rows', () =
   expect(groupThreads(computers, rows, collapsed).sections).toEqual(sections)
 })
 
-it('shares the pinned preference across modes and keeps project keys scoped', () => {
-  for (const mode of ['none', 'status', 'project'])
+it('shares the pinned and custom section preferences across modes and keeps project keys scoped', () => {
+  for (const mode of ['none', 'status', 'project']) {
     expect(threadSectionKey(mode, 'pinned')).toBe('pinned')
+    expect(threadSectionKey(mode, 'captains')).toBe('captains')
+    expect(threadSectionKey(mode, 'custom-focus')).toBe('custom-focus')
+    expect(threadSectionKey(mode, 'custom-id', new Set(['custom-id']))).toBe('custom-id')
+  }
   expect(threadSectionKey('project', 'repo')).toBe('project:repo')
 })

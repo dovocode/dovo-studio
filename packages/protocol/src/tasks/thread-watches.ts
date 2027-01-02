@@ -1,5 +1,6 @@
 import { Schema } from 'effect'
 import { pendingQuestionSchema } from '../conversation/workflow/questions.js'
+import { pendingSecureInputSchema } from '../conversation/workflow/secure-input.js'
 import { mutableArray, mutableStruct, maxValue, minValue } from '../shared/schema.js'
 
 const id = maxValue(minValue(Schema.String, 1), 200)
@@ -82,6 +83,9 @@ export const threadHumanInputSchema = mutableStruct({
 const threadWatchSnapshotDefinition = mutableStruct({
   humanInputs: Schema.optional(maxValue(mutableArray(threadHumanInputSchema), 100)),
   questions: Schema.optional(maxValue(mutableArray(pendingQuestionSchema), 100)),
+  /** Wire-safe sibling projection of pending secure inputs carrying each worker's X25519 key.
+   * Kept outside `threadHumanInputSchema.kind` so older clients decode snapshots without error. */
+  secureInputs: Schema.optional(maxValue(mutableArray(pendingSecureInputSchema), 50)),
   ...threadPresentationFields,
   runtimeId: Schema.optional(id),
   title: maxValue(Schema.String, 1000),
@@ -120,6 +124,11 @@ export const threadWatchSummarySchema = mutableStruct({
   checkedAt: Schema.optional(Schema.String),
   lastSuccessAt: Schema.optional(Schema.String),
   offline: Schema.Boolean,
+  offlineReason: Schema.optional(
+    Schema.Literals(['offline', 'peer-disabled', 'unauthorized', 'not-found', 'unsupported']),
+  ),
+  /** True for Captain Watching subscriptions that observe an independent thread without auto-waking or mutating permissions. */
+  observationOnly: Schema.optional(Schema.Boolean),
   paused: Schema.optional(Schema.Boolean),
   pauseReason: Schema.optional(
     Schema.Literals(['studio-tools-disabled', 'parent-permissions-changed']),

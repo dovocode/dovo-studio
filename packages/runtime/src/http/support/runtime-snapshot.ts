@@ -9,6 +9,8 @@ import { statSync, existsSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { Effect } from 'effect'
 import {
+  defaultGithubCliConnection,
+  isDefaultGithubCliConnectionId,
   sharedProjectPresentation,
   projectOrganizationId,
   studioOrganizations,
@@ -484,7 +486,11 @@ export function runtimeSnapshot(
         index: number,
       ) => {
         const binding = storedRepository.forge
-        const connection = binding && forgeConnections.get(binding.connectionId)
+        const connection = binding
+          ? isDefaultGithubCliConnectionId(binding.connectionId)
+            ? defaultGithubCliConnection()
+            : forgeConnections.get(binding.connectionId)
+          : undefined
         const repo = {
           ...storedRepository,
           presentationIdentity:
@@ -830,6 +836,8 @@ export function runtimeSnapshot(
       botMentionAutoRunSupported: true,
       botDesktopSupported: true,
       botOrchestratorSupported: true,
+      captainsSupported: true,
+      captainAttachSupported: true,
       browserViewerControlSupported: true,
       launchInstalledSupported: true,
       webhookHistorySupported: true,
@@ -844,6 +852,7 @@ export function runtimeSnapshot(
       githubPipelineComparisonSupported: true,
       githubPullRevisionComparisonSupported: true,
       githubPullArtifactsSupported: true,
+      defaultGithubCliBindingSupported: true,
       studioExtensionCustomPropsSupported: true,
       studioExtensionAppViewsSupported: true,
       studioExtensionComponentVersion: 1,

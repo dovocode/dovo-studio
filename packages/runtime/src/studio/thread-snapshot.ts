@@ -278,6 +278,10 @@ export function threadSnapshot(s: Services, id: string): ThreadWatchSnapshot {
     questions: questions
       .filter((question) => question.taskId === id && question.routing === 'parent')
       .slice(0, 100),
+    secureInputs: s.secureInputs
+      .list()
+      .filter((input) => family.has(input.taskId))
+      .slice(0, 50),
     runtimeId: s.runtimeId,
     title: task.title.slice(0, 1000),
     permission: local[0]?.permission,

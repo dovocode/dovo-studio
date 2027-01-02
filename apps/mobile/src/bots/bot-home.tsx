@@ -5,9 +5,7 @@ import { Pressable, StyleSheet, View } from 'react-native'
 import { designTokens } from '@dovo/design'
 import {
   botResultSchema,
-  responses,
-  randomUUID,
-  silentOrchestratorTurn,
+  captainMigrateBotResultSchema,
   groupBotItemsForHome,
   mutableStruct,
   projectBotHomeAttention,
@@ -139,7 +137,6 @@ export function MobileBotHome({
     () => ({ title: '', doneMeans: '' }),
   )
   const { title, doneMeans } = newItem.draft
-  const [threadFilter, setThreadFilter] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [addOpen, setAddOpen] = useState(false)
@@ -407,117 +404,74 @@ export function MobileBotHome({
         botResultSchema,
       ),
     )
+  const migrateLegacyOrchestrator = () =>
+    runAction(async () => {
+      const result = await call(
+        '/api/tasks/captain/migrate-bot',
+        { botTaskId: task.id },
+        captainMigrateBotResultSchema,
+      )
+      onOpenTask?.(result.taskId)
+    })
   return (
     <ScrollView
       style={{ flex: 1 }}
       keyboardShouldPersistTaps="handled"
       contentContainerStyle={{ padding: 16, gap: 12 }}
     >
-      {snapshot?.botOrchestratorSupported && task.bot && (
-        <>
+      {task.bot && followed !== undefined && (
+        <View style={[styles.card, { padding: 12, gap: 8 }]}>
+          <Text style={[styles.text, { fontWeight: '600' }]}>
+            {uiText('Legacy Orchestrator')} ·{' '}
+            {followed.length === 1
+              ? uiText('1 followed thread')
+              : uiText('{value0} followed threads', { value0: followed.length })}
+          </Text>
+          <Text style={styles.muted}>
+            {uiText(
+              'Bot Orchestrator is replaced by Captain threads, which keep full project tools, crew delegation, and inline approvals. Your legacy list stays intact until you turn it off.',
+            )}
+          </Text>
+          {snapshot?.captainsSupported && (
+            <Action
+              disabled={!connected || busy}
+              label={uiText('Start a Captain with these threads')}
+              onPress={() => void migrateLegacyOrchestrator()}
+            />
+          )}
           <Action
             secondary
             disabled={!connected || busy || task.status === 'running'}
-            label={
-              followed ? uiText('Turn off Orchestrator') : uiText('Enable read-only Orchestrator')
-            }
-            onPress={() => void changeFollow(followed ? null : [])}
+            label={uiText('Turn off legacy Orchestrator')}
+            onPress={() => void changeFollow(null)}
           />
-          <Text style={styles.muted}>
-            {uiText(
-              'Following shares only the thread title and status with this Bot. Answer questions and approve in the original thread. Detaching preserves drafts.',
-            )}
-          </Text>
-          {followed && (
-            <>
-              {silentOrchestratorTurn(task) && (
-                <>
-                  <Text>{uiText('This turn ended without a reply.')}</Text>
-                  <Action
-                    secondary
-                    label={uiText('View work')}
-                    onPress={() => onOpenTask?.(task.id)}
-                  />
-                  <Action
-                    secondary
-                    disabled={!connected || busy}
-                    label={uiText('Request summary')}
-                    onPress={() =>
-                      void runAction(() =>
-                        call(
-                          '/api/tasks/message',
-                          {
-                            id: task.id,
-                            messageId: randomUUID(),
-                            text: 'Summarize the last turn and any worker decisions still needed.',
-                            attachmentIds: [],
-                          },
-                          responses.ok,
-                        ),
-                      )
-                    }
-                  />
-                </>
-              )}
-              {followed.map((id) => {
-                const worker = snapshot.workspace.tasks.find((t) => t.id === id)
-                const waiting = [...snapshot.questions, ...snapshot.approvals].some(
-                  (item) => item.taskId === id,
-                )
-                return (
-                  <View key={id} style={{ gap: 4 }}>
-                    <Action
-                      disabled={!worker || !onOpenTask}
-                      secondary
-                      label={
-                        (worker?.title ?? uiText('Unavailable thread')) +
-                        ' · ' +
-                        (waiting
-                          ? uiText('Needs your input')
-                          : (worker?.status ?? uiText('Offline')))
-                      }
-                      onPress={() => onOpenTask?.(id)}
-                    />
-                    <Action
-                      secondary
-                      disabled={!connected || busy}
-                      label={uiText('Detach')}
-                      onPress={() => void changeFollow(followed.filter((i) => i !== id))}
-                    />
-                  </View>
-                )
-              })}
-              <Field
-                hideLabel
-                label={uiText('Find a thread to follow')}
-                placeholder={uiText('Find a thread to follow')}
-                value={threadFilter}
-                onChangeText={setThreadFilter}
-              />
-              {!!threadFilter.trim() &&
-                snapshot.workspace.tasks
-                  .filter(
-                    (t) =>
-                      !t.example &&
-                      !t.bot &&
-                      !t.replica &&
-                      !t.archivedAt &&
-                      !followed.includes(t.id) &&
-                      t.title.toLowerCase().includes(threadFilter.trim().toLowerCase()),
-                  )
-                  .slice(0, 8)
-                  .map((t) => (
-                    <Action
-                      key={t.id}
-                      secondary
-                      label={uiText('Follow · {value0}', { value0: t.title })}
-                      disabled={!connected || busy || followed.length >= 32}
-                      onPress={() => void changeFollow([...followed, t.id])}
-                    />
-                  ))}
-            </>
-          )}
-        </>
+          {followed.map((id) => {
+            const worker = snapshot?.workspace.tasks.find((t) => t.id === id)
+            const waiting = [...(snapshot?.questions ?? []), ...(snapshot?.approvals ?? [])].some(
+              (item) => item.taskId === id,
+            )
+            return (
+              <View key={id} style={{ gap: 4 }}>
+                <Action
+                  disabled={!worker || !onOpenTask}
+                  secondary
+                  label={
+                    (worker?.title ?? uiText('Unavailable thread')) +
+                    ' · ' +
+                    (waiting ? uiText('Needs your input') : (worker?.status ?? uiText('Offline')))
+                  }
+                  onPress={() => onOpenTask?.(id)}
+                />
+                <Action
+                  secondary
+                  disabled={!connected || busy}
+                  label={uiText('Detach')}
+                  onPress={() => void changeFollow(followed.filter((i) => i !== id))}
+                />
+              </View>
+            )
+          })}
+        </View>
       )}
       {(snapshot?.botRoomsSupported ||
         snapshot?.botExternalTrustSupported ||

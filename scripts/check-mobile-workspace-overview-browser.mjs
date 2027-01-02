@@ -24,6 +24,7 @@ export const AccessibilityInfo={announceForAccessibility:message=>{window.clipbo
 export const Icon=({name,size,color})=><i data-icon={name} style={window.previewModes?{width:size,height:size,flexShrink:0,background:color,borderRadius:4}:undefined}/>;
 export const ScreenHeader=({title,titleContent,buttons})=><header><h1>{title}</h1>{titleContent}<nav aria-label="Header actions">{buttons.map(button=><button key={button.label} data-overflow={!!button.overflow} disabled={button.disabled} onClick={button.onPress}>{button.label}</button>)}</nav></header>;
 export const SearchField=({label,value,onChangeText,trailingAction})=><><input aria-label={label} value={value} onChange={event=>onChangeText(event.target.value)}/>{trailingAction&&<button aria-label={trailingAction.label} aria-pressed={!!trailingAction.selected} onClick={trailingAction.onPress}>{trailingAction.label}</button>}</>;
+export const Field=({label,value,onChangeText,placeholder})=><label>{label}<input aria-label={label} placeholder={placeholder} value={value} onChange={event=>onChangeText(event.target.value)}/></label>;
 export const Choice=({label,value,items,onChange})=><select aria-label={label} value={value} onChange={event=>onChange(event.target.value)}>{items.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select>;
 export const Action=({label,onPress,disabled})=><button disabled={disabled} onClick={onPress}>{label}</button>;
 export const Sheet=forwardRef(({title,children,onClose,headerAction,scrollViewProps,wrapScrollView},ref)=>{useImperativeHandle(ref,()=>({dismiss:after=>{onClose();after?.()}}));return <section role="dialog" aria-label={title}>{headerAction&&<button aria-label={headerAction.label} disabled={headerAction.disabled} onClick={headerAction.onPress}>{headerAction.label}</button>}{wrapScrollView?wrapScrollView(<View onLayout={scrollViewProps.onLayout}>{children}</View>):children}<button onClick={onClose}>Close sheet</button></section>});
@@ -356,6 +357,7 @@ try {
       ['Start something', 'false', false],
       ['Activity Inbox', 'true', false],
       ['New Bot', 'true', false],
+      ['Customize sections', 'true', false],
       ['Customize workspace rows', 'true', false],
     ],
   )
@@ -973,15 +975,16 @@ try {
   assert.deepEqual(await buckets(), [
     'Pinned, 1 items',
     'Needs you, 2 items',
-    'Open, 2 items',
+    'Threads, 1 items',
+    'Terminals, 1 items',
     'Snoozed & Settled, 2 items',
   ])
   assert.deepEqual(await rowIds(), [
     'Workspace terminal Pinned shell',
     'Workspace thread Thread A',
     'Workspace thread Waiting thread',
-    'Workspace terminal Shell A',
     'Workspace thread Working thread',
+    'Workspace terminal Shell A',
     'Workspace thread Snoozed thread',
     'Workspace browser Page A',
   ])
@@ -993,8 +996,8 @@ try {
   ])
   assert.equal(await later.getAttribute('aria-expanded'), 'false')
   assert.deepEqual((await rowIds()).slice(-2), [
-    'Workspace terminal Shell A',
     'Workspace thread Working thread',
+    'Workspace terminal Shell A',
   ])
   await later.click()
   await page.getByTestId('Workspace browser Page A').waitFor()
@@ -1121,6 +1124,162 @@ try {
   await parentRow.waitFor()
   assert.equal(await parentRow.getAttribute('data-children'), 'Remote worker,Delegated worker')
   assert.equal(await page.getByTestId('Workspace thread Remote worker').count(), 0)
+
+  // Verify Unified custom sections, Captains separation, and Keep pinned items on top on mobile.
+  await page.getByRole('button', { name: 'Workspace filters', exact: true }).click()
+  await page.getByRole('button', { name: 'Reset filters', exact: true }).click()
+  await page.getByRole('button', { name: 'Close sheet', exact: true }).click()
+  await page.evaluate(() => {
+    const [owner] = window.runtime.overviews
+    const baseTask = {
+      id: 'base',
+      title: 'Regular thread',
+      repositoryId: 'repo',
+      agentId: '',
+      status: 'done',
+      createdAt: '2026-11-04T00:00:00Z',
+      messages: [],
+      files: [],
+      draft: '',
+      example: false,
+      pinned: false,
+    }
+    window.runtime.overviews = [
+      {
+        ...owner,
+        snapshot: {
+          ...owner.snapshot,
+          approvals: [],
+          questions: [],
+          workspace: {
+            ...owner.snapshot.workspace,
+            tasks: [
+              {
+                ...baseTask,
+                id: 'mobile-captain',
+                title: 'Release Captain',
+                captain: { enabled: true, revision: '1', updatedAt: '2026-11-04T00:00:00Z' },
+              },
+              { ...baseTask, id: 'mobile-thread', title: 'Normal thread' },
+              { ...baseTask, id: 'mobile-pinned-thread', title: 'Pinned thread', pinned: true },
+            ],
+          },
+          terminals: [
+            {
+              id: 'mobile-shell',
+              taskId: 'studio:terminals',
+              title: 'Dev shell',
+              exited: false,
+              repositoryId: 'repo',
+              directory: '/project',
+            },
+          ],
+        },
+      },
+    ]
+    window.preferences.browserWorkspaceEnabled = true
+    window.preferences.terminalWorkspaceEnabled = true
+    window.preferences.collapsedThreadSections = []
+    window.preferences.unifiedWorkspaceSections = undefined
+    window.setPages([
+      {
+        id: 'mobile-pinned-page',
+        kind: 'local',
+        profileId: 'device',
+        url: 'http://docs.lan',
+        title: 'Pinned Docs',
+        visitedAt: Date.now(),
+        pinned: true,
+      },
+      {
+        id: 'mobile-open-page',
+        kind: 'local',
+        profileId: 'device',
+        url: 'http://app.lan',
+        title: 'Open App',
+        visitedAt: Date.now() - 1000,
+        pinned: false,
+      },
+    ])
+    window.publish()
+  })
+  await page.getByRole('button', { name: 'Captains, 1 items', exact: true }).waitFor()
+  assert.deepEqual(await buckets(), [
+    'Pinned, 2 items',
+    'Captains, 1 items',
+    'Threads, 1 items',
+    'Browser, 1 items',
+    'Terminals, 1 items',
+  ])
+
+  await page.getByRole('button', { name: 'Customize sections', exact: true }).click()
+  const sectionsSheet = page.getByRole('dialog', {
+    name: 'Customize workspace sections',
+    exact: true,
+  })
+  await sectionsSheet.waitFor()
+  // Turn off Keep pinned items on top so pinned items move into their own sections.
+  await sectionsSheet
+    .getByRole('checkbox', { name: 'Keep pinned items on top', exact: true })
+    .uncheck()
+  await sectionsSheet.getByRole('button', { name: 'Close sheet', exact: true }).click()
+  assert.deepEqual(await buckets(), [
+    'Captains, 1 items',
+    'Threads, 2 items',
+    'Browser, 2 items',
+    'Terminals, 1 items',
+  ])
+  await page.getByTestId('Pinned pages strip').waitFor()
+  assert.deepEqual((await rowIds()).slice(0, 4), [
+    'Workspace thread Release Captain',
+    'Workspace thread Pinned thread',
+    'Workspace thread Normal thread',
+    'Workspace browser Pinned Docs',
+  ])
+
+  // Re-enable Keep pinned items on top and add a custom Dev tools section combining Browser + Terminals.
+  await page.getByRole('button', { name: 'Customize sections', exact: true }).click()
+  await sectionsSheet
+    .getByRole('checkbox', { name: 'Keep pinned items on top', exact: true })
+    .check()
+  await sectionsSheet.getByRole('button', { name: 'Add custom section', exact: true }).click()
+  await sectionsSheet.getByLabel('New section name', { exact: true }).fill('Dev tools')
+  await sectionsSheet
+    .getByRole('button', { name: 'New section name: Threads', exact: true })
+    .click()
+  await sectionsSheet
+    .getByRole('button', { name: 'New section name: Browser', exact: true })
+    .click()
+  await sectionsSheet
+    .getByRole('button', { name: 'New section name: Terminals', exact: true })
+    .click()
+  await sectionsSheet.getByRole('button', { name: 'Add section', exact: true }).click()
+  await sectionsSheet.getByRole('button', { name: 'Move Dev tools up', exact: true }).click()
+  await sectionsSheet.getByRole('button', { name: 'Move Dev tools up', exact: true }).click()
+  await sectionsSheet.getByRole('button', { name: 'Close sheet', exact: true }).click()
+  assert.deepEqual(await buckets(), [
+    'Pinned, 2 items',
+    'Captains, 1 items',
+    'Threads, 1 items',
+    'Dev tools, 2 items',
+  ])
+
+  // Switch to By status preset and then Reset to defaults.
+  await page.getByRole('button', { name: 'Customize sections', exact: true }).click()
+  await sectionsSheet.getByRole('button', { name: 'By status', exact: true }).click()
+  await sectionsSheet.getByRole('button', { name: 'Close sheet', exact: true }).click()
+  assert.deepEqual(await buckets(), ['Pinned, 2 items', 'Open, 4 items'])
+  await page.getByRole('button', { name: 'Customize sections', exact: true }).click()
+  await sectionsSheet.getByRole('button', { name: 'Reset to defaults', exact: true }).click()
+  await sectionsSheet.getByRole('button', { name: 'Close sheet', exact: true }).click()
+  assert.deepEqual(await buckets(), [
+    'Pinned, 2 items',
+    'Captains, 1 items',
+    'Threads, 1 items',
+    'Browser, 1 items',
+    'Terminals, 1 items',
+  ])
+
   assert.deepEqual(errors, [])
   assert.deepEqual(await page.evaluate(() => window.alerts), [])
   console.log(

@@ -244,3 +244,53 @@ for (const status of [403, 404, 429]) {
     expect(result.message).toContain(status === 429 ? 'rate limit' : 'Actions read access')
   })
 }
+
+it('verifies the built-in default GitHub CLI connection with and without a bound project', async () => {
+  const { DEFAULT_GITHUB_CLI_CONNECTION_ID, DEFAULT_GITHUB_CLI_CONNECTION_REVISION } =
+    await import('@dovo/protocol')
+  const f = await setup()
+  f.provider.mockImplementation(async (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : input)
+    expect(url.origin).toBe('https://api.github.com')
+    expect(new Headers(init?.headers).get('authorization')).toBe('Bearer default-fixture-token')
+    if (url.pathname === '/user') return Response.json({ id: 9, login: 'default-user' })
+    if (url.pathname === '/repos/team/app') return Response.json({ full_name: 'team/app' })
+    if (url.pathname === '/repos/team/app/actions/runs')
+      return Response.json({ total_count: 1, workflow_runs: [] })
+    throw new Error(`Unexpected provider request: ${url.pathname}`)
+  })
+  vi.spyOn(f.s.git, 'githubCredential').mockResolvedValue({
+    host: 'github.com',
+    token: 'default-fixture-token',
+    access: { host: 'github.com', source: 'gh' },
+  })
+  const account = await f.check({ connectionId: DEFAULT_GITHUB_CLI_CONNECTION_ID })
+  expect(account).toMatchObject({
+    status: 'verified',
+    stage: 'account',
+    host: 'github.com',
+    login: 'default-user',
+  })
+  f.s.store.update((workspace) => ({
+    ...workspace,
+    repositories: workspace.repositories.map((repo) => ({
+      ...repo,
+      forge: {
+        connectionId: DEFAULT_GITHUB_CLI_CONNECTION_ID,
+        repository: 'team/app',
+        revision: DEFAULT_GITHUB_CLI_CONNECTION_REVISION,
+      },
+    })),
+  }))
+  const project = await f.check({
+    connectionId: DEFAULT_GITHUB_CLI_CONNECTION_ID,
+    repositoryId: 'repo',
+  })
+  expect(project).toMatchObject({
+    status: 'verified',
+    stage: 'actions',
+    host: 'github.com',
+    login: 'default-user',
+    repository: 'team/app',
+  })
+})

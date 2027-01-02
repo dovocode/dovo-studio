@@ -327,6 +327,20 @@ export default function GeneralScreen() {
           }
         />
         <SettingsSwitchRow
+          label={uiText('Nested tabs')}
+          value={preferences.browserNestedTabsEnabled !== false}
+          onValueChange={(browserNestedTabsEnabled) =>
+            updateMobilePreferences({ browserNestedTabsEnabled })
+          }
+        />
+        <SettingsSwitchRow
+          label={uiText('Tab groups')}
+          value={preferences.browserTabGroupsEnabled !== false}
+          onValueChange={(browserTabGroupsEnabled) =>
+            updateMobilePreferences({ browserTabGroupsEnabled })
+          }
+        />
+        <SettingsSwitchRow
           label={`${uiText('Browser profile')} · ${uiText('Automatic')}`}
           value={preferences.autoSyncBrowserProfiles}
           onValueChange={(autoSyncBrowserProfiles) =>

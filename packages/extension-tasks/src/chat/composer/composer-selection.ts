@@ -48,6 +48,8 @@ export function selectComposerWorkspace(
           pastedSecretsSupported: snapshot.pastedSecretsSupported,
           threadBarriersSupported: snapshot.threadBarriersSupported,
           promptSuggestionsEnabled: snapshot.promptSuggestionsEnabled,
+          captainsSupported: snapshot.captainsSupported,
+          captainAttachSupported: snapshot.captainAttachSupported,
         }
       : null,
   }

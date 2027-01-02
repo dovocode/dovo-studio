@@ -26,6 +26,11 @@ export function StandaloneRow({
   workspaceType = false,
   cardPosition,
   borderless = false,
+  nestDepth = 0,
+  hasChildren = false,
+  childCount = 0,
+  childrenCollapsed = false,
+  onToggleChildren,
   onOpen,
   onActions,
 }: {
@@ -34,6 +39,11 @@ export function StandaloneRow({
   workspaceType?: boolean
   cardPosition?: 'single' | 'first' | 'middle' | 'last'
   borderless?: boolean
+  nestDepth?: number
+  hasChildren?: boolean
+  childCount?: number
+  childrenCollapsed?: boolean
+  onToggleChildren?: () => void
   onOpen: () => void
   onActions: () => void
 }) {
@@ -196,11 +206,37 @@ export function StandaloneRow({
       style={{
         marginTop: groupedCard ? 0 : 1,
         marginBottom: groupedCard ? (isCardLast ? 4 : 0) : 1,
+        marginLeft: nestDepth > 0 ? nestDepth * 16 : 0,
+        borderLeftWidth: nestDepth > 0 ? 2 : 0,
+        borderLeftColor: colors.border,
         borderBottomWidth: borderless || (groupedCard && isCardLast) ? 0 : hairline,
         borderColor: colors.border,
         overflow: 'hidden',
+        flexDirection: 'row',
+        alignItems: 'center',
       }}
     >
+      {hasChildren && onToggleChildren && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={
+            childrenCollapsed
+              ? uiText('Expand nested tabs under {value0}', { value0: item.title })
+              : uiText('Collapse nested tabs under {value0}', { value0: item.title })
+          }
+          accessibilityState={{ expanded: !childrenCollapsed }}
+          onPress={onToggleChildren}
+          style={({ pressed }) => ({
+            width: 30,
+            minHeight: minimal ? 44 : comfortable ? 54 : 48,
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: pressed ? colors.selection : 'transparent',
+          })}
+        >
+          <Icon name={childrenCollapsed ? 'next' : 'down'} size={13} color={colors.muted} />
+        </Pressable>
+      )}
       <Pressable
         testID={`Workspace ${item.kind} ${item.title}`}
         accessibilityRole="button"
@@ -216,8 +252,11 @@ export function StandaloneRow({
           nativeEvent.actionName === 'longpress' ? onActions() : onOpen()
         }
         style={({ pressed }) => ({
+          flex: 1,
+          minWidth: 0,
           paddingVertical: comfortable ? 9 : 7,
-          paddingHorizontal: 10,
+          paddingLeft: hasChildren && onToggleChildren ? 2 : 10,
+          paddingRight: 10,
           gap: comfortable ? 11 : 10,
           minHeight: minimal ? 44 : comfortable ? 54 : 48,
           borderRadius: 8,
@@ -244,6 +283,21 @@ export function StandaloneRow({
               <Text numberOfLines={1} style={titleStyle}>
                 {item.title}
               </Text>
+              {hasChildren && childrenCollapsed && childCount > 0 && (
+                <Text
+                  style={{
+                    fontSize: 12,
+                    fontWeight: '600',
+                    color: colors.muted,
+                    paddingHorizontal: 5,
+                    paddingVertical: 1,
+                    borderRadius: 6,
+                    backgroundColor: colors.elevated,
+                  }}
+                >
+                  +{childCount}
+                </Text>
+              )}
               {showStatus && (
                 <Text
                   numberOfLines={1}
@@ -269,6 +323,21 @@ export function StandaloneRow({
                 <Text numberOfLines={comfortable ? 2 : 1} style={titleStyle}>
                   {item.title}
                 </Text>
+                {hasChildren && childrenCollapsed && childCount > 0 && (
+                  <Text
+                    style={{
+                      fontSize: 12,
+                      fontWeight: '600',
+                      color: colors.muted,
+                      paddingHorizontal: 5,
+                      paddingVertical: 1,
+                      borderRadius: 6,
+                      backgroundColor: colors.elevated,
+                    }}
+                  >
+                    +{childCount}
+                  </Text>
+                )}
                 {showStatus && (
                   <Text
                     numberOfLines={1}

@@ -1,6 +1,6 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { BotCall } from '../bots/bot-call'
-import { OrchestratorBadges } from '../bots/orchestrator/attach-menu'
+import { CaptainHeaderBadges } from '../captains/captain-header-badges'
 import { useThreadChildren } from './use-thread-children'
 import * as sideThreadsPanel from '../chat/thread/side-threads-panel'
 import { SideThreadAttentionBadge } from '../chat/thread/side-threads-panel'
@@ -15,6 +15,7 @@ import {
   taskPullStatusFor,
   providerDisplayName,
   countRunningSubagents,
+  isCaptain,
 } from '@dovo/protocol'
 import { RuntimeIcon } from '@dovo/studio-ui/runtime-icon'
 import {
@@ -56,7 +57,6 @@ import {
   HeaderContent,
   Button,
   IconButton,
-  Popover,
   ProjectIcon,
   DropdownMenu,
   AgentAvatar,
@@ -421,7 +421,13 @@ export function TaskHeader({
       {failedChecks && <span>{uiText('Checks failed')}</span>}
     </Button>
   )
-  const orchestratorBadges = <OrchestratorBadges task={task} runtimeId={activeRuntimeId} />
+  const orchestratorBadges = (
+    <CaptainHeaderBadges
+      task={task}
+      runtimeId={activeRuntimeId}
+      onOpenCrew={() => onSurface('agents')}
+    />
+  )
   const sideAttention = useSideThreadAttentionKind(task.id)
   const surfaces = [
     ['chat', 'Chat', MessageSquare, 0],
@@ -448,7 +454,7 @@ export function TaskHeader({
     ...(linkedPulls.length
       ? [['linked-pulls', 'Linked PRs', GitPullRequest, linkedPulls.length] as const]
       : []),
-    ['agents', 'Agents', Bot, task.subagents?.length ?? 0],
+    ['agents', isCaptain(task) ? 'Crew' : 'Agents', Bot, task.subagents?.length ?? 0],
     ['terminal', 'Terminal', Terminal, terminals],
     ['browser', 'Preview', Globe, 0],
     ...(sessionDesktopsSupported && !task.bot ? [['desktop', 'Desktop', Monitor, 0] as const] : []),

@@ -19,10 +19,12 @@ import { TurnModelControls } from './turn-model-controls'
 import { StartThreadDetailsDrawer } from '../creation/start-thread-details-drawer'
 import { PermissionsSheet } from './permissions-sheet'
 import {
+  CAPTAIN_MAX_RULES_CHARS,
   agentTurnSettings,
   applyTurnSettings,
   fileSizeLabel,
   harnessDisplayName,
+  isCaptain,
   modelDisplayName,
   permissionPolicyLabel,
   planModeIssue,
@@ -127,6 +129,9 @@ import { Sheet, type SheetHandle } from '../../ui/layout/sheet'
 import { useTheme } from '../../ui/theme'
 import { Icon } from '../../ui/controls/icon'
 import { IconButton } from '../../ui/controls/icon-button'
+import { Field } from '../../ui/controls/field'
+import { Switch } from '../../ui/controls/switch'
+import { setMobileCaptainDraft, useMobileCaptainDraft } from '../captains/captain-draft'
 import type { DraftSelection } from './dictation-draft'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { HarnessSettings } from '../detail/harness-settings'
@@ -542,6 +547,17 @@ export function Composer({
     [permissionsOpen, setPermissionsOpen] = useApplicationState(false),
     [permissionsError, setPermissionsError] = useState(''),
     [checkout, setCheckout] = useApplicationState(false)
+  const captainDraft = useMobileCaptainDraft(task.id)
+  const [captainRulesOpen, setCaptainRulesOpen] = useState(false)
+  const captainRulesSheet = useRef<SheetHandle>(null)
+  const showCaptainToggle =
+    !task.bot &&
+    firstMessage &&
+    !isCaptain(task) &&
+    !task.archivedAt &&
+    !task.archived &&
+    !task.replica &&
+    snapshot?.captainsSupported === true
   const [draftTools, setDraftTools] = useState<'stash' | 'context'>()
   const [stashedDraftCount, setStashedDraftCount] = useState(0)
   const toolsTrigger = useRef<ComponentRef<typeof View>>(null)
@@ -2294,6 +2310,140 @@ export function Composer({
                         </Pressable>
                       </Animated.View>
                     )}
+                  {showCaptainToggle && showOptions && !dictation.active && (
+                    <Animated.View
+                      entering={reveal}
+                      exiting={conceal}
+                      style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}
+                    >
+                      <Pressable
+                        accessibilityRole="switch"
+                        accessibilityLabel={uiText('Captain')}
+                        accessibilityHint={uiText(
+                          'Start this thread as a Captain that coordinates crew and watched threads',
+                        )}
+                        accessibilityState={{
+                          checked: captainDraft.enabled,
+                          disabled: busy || !!task.archivedAt,
+                        }}
+                        disabled={busy || !!task.archivedAt}
+                        onPress={() =>
+                          setMobileCaptainDraft(task.id, { enabled: !captainDraft.enabled })
+                        }
+                        style={({ pressed }) => ({
+                          minWidth: 44,
+                          minHeight: 44,
+                          paddingHorizontal: 6,
+                          borderRadius: 10,
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: 3,
+                          backgroundColor: pressed ? colors.selection : 'transparent',
+                          opacity: busy ? 0.5 : 1,
+                        })}
+                      >
+                        <Icon
+                          name="agents"
+                          size={15}
+                          color={captainDraft.enabled ? colors.accent : colors.muted}
+                        />
+                        <Text
+                          style={[
+                            styles.muted,
+                            { fontSize: 12 },
+                            captainDraft.enabled && { color: colors.accent, fontWeight: '600' },
+                          ]}
+                        >
+                          <InterfaceText>{'Captain'}</InterfaceText>
+                        </Text>
+                      </Pressable>
+                      {captainDraft.enabled && (
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={uiText('Crew rules')}
+                          disabled={busy || !!task.archivedAt}
+                          onPress={() => setCaptainRulesOpen(true)}
+                          style={({ pressed }) => ({
+                            minWidth: 44,
+                            minHeight: 44,
+                            paddingHorizontal: 6,
+                            borderRadius: 10,
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            backgroundColor: pressed ? colors.selection : 'transparent',
+                            opacity: busy ? 0.5 : 1,
+                          })}
+                        >
+                          <Text
+                            style={[
+                              styles.muted,
+                              { fontSize: 12 },
+                              (captainDraft.rules.trim() || captainDraft.wake === 'on-finish') && {
+                                color: colors.accent,
+                                fontWeight: '600',
+                              },
+                            ]}
+                          >
+                            <InterfaceText>{'Rules'}</InterfaceText>
+                          </Text>
+                        </Pressable>
+                      )}
+                    </Animated.View>
+                  )}
+                  {showCaptainToggle && captainRulesOpen && (
+                    <Sheet
+                      ref={captainRulesSheet}
+                      title={uiText('Captain setup')}
+                      onClose={() => setCaptainRulesOpen(false)}
+                    >
+                      <View style={{ padding: 16, gap: 14 }}>
+                        <Field
+                          label={uiText('Crew rules')}
+                          value={captainDraft.rules}
+                          onChangeText={(value) =>
+                            setMobileCaptainDraft(task.id, {
+                              rules: value.slice(0, CAPTAIN_MAX_RULES_CHARS),
+                            })
+                          }
+                          placeholder={uiText('Keep diffs small, run tests before reporting back.')}
+                          multiline
+                        />
+                        <View
+                          style={{
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: 12,
+                          }}
+                        >
+                          <View style={{ flex: 1, gap: 2 }}>
+                            <Text style={[styles.text, { fontWeight: '600' }]}>
+                              {uiText('Wake on watched finish')}
+                            </Text>
+                            <Text style={styles.muted}>
+                              {uiText(
+                                'Automatically wake this Captain when a watched thread finishes.',
+                              )}
+                            </Text>
+                          </View>
+                          <Switch
+                            accessibilityLabel={uiText('Wake on watched finish')}
+                            value={captainDraft.wake === 'on-finish'}
+                            onValueChange={(next) => {
+                              setMobileCaptainDraft(task.id, {
+                                wake: next ? 'on-finish' : 'manual',
+                              })
+                            }}
+                          />
+                        </View>
+                        <Action
+                          label={uiText('Done')}
+                          onPress={() => captainRulesSheet.current?.dismiss()}
+                        />
+                      </View>
+                    </Sheet>
+                  )}
                   {!task.bot &&
                     showOptions &&
                     !dictation.active &&

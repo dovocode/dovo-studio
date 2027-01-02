@@ -11,6 +11,8 @@ import { userCancellationMessage } from '../execution/turn-end.js'
 import type { Sandboxes } from '../../sandbox/sandboxes.js'
 import type { AgentThreadStore } from '../../storage/agent-thread.js'
 import type { BriefService } from '../../briefs/brief-service.js'
+import type { CaptainReceiptStore } from '../../storage/captain-receipts.js'
+import type { CaptainWakeCoordinator } from './captain-wake.js'
 import type { CompetitiveRuntimeStore } from '../../runtime-competitive.js'
 import type { BackgroundCompactionCoordinator } from './background-compaction.js'
 import type { OutputSecretScrubber } from '../execution/secret-scrubber.js'
@@ -473,6 +475,19 @@ export class Tasks {
   }
   setBriefs(briefs: BriefService) {
     this.runner.setBriefs(briefs)
+  }
+  private captainWake?: CaptainWakeCoordinator
+  private captainScrubber?: OutputSecretScrubber
+  private captainMissionGate?: (task: TaskSummary) => { allow: boolean; reason?: string }
+  setCaptainReceipts(receipts: CaptainReceiptStore) {
+    this.runner.setCaptainReceipts(receipts)
+  }
+  setCaptainWake(wake: CaptainWakeCoordinator, scrubber?: OutputSecretScrubber) {
+    this.captainWake = wake
+    this.captainScrubber = scrubber
+  }
+  setCaptainMissionGate(gate: (task: TaskSummary) => { allow: boolean; reason?: string }) {
+    this.captainMissionGate = gate
   }
   setCompetitive(competitive: CompetitiveRuntimeStore) {
     this.runner.setCompetitive(competitive)
@@ -5650,7 +5665,11 @@ export class Tasks {
     )
   }
   /** Durable submission receipts prevent duplicate delivery, including after restart. */
-  private deliverCompletions(wake = true, finalizingId?: string) {
+  private deliverCompletions(
+    wake = true,
+    finalizingId?: string,
+    forceImmediateCaptainIds?: ReadonlySet<string>,
+  ) {
     if (this.stopping) return
     const parents = new Set<string>()
     // Upgrade undelivered legacy notifications without changing user queue order or receipts.
@@ -5870,6 +5889,8 @@ export class Tasks {
       }
     }
     if (!wake) return
+    const allTasks = this.store.get().tasks
+    const runningIds = new Set(this.running.keys())
     for (const id of parents) {
       const parent = this.store.taskSummary(id)
       if (
@@ -5880,6 +5901,53 @@ export class Tasks {
         !hasAgentInput(parent)
       )
         continue
+      // Slice 3: Coalesce multi-child Captain waves inside a durable quiet window and apply
+      // optional MissionProgram guardrails before autonomous Captain wakeups.
+      if (parent.captain?.enabled && (parent.subagentInbox?.length ?? 0) > 0) {
+        const forceImmediate = Boolean(forceImmediateCaptainIds?.has(id))
+        const waveState = this.captainWake?.evaluateWave({
+          task: parent,
+          tasks: allTasks,
+          runningTaskIds: runningIds,
+          forceImmediate,
+        })
+        if (waveState === 'coalescing') continue
+        if (parent.captain.missionProgramId && this.captainMissionGate && !forceImmediate) {
+          const gate = this.captainMissionGate(parent)
+          if (!gate.allow) {
+            this.store.updateTask(id, (task) => ({
+              ...task,
+              queuePaused: true,
+              error: `Mission guardrail paused autonomous Captain wakeups: ${gate.reason ?? 'blocked by charter'}`,
+            }))
+            continue
+          }
+        }
+        const currentInbox = this.store.taskSummary(id).subagentInbox ?? []
+        if (currentInbox.length > 1 && this.captainWake) {
+          const digest = this.captainWake.coalesceEntries(
+            currentInbox.map((entry) => ({
+              id: entry.id,
+              childId: entry.subagentResultId,
+              text: entry.text,
+              createdAt: entry.createdAt,
+            })),
+            this.captainScrubber,
+          )
+          this.store.updateTask(id, (task) => ({
+            ...task,
+            subagentInbox: [
+              {
+                id: digest.id,
+                role: 'user',
+                text: digest.text,
+                subagentResultId: currentInbox[0]?.subagentResultId ?? digest.id,
+                createdAt: new Date().toISOString(),
+              },
+            ],
+          }))
+        }
+      }
       this.executor.runFork(
         this.startEffect(id, false, () => {
           const task = this.store.taskSummary(id)
@@ -6087,7 +6155,8 @@ export class Tasks {
     const inboxCount = (afterUnpause.subagentInbox?.length ?? 0) + (hasPendingChild ? 1 : 0)
     const canWake =
       !beforeRunning && !botPaused(afterUnpause) && (hasAgentInput(afterUnpause) || hasPendingChild)
-    this.deliverCompletions(true)
+    this.captainWake?.clear(parentId)
+    this.deliverCompletions(true, undefined, new Set([parentId]))
     return {
       parentTaskId: parentId,
       resumed: canWake,

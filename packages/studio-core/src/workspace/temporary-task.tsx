@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { confirmedThreadStart, threadStartMessage, type Task } from '@dovo/protocol'
+import {
+  captainResultSchema,
+  confirmedThreadStart,
+  threadStartMessage,
+  type CaptainStartIntent,
+  type Task,
+} from '@dovo/protocol'
 import { useWorkspace, type WorkspaceContextValue } from './context'
 import { WorkspaceValueProvider } from './selector'
 
@@ -98,6 +104,35 @@ export function TemporaryTaskWorkspace({
       if (needsTask) {
         commit()
         await rootFlush(current.current.id)
+      }
+      if (
+        path === '/api/tasks/message' &&
+        input !== null &&
+        typeof input === 'object' &&
+        'captain' in input &&
+        input.captain
+      ) {
+        // Early-committed drafts (for example after typing or uploading attachments) no longer
+        // carry `createTask` on `/api/tasks/message`, so apply Captain mode via `/api/tasks/captain`
+        // before sending the first message.
+        const { captain, ...messageInput } = input as Record<string, unknown> & {
+          captain?: CaptainStartIntent
+        }
+        if (captain?.enabled && !current.current.captain?.enabled) {
+          await rootRequest(
+            '/api/tasks/captain',
+            {
+              taskId: current.current.id,
+              enabled: true,
+              ...(captain.rules ? { rules: captain.rules } : {}),
+              ...(captain.wake ? { wake: captain.wake } : {}),
+              ...(captain.briefId ? { briefId: captain.briefId } : {}),
+              ...(captain.missionProgramId ? { missionProgramId: captain.missionProgramId } : {}),
+            },
+            captainResultSchema,
+          )
+        }
+        return rootRequest(path, messageInput, schema, method, options)
       }
       return rootRequest(path, input, schema, method, options)
     },

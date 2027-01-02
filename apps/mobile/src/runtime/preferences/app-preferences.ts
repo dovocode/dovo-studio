@@ -10,7 +10,25 @@ import {
   defaultTaskSnoozeSchedule,
   taskSnoozeScheduleSchema,
 } from '@dovo/protocol'
-import { defaultThreadSectionOrder, threadSectionOrderSchema } from '@dovo/protocol'
+import {
+  applyLegacyThreadSectionOrder,
+  browserOverviewSectionsSchema,
+  cloneBrowserOverviewSections,
+  clonePullOverviewSections,
+  cloneThreadOverviewSections,
+  cloneUnifiedWorkspaceSections,
+  defaultBrowserOverviewSections,
+  defaultPullOverviewSections,
+  defaultThreadOverviewSections,
+  defaultThreadSectionOrder,
+  defaultUnifiedWorkspaceSections,
+  deriveLegacyThreadSectionOrder,
+  pullOverviewSectionsSchema,
+  threadOverviewSectionsSchema,
+  threadSectionOrderSchema,
+  unifiedWorkspaceSectionsSchema,
+  type ThreadSection,
+} from '@dovo/protocol'
 import {
   workspaceRowLayoutsSchema,
   normalizeWorkspaceRowLayout,
@@ -111,6 +129,12 @@ export const mobilePreferencesSchema = mutableStruct({
   collapsedThreadSections: mutableArray(Schema.String),
   collapsedThreadGroups: mutableArray(Schema.String),
   threadSectionOrder: threadSectionOrderSchema,
+  threadOverviewSections: threadOverviewSectionsSchema,
+  browserOverviewSections: browserOverviewSectionsSchema,
+  pullOverviewSections: pullOverviewSectionsSchema,
+  pinnedPullUrls: mutableArray(Schema.String),
+  collapsedPullSections: mutableArray(Schema.String),
+  unifiedWorkspaceSections: unifiedWorkspaceSectionsSchema,
   pushNotifyMode: mobilePushModeSchema,
   dictationModelId: dictationModelIdSchema,
   openThreadsAtLastMessage: Schema.Boolean,
@@ -155,6 +179,10 @@ export const mobilePreferencesSchema = mutableStruct({
   browserWorkspaceEnabled: Schema.Boolean,
   terminalWorkspaceEnabled: Schema.Boolean,
   unifiedWorkspaceEnabled: Schema.Boolean,
+  browserTabGroupsEnabled: Schema.Boolean,
+  browserNestedTabsEnabled: Schema.Boolean,
+  collapsedBrowserTabGroupNames: mutableArray(Schema.String),
+  collapsedBrowserTabIds: mutableArray(Schema.String),
   browserProfiles: browserProfilesSchema,
   browserSearchBangs: customBrowserSearchBangsSchema,
   ...browserTabCleanupSettingsFields,
@@ -241,6 +269,12 @@ export const defaultMobilePreferences: MobilePreferences = {
   workingSection: true,
   collapsedThreadSections: ['snoozed', 'settled'],
   threadSectionOrder: [...defaultThreadSectionOrder],
+  threadOverviewSections: cloneThreadOverviewSections(defaultThreadOverviewSections),
+  browserOverviewSections: cloneBrowserOverviewSections(defaultBrowserOverviewSections),
+  pullOverviewSections: clonePullOverviewSections(defaultPullOverviewSections),
+  pinnedPullUrls: [],
+  collapsedPullSections: [],
+  unifiedWorkspaceSections: cloneUnifiedWorkspaceSections(defaultUnifiedWorkspaceSections),
   workspaceRowLayouts: {},
   taskSnoozeMinutes: [...defaultTaskSnoozeMinutes],
   taskSnoozeSchedule: {
@@ -273,6 +307,10 @@ export const defaultMobilePreferences: MobilePreferences = {
   browserWorkspaceEnabled: true,
   terminalWorkspaceEnabled: true,
   unifiedWorkspaceEnabled: false,
+  browserTabGroupsEnabled: true,
+  browserNestedTabsEnabled: true,
+  collapsedBrowserTabGroupNames: [],
+  collapsedBrowserTabIds: [],
   browserProfiles: [
     { id: 'default', name: 'Default' },
     { id: 'device', name: 'Device' },
@@ -369,6 +407,18 @@ function restoredPreferences(raw: string | null): MobilePreferences {
       }).success
     )
       merged[field] = record[field]
+  const hasSavedThreadOverviewSections =
+    'threadOverviewSections' in record &&
+    decodeResult(mobilePreferencesSchema, {
+      ...defaultMobilePreferences,
+      threadOverviewSections: record.threadOverviewSections,
+    }).success
+  if (!hasSavedThreadOverviewSections && 'threadSectionOrder' in record) {
+    merged.threadOverviewSections = applyLegacyThreadSectionOrder(
+      defaultThreadOverviewSections,
+      merged.threadSectionOrder as ThreadSection[],
+    )
+  }
   const result = decodeResult(mobilePreferencesSchema, merged)
   return result.success ? result.data : defaultMobilePreferences
 }
@@ -436,7 +486,16 @@ export const preferencesReady = loadMobilePreferences()
 export const readMobilePreferences = () => current
 export function updateMobilePreferences(changes: Partial<MobilePreferences>) {
   if (changes.collapsedThreadSections !== undefined) sectionEdits.clear()
-  updatePreferences(changes)
+  const synced: Partial<MobilePreferences> = { ...changes }
+  if (synced.threadOverviewSections && !synced.threadSectionOrder) {
+    synced.threadSectionOrder = deriveLegacyThreadSectionOrder(synced.threadOverviewSections)
+  } else if (synced.threadSectionOrder && !synced.threadOverviewSections) {
+    synced.threadOverviewSections = applyLegacyThreadSectionOrder(
+      current.threadOverviewSections,
+      synced.threadSectionOrder,
+    )
+  }
+  updatePreferences(synced)
 }
 function updatePreferences(changes: Partial<MobilePreferences>) {
   revision++

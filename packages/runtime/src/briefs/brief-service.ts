@@ -688,7 +688,11 @@ export class BriefService {
    * Builds bounded `<brief_context>` (turn 1) or `<brief_update>` (subsequent turns) to prepend
    * to the turn prompt WITHOUT mutating `agent.instructions` (preserving provider session reuse).
    */
-  prepareTurnPromptContext(task: Pick<TaskSummary, 'id' | 'repositoryId' | 'briefId'>): {
+  prepareTurnPromptContext(
+    task: Pick<TaskSummary, 'id' | 'repositoryId' | 'briefId'> &
+      Partial<Pick<TaskSummary, 'captain'>>,
+    sessionEpoch?: string,
+  ): {
     prefix: string
     receipts: Array<{
       briefId: string
@@ -697,9 +701,10 @@ export class BriefService {
       deliveryKind: 'context' | 'update'
     }>
   } {
-    const briefs = task.briefId
+    const boundBriefId = task.briefId ?? task.captain?.briefId
+    const briefs = boundBriefId
       ? (() => {
-          const bound = this.store.getBrief(task.briefId)
+          const bound = this.store.getBrief(boundBriefId)
           return bound && !bound.archivedAt ? [bound] : []
         })()
       : task.repositoryId
@@ -708,7 +713,7 @@ export class BriefService {
 
     if (!briefs.length) return { prefix: '', receipts: [] }
 
-    const existingReceipts = this.store.listReceiptsForTask(task.id)
+    const existingReceipts = this.store.listReceiptsForTask(task.id, undefined, sessionEpoch)
     const isFirstDelivery = existingReceipts.length === 0
     const receivedPair = new Set(
       existingReceipts.map((r) => `${r.briefId}:${r.decisionKey}:${r.revisionKey}`),
@@ -821,10 +826,15 @@ export class BriefService {
       revisionKey: string
       deliveryKind: 'context' | 'update'
     }[],
+    sessionEpoch?: string,
   ) {
     for (const receipt of receipts) {
-      this.store.recordDeliveryReceipt({ taskId, ...receipt })
+      this.store.recordDeliveryReceipt({ taskId, ...receipt, sessionEpoch })
     }
+  }
+
+  backfillSessionEpoch(taskId: string, fromEpoch: string, toEpoch: string) {
+    this.store.backfillSessionEpoch(taskId, fromEpoch, toEpoch)
   }
 
   // ─── Work Items: Run With Agent & Forge Issue Linking ──────────────────────

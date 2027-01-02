@@ -6,6 +6,8 @@ import {
   SCRATCH_PROJECT_ID,
   taskMetadataSchema,
   type Bot,
+  type CaptainConfig,
+  type CaptainStartIntent,
   type Task,
 } from '@dovo/protocol'
 import type { Services } from '../../services.js'
@@ -43,16 +45,29 @@ export function startThreadEffect(
     createTask: Task
     /** Bot identity committed with the thread. It is part of the request identity. */
     bot?: Pick<Bot, 'role' | 'responsibilities'>
+    /** Captain start intent stamped server-side only on initial draft creation, never on replay. */
+    captain?: CaptainStartIntent
     /** Runs inside the creating transaction, also on an idempotent replay. Throwing rolls
      * the new thread back. */
     commit?: () => void
   },
 ) {
+  if (input.bot && input.captain) {
+    throw new HttpError(400, 'A Bot thread cannot also be created as a Captain.')
+  }
   const task = input.createTask
   const key = `task-bootstrap:${task.id}`
   const identity = {
     messageId: input.messageId,
-    fingerprint: fingerprint(input.bot ? { task, bot: input.bot } : task),
+    fingerprint: fingerprint(
+      input.bot || input.captain
+        ? {
+            task,
+            ...(input.bot ? { bot: input.bot } : {}),
+            ...(input.captain ? { captain: input.captain } : {}),
+          }
+        : task,
+    ),
   }
   return Effect.gen(function* () {
     // Filesystem preparation is idempotent and must stay outside SQLite transactions.
@@ -85,10 +100,24 @@ export function startThreadEffect(
           createdAt: now,
           updatedAt: now,
         }
-        // A Bot is created with its identity in the same write, so it is never shared.
+        const trimmedRules = input.captain?.rules?.trim()
+        const captain: CaptainConfig | undefined = input.captain && {
+          enabled: true,
+          revision: randomUUID(),
+          ...(trimmedRules ? { rules: trimmedRules } : {}),
+          wake: input.captain.wake ?? 'manual',
+          ...(input.captain.briefId ? { briefId: input.captain.briefId } : {}),
+          ...(input.captain.missionProgramId
+            ? { missionProgramId: input.captain.missionProgramId }
+            : {}),
+          updatedAt: now,
+        }
+        const taskToCreate =
+          captain?.briefId && !task.briefId ? { ...task, briefId: captain.briefId } : task
+        // Bot and Captain identities are stamped in the same write as thread creation.
         const { reconciled } = s.store.patch(
-          { collection: 'tasks', id: task.id, create: task, changes: {} },
-          { bot },
+          { collection: 'tasks', id: task.id, create: taskToCreate, changes: {} },
+          { bot, captain },
         )
         if (reconciled) throw reject('This thread could not be created. Start a new thread.')
         s.db

@@ -33,6 +33,7 @@ export const Pressable=({children,onPress,onLongPress,style,accessibilityLabel,a
 export const FlatList=({data,renderItem,keyExtractor,ListHeaderComponent,ListFooterComponent,ListEmptyComponent,contentContainerStyle})=><div style={nativeStyle(contentContainerStyle)}>{ListHeaderComponent}<div data-rows>{data.map((item,index)=><div key={keyExtractor(item)} style={{display:'flex',flexDirection:'column'}}>{renderItem({item,index})}</div>)}</div>{!data.length&&ListEmptyComponent}{ListFooterComponent}</div>;
 export const Keyboard={dismiss:()=>{}};export const Alert={alert:(title,text,actions)=>window.alertActions=actions};
 export const useTheme=()=>({colors:{text:'#24292f',surface:'#f6f8fa',selection:'#ddf4ff',accent:'#0969da',done:'#8250df',border:'#d0d7de',muted:'#57606a',error:'#cf222e',success:'#1a7f37',warning:'#9a6700'},styles:{screen:{padding:16,gap:12},row:{flexDirection:'row',alignItems:'center',gap:8},text:{fontSize:15,color:'#24292f'},muted:{fontSize:12,color:'#57606a'},empty:{padding:16,gap:8}}});
+export const Switch=({accessibilityLabel,value,onValueChange})=><input aria-label={accessibilityLabel} type="checkbox" checked={value} onChange={event=>onValueChange(event.target.checked)}/>;
 export const Icon=()=>null;
 export const Action=({label,onPress,disabled})=><button disabled={disabled} onClick={onPress}>{label}</button>;
 export const SearchField=({label,value,onChangeText})=><input aria-label={label} value={value} onChange={event=>onChangeText(event.target.value)} style={{boxSizing:'border-box',width:'100%',padding:10,font:'inherit'}}/>;
@@ -45,6 +46,7 @@ async function bundle(isMobile) {
     ? {
         'react-native': native,
         '../runtime/preferences/app-preferences': `export const readMobilePreferences=()=>window.prPreferences;export const useMobilePreferences=readMobilePreferences;export const retryMobilePreferences=()=>true;export const updateMobilePreferences=changes=>{window.prPreferences={...window.prPreferences,...changes};window.render()};`,
+        '../../../runtime/preferences/app-preferences': `export const readMobilePreferences=()=>window.prPreferences;export const useMobilePreferences=readMobilePreferences;export const retryMobilePreferences=()=>true;export const updateMobilePreferences=changes=>{window.prPreferences={...window.prPreferences,...changes};window.render()};`,
         'expo-router': `export const router={push:href=>window.opened=href};`,
         '../../../ui/content/markdown': `export const Markdown=()=>null;`,
         '../runtime/state/application-state': `export {useState as useApplicationState} from 'react';`,
@@ -74,11 +76,17 @@ async function bundle(isMobile) {
             '../ui/controls/choice',
             '../ui/controls/action',
             '../ui/controls/icon',
+            '../ui/controls/switch',
             '../ui/layout/screen-header',
             '../ui/controls/field',
             '../ui/layout/sheet',
             '../../../ui/content/text',
+            '../../../ui/controls/action',
+            '../../../ui/controls/choice',
+            '../../../ui/controls/field',
             '../../../ui/controls/icon',
+            '../../../ui/controls/switch',
+            '../../../ui/layout/sheet',
             '../../../ui/theme',
           ].map((path) => [path, native]),
         ),
@@ -86,7 +94,7 @@ async function bundle(isMobile) {
     : {
         '@dovo/studio-core/state': `export {useState as useApplicationState} from 'react';`,
         '@dovo/studio-core': `export const readAppPreferences=()=>window.prPreferences;export const useAppPreferences=readAppPreferences;export const updateAppPreferences=changes=>{window.prPreferences={...window.prPreferences,...changes};window.render()};export * from '@dovo/protocol';export const useStudioHost=()=>({navigate:target=>window.opened=target});export const useWorkspace=()=>({activeRuntimeId:'mac',runtimes:window.sources.map(source=>({profile:source.profile})),workspace:{repositories:[],tasks:[]}});export const useWorkspaceSelector=(select)=>select(useWorkspace());export const sameWorkspaceFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));export const WorkspaceRuntimeScope=({children})=>children;export const repositorySourceKey=()=>'';export const formatDateTime=value=>'Oct 23';`,
-        '@dovo/studio-ui': `export const MessageResponse=()=>null;export {PageHeader} from '${ui}page-header';export * from '${ui}sidebar-header';export const useSidebarKeyboard=()=>({searchRef:{current:null},onKeyDown:()=>{}});export {Button} from '${ui}components/ui/button';export {Input} from '${ui}components/ui/input';export {Badge} from '${ui}components/ui/badge';export {Disclosure} from '${ui}disclosure';export * from '${ui}components/ui/dialog';export * from '${ui}components/ui/select';export {ChoicePicker} from '${ui}choice-picker';export * as ContextMenu from '${ui}components/ui/context-menu';export * as DropdownMenu from '${ui}components/ui/dropdown-menu';export {Tooltip,TooltipTrigger,TooltipContent,TooltipProvider} from '${ui}components/ui/tooltip';`,
+        '@dovo/studio-ui': `export const MessageResponse=()=>null;export {PageHeader} from '${ui}page-header';export * from '${ui}sidebar-header';export const useSidebarKeyboard=()=>({searchRef:{current:null},onKeyDown:()=>{}});export {Button} from '${ui}components/ui/button';export {Checkbox} from '${ui}components/ui/checkbox';export {Input} from '${ui}components/ui/input';export {Badge} from '${ui}components/ui/badge';export {Disclosure} from '${ui}disclosure';export * from '${ui}components/ui/dialog';export * from '${ui}components/ui/select';export {ChoicePicker} from '${ui}choice-picker';export * as ContextMenu from '${ui}components/ui/context-menu';export * as DropdownMenu from '${ui}components/ui/dropdown-menu';export {Tooltip,TooltipTrigger,TooltipContent,TooltipProvider} from '${ui}components/ui/tooltip';`,
         './use-pulls': `export const usePulls=()=>({sources:window.sources,pages:window.pages(),busy:!!window.refreshing,connected:window.sources.some(source=>source.connected),refresh:()=>{window.refreshed=true},more:async key=>{window.retried=key}});`,
         './add-to-thread': `export const AddPullsToThread=()=>null;`,
         '../detail/detail': `export const PullDetail=()=>null;`,
@@ -656,6 +664,61 @@ try {
       }
       assert.deepEqual(errors, [])
       if (!isMobile && width === 1280) {
+        // Desktop PR Overview custom sections: default By status, pin/unpin + pinAllOnTop, By role, custom section, fallback, reset.
+        const sectionList = page.locator('[aria-label="Pull request rows"]')
+        await sectionList.locator('[data-section="review-requests"] > summary').waitFor()
+        await sectionList.locator('[data-section="ready-to-merge"] > summary').waitFor()
+        await sectionList.locator('[data-section="open"] > summary').waitFor()
+        await sectionList.locator('[data-section="drafts"] > summary').waitFor()
+        await page.getByRole('button', { name: 'Actions for PR #4', exact: true }).click()
+        await page.getByRole('menuitem', { name: 'Pin PR', exact: true }).click()
+        await sectionList.locator('[data-section="pinned"] > summary').waitFor()
+        await page.getByRole('button', { name: 'Organize sections', exact: true }).click()
+        const prSectionsDialog = page.getByRole('dialog', {
+          name: 'Organize sections',
+          exact: true,
+        })
+        await prSectionsDialog.waitFor()
+        await prSectionsDialog
+          .getByRole('checkbox', { name: 'Keep pinned items on top', exact: true })
+          .click()
+        assert.equal(await sectionList.locator('[data-section="pinned"]').count(), 0)
+        await expectRows(4, 'All PR rows stay visible when pinned PR returns to its section')
+        await prSectionsDialog
+          .getByRole('checkbox', { name: 'Keep pinned items on top', exact: true })
+          .click()
+        await sectionList.locator('[data-section="pinned"] > summary').waitFor()
+        await prSectionsDialog.getByRole('button', { name: 'By role', exact: true }).click()
+        await sectionList.locator('[data-section="authored"] > summary').waitFor()
+        await prSectionsDialog
+          .getByRole('button', { name: 'Add custom section', exact: true })
+          .click()
+        await prSectionsDialog.getByLabel('New section name', { exact: true }).fill('Urgent')
+        await prSectionsDialog
+          .getByRole('checkbox', { name: 'New section name: Authored by me', exact: true })
+          .click()
+        await prSectionsDialog
+          .getByRole('checkbox', { name: 'New section name: Assigned to me', exact: true })
+          .click()
+        await prSectionsDialog
+          .getByRole('checkbox', { name: 'New section name: Involves me', exact: true })
+          .click()
+        await prSectionsDialog
+          .getByRole('checkbox', { name: 'New section name: Other PRs', exact: true })
+          .click()
+        await prSectionsDialog.getByRole('button', { name: 'Add section', exact: true }).click()
+        await prSectionsDialog.getByRole('checkbox', { name: 'Show My PRs', exact: true }).click()
+        await sectionList.locator('[data-section="other"] > summary').waitFor()
+        await expectRows(4, 'Disabled sections fall back to Other without hiding PRs')
+        await prSectionsDialog
+          .getByRole('button', { name: 'Reset to defaults', exact: true })
+          .click()
+        await sectionList.locator('[data-section="ready-to-merge"] > summary').waitFor()
+        await prSectionsDialog.getByRole('button', { name: 'Done', exact: true }).click()
+        await page.getByRole('button', { name: 'Actions for PR #4', exact: true }).click()
+        await page.getByRole('menuitem', { name: 'Unpin PR', exact: true }).click()
+        assert.equal(await sectionList.locator('[data-section="pinned"]').count(), 0)
+
         await first.click()
         await first.and(page.locator('[aria-current="true"]')).waitFor()
         assert.equal(
@@ -680,6 +743,77 @@ try {
           path: '/tmp/dovo-pr-overhaul/desktop-compact-1280.png',
           fullPage: true,
         })
+      }
+      if (isMobile && width === 390) {
+        // Mobile PR Overview custom sections: default By status, pin/unpin + pinAllOnTop, By role, custom section, fallback, reset.
+        await page
+          .getByRole('button', { name: 'Review requests section (1)', exact: true })
+          .waitFor()
+        await page
+          .getByRole('button', { name: 'Ready to merge section (1)', exact: true })
+          .waitFor()
+        const waitingRow = page.getByRole('button', { name: /Waiting for checks/ }).first()
+        await waitingRow.click({ button: 'right' })
+        const rowActions = page.getByRole('dialog', { name: 'Waiting for checks', exact: true })
+        await rowActions.getByRole('button', { name: 'Pin PR', exact: true }).click()
+        await page.getByRole('button', { name: 'Pinned section (1)', exact: true }).waitFor()
+        await page.getByRole('button', { name: 'Organize sections', exact: true }).click()
+        const prSectionsSheet = page.getByRole('dialog', {
+          name: 'Organize sections',
+          exact: true,
+        })
+        await prSectionsSheet.waitFor()
+        await prSectionsSheet
+          .getByRole('checkbox', { name: 'Keep pinned items on top', exact: true })
+          .click()
+        await prSectionsSheet.getByRole('button', { name: 'Done', exact: true }).click()
+        assert.equal(
+          await page.getByRole('button', { name: 'Pinned section (1)', exact: true }).count(),
+          0,
+        )
+        await expectRows(4, 'Mobile keeps all PRs visible when pinned items move inline')
+        await page.getByRole('button', { name: 'Organize sections', exact: true }).click()
+        await prSectionsSheet.waitFor()
+        await prSectionsSheet
+          .getByRole('checkbox', { name: 'Keep pinned items on top', exact: true })
+          .click()
+        await prSectionsSheet.getByRole('button', { name: 'By role', exact: true }).click()
+        await prSectionsSheet
+          .getByRole('button', { name: 'Add custom section', exact: true })
+          .click()
+        await prSectionsSheet.getByLabel('New section name', { exact: true }).fill('Focus')
+        await prSectionsSheet
+          .getByRole('button', { name: 'New section name: Authored by me', exact: true })
+          .click()
+        await prSectionsSheet
+          .getByRole('button', { name: 'New section name: Assigned to me', exact: true })
+          .click()
+        await prSectionsSheet
+          .getByRole('button', { name: 'New section name: Involves me', exact: true })
+          .click()
+        await prSectionsSheet
+          .getByRole('button', { name: 'New section name: Other PRs', exact: true })
+          .click()
+        await prSectionsSheet.getByRole('button', { name: 'Add section', exact: true }).click()
+        await prSectionsSheet.getByRole('checkbox', { name: 'Show My PRs', exact: true }).click()
+        await prSectionsSheet.getByRole('button', { name: 'Done', exact: true }).click()
+        await page.getByRole('button', { name: 'Other section (1)', exact: true }).waitFor()
+        await expectRows(4, 'Mobile fallback keeps all PRs visible')
+        await page.getByRole('button', { name: 'Organize sections', exact: true }).click()
+        await prSectionsSheet.waitFor()
+        await prSectionsSheet
+          .getByRole('button', { name: 'Reset to defaults', exact: true })
+          .click()
+        await prSectionsSheet.getByRole('button', { name: 'Done', exact: true }).click()
+        await page
+          .getByRole('button', { name: 'Ready to merge section (1)', exact: true })
+          .waitFor()
+        await waitingRow.click({ button: 'right' })
+        await rowActions.getByRole('button', { name: 'Unpin PR', exact: true }).click()
+        assert.equal(
+          await page.getByRole('button', { name: 'Pinned section (1)', exact: true }).count(),
+          0,
+        )
       }
       await page.close()
     }

@@ -1161,7 +1161,11 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
           return steered
         }
         if (input.createTask)
-          yield* startThreadEffect(s, { messageId: input.messageId, createTask: input.createTask })
+          yield* startThreadEffect(s, {
+            messageId: input.messageId,
+            createTask: input.createTask,
+            captain: input.captain,
+          })
         const before = s.store.taskSummary(input.id)
         // A message from a paired human resets unattended spend before it is queued.
         if (owner) s.tasks.resetSpendLimit(input.id, input.messageId)
@@ -2274,6 +2278,7 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
           consumedMessageIds: undefined,
           contextUsage: undefined,
         }))
+        s.captainReceipts.bumpEpoch(id)
         return yield* serviceResult({
           ok: true,
         })

@@ -898,7 +898,34 @@ export class BriefStore {
     return !!legacyRow
   }
 
-  listReceiptsForTask(taskId: string, briefId?: string): BriefDeliveryReceipt[] {
+  listReceiptsForTask(
+    taskId: string,
+    briefId?: string,
+    sessionEpoch?: string,
+  ): BriefDeliveryReceipt[] {
+    if (sessionEpoch) {
+      const rows = (
+        briefId
+          ? this.db
+              .prepare(
+                'SELECT * FROM brief_delivery_receipts_v2 WHERE task_id = ? AND brief_id = ? AND session_epoch = ? ORDER BY delivered_at ASC',
+              )
+              .all(taskId, briefId, sessionEpoch)
+          : this.db
+              .prepare(
+                'SELECT * FROM brief_delivery_receipts_v2 WHERE task_id = ? AND session_epoch = ? ORDER BY delivered_at ASC',
+              )
+              .all(taskId, sessionEpoch)
+      ) as Record<string, unknown>[]
+      return rows.map((row) => ({
+        taskId: String(row.task_id),
+        briefId: String(row.brief_id),
+        decisionKey: String(row.decision_key),
+        revisionKey: String(row.revision_key),
+        deliveredAt: String(row.delivered_at),
+        deliveryKind: String(row.delivery_kind) as BriefDeliveryKind,
+      }))
+    }
     const v2Rows = (
       briefId
         ? this.db
@@ -938,6 +965,35 @@ export class BriefStore {
       merged.set(`${receipt.briefId}:${receipt.decisionKey}:${receipt.revisionKey}`, receipt)
     }
     return [...merged.values()]
+  }
+
+  backfillSessionEpoch(taskId: string, fromEpoch: string, toEpoch: string) {
+    if (!fromEpoch || !toEpoch || fromEpoch === toEpoch) return
+    const rows = this.db
+      .prepare('SELECT * FROM brief_delivery_receipts_v2 WHERE task_id = ? AND session_epoch = ?')
+      .all(taskId, fromEpoch) as Record<string, unknown>[]
+    if (!rows.length) return
+    this.db.transaction(() => {
+      const upsert = this.db.prepare(
+        `INSERT OR IGNORE INTO brief_delivery_receipts_v2 (
+           task_id, brief_id, decision_key, revision_key, session_epoch, delivered_at, delivery_kind
+         ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      for (const row of rows) {
+        upsert.run(
+          String(row.task_id),
+          String(row.brief_id),
+          String(row.decision_key),
+          String(row.revision_key),
+          toEpoch,
+          String(row.delivered_at),
+          String(row.delivery_kind),
+        )
+      }
+      this.db
+        .prepare('DELETE FROM brief_delivery_receipts_v2 WHERE task_id = ? AND session_epoch = ?')
+        .run(taskId, fromEpoch)
+    })()
   }
 
   listReceiptsForBrief(briefId: string): BriefDeliveryReceipt[] {

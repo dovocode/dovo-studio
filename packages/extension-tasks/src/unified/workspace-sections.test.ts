@@ -1,11 +1,18 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { decode, taskSchema, type Task } from '@dovo/protocol'
+import {
+  cloneUnifiedWorkspaceSections,
+  decode,
+  defaultUnifiedWorkspaceSections,
+  taskSchema,
+  type Task,
+} from '@dovo/protocol'
 import type { BrowserTab } from '../browser/shared-browser-tabs'
 import {
   isLater,
   pageStatus,
   terminalSectionStatus,
   threadStatus,
+  unifiedWorkspaceSections,
   workspaceSections,
   type WorkspaceStatus,
 } from './workspace-sections'
@@ -139,5 +146,72 @@ describe('sidebar sections', () => {
   })
   it('never hides a pinned item under Later', () => {
     expect(items.filter(isLater).map(({ id }) => id)).toEqual(['settled', 'snoozed'])
+  })
+})
+
+describe('custom unified sections', () => {
+  const captainTask: Task = {
+    ...base,
+    id: 'cap-1',
+    title: 'Release Captain',
+    captain: { enabled: true, revision: '1', updatedAt: '2026-12-29T10:00:00Z' },
+  }
+  const threadTask: Task = { ...base, id: 'thr-1', title: 'Normal thread' }
+  const pinnedCaptain: Task = {
+    ...captainTask,
+    id: 'cap-pin',
+    title: 'Pinned Captain',
+    pinned: true,
+  }
+  const resources = [
+    {
+      id: 'cap-pin',
+      pinned: true,
+      status: 'active' as const,
+      row: { kind: 'thread' as const, task: pinnedCaptain },
+    },
+    {
+      id: 'cap-1',
+      pinned: false,
+      status: 'working' as const,
+      row: { kind: 'thread' as const, task: captainTask },
+    },
+    {
+      id: 'thr-1',
+      pinned: false,
+      status: 'active' as const,
+      row: { kind: 'thread' as const, task: threadTask },
+    },
+    { id: 'page-1', pinned: false, status: 'active' as const, row: { kind: 'browser' as const } },
+    { id: 'term-1', pinned: false, status: 'working' as const, row: { kind: 'terminal' as const } },
+  ]
+
+  it('separates Captains, Threads, Browser, and Terminals with Pinned on top by default', () => {
+    const grouped = unifiedWorkspaceSections(resources, defaultUnifiedWorkspaceSections)
+    expect(
+      grouped.main.map((section) => [section.id, section.items.map((item) => item.id)]),
+    ).toEqual([
+      ['pinned', ['cap-pin']],
+      ['captains', ['cap-1']],
+      ['threads', ['thr-1']],
+      ['browser', ['page-1']],
+      ['terminals', ['term-1']],
+    ])
+  })
+
+  it('keeps pinned Captains inside Captains when pinAllOnTop is off', () => {
+    const config = {
+      ...cloneUnifiedWorkspaceSections(defaultUnifiedWorkspaceSections),
+      pinAllOnTop: false,
+    }
+    const grouped = unifiedWorkspaceSections(resources, config)
+    expect(
+      grouped.main.map((section) => [section.id, section.items.map((item) => item.id)]),
+    ).toEqual([
+      ['captains', ['cap-pin', 'cap-1']],
+      ['threads', ['thr-1']],
+      ['browser', ['page-1']],
+      ['terminals', ['term-1']],
+    ])
   })
 })

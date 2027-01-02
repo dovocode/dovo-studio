@@ -37,6 +37,7 @@ export type NestedThread = {
   statusAt?: string
   completionViewed?: boolean
   settled?: boolean
+  archived?: boolean
   executedModel?: string
   requestedProvider?: string
   requestedModel?: string
@@ -129,6 +130,11 @@ function watchedThreadInputs(
     const ids = request.kind === 'approval' ? approvals : otherInputs
     ids.add(request.id)
   }
+  for (const request of snapshot?.secureInputs ?? []) {
+    if (request.taskId !== taskId) continue
+    inputText ??= request.title
+    otherInputs.add(request.id)
+  }
   // The watch protocol also uses the question kind for secure input.
   return {
     approvals: approvals.size || undefined,
@@ -166,6 +172,7 @@ function threadNode(entry: ThreadTreeEntry, inputs?: ThreadInputs): NestedThread
         ? true
         : undefined,
     settled: task.archived && !task.archivedAt ? true : undefined,
+    archived: task.archivedAt ? true : undefined,
     computerName: source.name,
     projectName: entry.projectName,
     repositoryId: task.repositoryId,
@@ -743,6 +750,62 @@ export function threadChildCount(thread: NestedThread): number {
   )
 }
 
+export const OVERVIEW_ACTIVE_SUBAGENTS_MAX_VISIBLE = 4
+
+export type ActiveNestedSubagentRow = {
+  thread: NestedThread
+  /** Immediate owning parent for navigation provenance when opening the nested subagent. */
+  parent: Pick<NestedThread, 'runtimeId' | 'runtimeIdentity' | 'threadId' | 'title'>
+  /** Visual nesting depth within the active subagent list (0 = direct active child or promoted descendant). */
+  depth: number
+}
+
+const inactiveNestedSubagentPhases = new Set<NestedThread['phase']>([
+  'completed',
+  'review',
+  'failed',
+  'stopped',
+  'draft',
+])
+
+function nativeAgentRow(
+  thread: Pick<NestedThread, 'runtimeId' | 'threadId' | 'title'> & Partial<NestedThread>,
+  agent: ThreadNativeAgent,
+): NestedThread {
+  return {
+    key: JSON.stringify([thread.runtimeId, thread.threadId, agent.threadKey ?? agent.key]),
+    runtimeId: thread.runtimeId,
+    runtimeIdentity: thread.runtimeIdentity,
+    threadId: thread.threadId,
+    nativeAgentKey: agent.threadKey ?? agent.key,
+    title: agent.name,
+    statusAt: agent.statusAt,
+    computerName: thread.computerName ?? 'This computer',
+    projectName: thread.projectName,
+    phase:
+      agent.finished && (agent.status === 'working' || agent.status === 'unknown')
+        ? 'completed'
+        : agent.status === 'unknown'
+          ? 'connecting'
+          : agent.status === 'working'
+            ? 'running'
+            : agent.status,
+    activity:
+      agent.finished && agent.status === 'working'
+        ? 'Finished'
+        : agent.status === 'unknown'
+          ? 'Status unavailable'
+          : agent.status === 'working' && !agent.working
+            ? 'Last seen working'
+            : undefined,
+    failureKey: agent.status === 'failed' ? agent.key : undefined,
+    online: thread.online ?? true,
+    paused: !!thread.paused || (agent.status === 'working' && !agent.working),
+    lastSuccessAt: thread.lastSuccessAt,
+    children: [],
+  }
+}
+
 /** Present provider-owned agents in the same tree without creating writable Studio tasks. */
 export function threadChildRows(
   thread: Pick<NestedThread, 'children' | 'runtimeId' | 'threadId' | 'title'> &
@@ -759,39 +822,72 @@ export function threadChildRows(
       }
     }),
     ...(thread.linkedThreads ?? []),
-    ...(thread.nativeAgents ?? []).map((agent): NestedThread => ({
-      key: JSON.stringify([thread.runtimeId, thread.threadId, agent.threadKey ?? agent.key]),
-      runtimeId: thread.runtimeId,
-      runtimeIdentity: thread.runtimeIdentity,
-      threadId: thread.threadId,
-      nativeAgentKey: agent.threadKey ?? agent.key,
-      title: agent.name,
-      statusAt: agent.statusAt,
-      computerName: thread.computerName ?? 'This computer',
-      projectName: thread.projectName,
-      phase:
-        agent.finished && (agent.status === 'working' || agent.status === 'unknown')
-          ? 'completed'
-          : agent.status === 'unknown'
-            ? 'connecting'
-            : agent.status === 'working'
-              ? 'running'
-              : agent.status,
-      activity:
-        agent.finished && agent.status === 'working'
-          ? 'Finished'
-          : agent.status === 'unknown'
-            ? 'Status unavailable'
-            : agent.status === 'working' && !agent.working
-              ? 'Last seen working'
-              : undefined,
-      failureKey: agent.status === 'failed' ? agent.key : undefined,
-      online: thread.online ?? true,
-      paused: !!thread.paused || (agent.status === 'working' && !agent.working),
-      lastSuccessAt: thread.lastSuccessAt,
-      children: [],
-    })),
+    ...(thread.nativeAgents ?? []).map((agent) => nativeAgentRow(thread, agent)),
   ]
+}
+
+/** True when a nested subagent is currently active (not failed, done, stopped, draft, or archived). */
+export function isActiveNestedSubagent(
+  node: NestedThread,
+  owner?: Pick<NestedThread, 'paused'>,
+): boolean {
+  if (node.settled || node.archived || node.phase === 'failed') return false
+  if (!node.nativeAgentKey && node.online && !node.paused && threadNeedsInput(node)) return true
+  if (inactiveNestedSubagentPhases.has(node.phase)) return false
+  if (node.nativeAgentKey) return !node.paused && !owner?.paused
+  return true
+}
+
+function isActiveNativeAgent(
+  agent: ThreadNativeAgent,
+  owner: Pick<NestedThread, 'paused'>,
+): boolean {
+  return (
+    !owner.paused &&
+    agent.working &&
+    !agent.finished &&
+    agent.status !== 'completed' &&
+    agent.status !== 'failed' &&
+    agent.status !== 'stopped'
+  )
+}
+
+/**
+ * Collect active nested subagents (spawned Dovo subthreads and live native agents) beneath a root
+ * thread in tree order, excluding failed, done, stopped, archived, and external linked threads.
+ * Active descendants under finished or failed intermediates stay visible without leaking inactive rows.
+ */
+export function activeNestedSubagents(root: NestedThread | undefined): ActiveNestedSubagentRow[] {
+  if (!root) return []
+  const rows: ActiveNestedSubagentRow[] = []
+  const visited = new Set<string>([root.key])
+  const visit = (owner: NestedThread, depth: number) => {
+    const parentRef = {
+      runtimeId: owner.runtimeId,
+      ...(owner.runtimeIdentity ? { runtimeIdentity: owner.runtimeIdentity } : {}),
+      threadId: owner.threadId,
+      title: owner.title,
+    }
+    for (const child of owner.children) {
+      if (visited.has(child.key)) continue
+      visited.add(child.key)
+      if (isActiveNestedSubagent(child, owner)) {
+        rows.push({ thread: child, parent: parentRef, depth })
+        visit(child, depth + 1)
+      } else {
+        visit(child, depth)
+      }
+    }
+    for (const agent of owner.nativeAgents ?? []) {
+      if (!isActiveNativeAgent(agent, owner)) continue
+      const row = nativeAgentRow(owner, agent)
+      if (visited.has(row.key)) continue
+      visited.add(row.key)
+      rows.push({ thread: row, parent: parentRef, depth })
+    }
+  }
+  visit(root, 0)
+  return rows
 }
 
 /** Finished branches can be hidden without losing a live or failed descendant. */

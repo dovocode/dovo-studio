@@ -5,6 +5,7 @@ import {
   buildThreadTree,
   containerSandboxEnabled,
   defaultTaskHarness,
+  isCaptain,
   mutableStruct,
   nativeFailureKey,
   providerDisplayName,
@@ -72,6 +73,7 @@ import {
   remoteChildFacts,
   withRemoteFacts,
 } from './agent-rows'
+import { CaptainCrewPanel } from '../captains/captain-crew-panel'
 
 const selectMobileTaskAgentsRuntime = (runtime: Runtime) => ({
   connected: runtime.connected,
@@ -467,6 +469,7 @@ export function TaskAgents({
   const listHeader = (
     <>
       <TaskWorkflows task={task} onOpenThread={onOpenThread} onOpenChild={onOpenChild} />
+      <CaptainCrewPanel task={task} />
       <View
         style={{
           flexDirection: 'row',
@@ -478,7 +481,7 @@ export function TaskAgents({
         }}
       >
         <Text accessibilityRole="header" style={styles.caption}>
-          <InterfaceText>{'Agents'}</InterfaceText>
+          <InterfaceText>{isCaptain(task) ? 'Crew' : 'Agents'}</InterfaceText>
         </Text>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
           {canManualSpawn && (

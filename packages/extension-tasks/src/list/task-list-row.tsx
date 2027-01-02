@@ -1,8 +1,10 @@
+import { OVERVIEW_ACTIVE_SUBAGENTS_MAX_VISIBLE, activeNestedSubagents } from '@dovo/protocol'
 import type { Task } from '@dovo/studio-core'
 import {
   memo,
   useCallback,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type MouseEvent,
@@ -10,6 +12,7 @@ import {
   type RefObject,
 } from 'react'
 import { TaskContextMenu } from '../detail/task-context-menu'
+import { ActiveNestedSubagents } from './active-nested-subagents'
 import { TaskRow } from './task-row'
 import type { TaskOwner } from './task-collection'
 import type { NestedThread } from './thread-tree'
@@ -75,6 +78,7 @@ function TaskListRowView({
   selected,
   selectedMain,
   selectedChildId,
+  selectedThreadKey,
   multiSelected,
   editable,
   disabled,
@@ -97,6 +101,7 @@ function TaskListRowView({
   selected: boolean
   selectedMain: boolean
   selectedChildId?: string
+  selectedThreadKey?: string
   multiSelected: boolean
   editable: boolean
   disabled: boolean
@@ -112,14 +117,22 @@ function TaskListRowView({
   showComputer?: boolean
 }) {
   const element = useRef<HTMLDivElement>(null)
+  const activeSubagentCount = useMemo(
+    () => (task.bot ? 0 : activeNestedSubagents(thread).length),
+    [task.bot, thread],
+  )
+  const visibleSubagents = Math.min(activeSubagentCount, OVERVIEW_ACTIVE_SUBAGENTS_MAX_VISIBLE)
+  const subagentsEstimate = visibleSubagents
+    ? visibleSubagents * 30 + (activeSubagentCount > OVERVIEW_ACTIVE_SUBAGENTS_MAX_VISIBLE ? 22 : 6)
+    : 0
   const estimate =
-    task.archived || task.archivedAt
+    (task.archived || task.archivedAt
       ? 36
       : density === 'minimal'
         ? 36
         : density === 'comfortable'
           ? 62
-          : 46
+          : 46) + subagentsEstimate
   const [visible, setVisible] = useState(!rowWindow)
   // Focus, an open menu or dialog, and a pending action keep their row mounted off-screen.
   const [focused, setFocused] = useState(false)
@@ -180,15 +193,23 @@ function TaskListRowView({
   return (
     <div
       ref={element}
-      className="flex items-center"
+      className="flex flex-col items-stretch"
       data-task-row-key={entryKey}
       tabIndex={!mounted && !disabled ? 0 : undefined}
       role={!mounted ? 'button' : undefined}
       aria-label={!mounted ? task.title : undefined}
       aria-disabled={!mounted && disabled ? true : undefined}
       style={mounted ? undefined : { height: rowWindow?.height(entryKey, estimate) ?? estimate }}
-      onClickCapture={(event) => actions.clickCapture(entryKey, event)}
-      onContextMenuCapture={() => actions.contextMenuCapture(entryKey)}
+      onClickCapture={(event) => {
+        if (event.target instanceof Element && event.target.closest('[data-active-subagents]'))
+          return
+        actions.clickCapture(entryKey, event)
+      }}
+      onContextMenuCapture={(event) => {
+        if (event.target instanceof Element && event.target.closest('[data-active-subagents]'))
+          return
+        actions.contextMenuCapture(entryKey)
+      }}
       onFocusCapture={(event) => {
         if (!mounted && event.target === event.currentTarget) {
           const from = event.relatedTarget
@@ -209,39 +230,48 @@ function TaskListRowView({
       }}
     >
       {mounted && (
-        <TaskContextMenu
-          task={task}
-          owner={owner}
-          selectionMenu={selectionMenu}
-          selected={selectedMain}
-          busy={menuBusy}
-          onOpen={open}
-          onCreate={create}
-          onFilter={filter}
-          onSplit={canSplit ? split : undefined}
-          onTemplate={canTemplate ? template : undefined}
-          onDeselect={actions.deselect}
-          onProjectDeleted={actions.projectDeleted}
-          onError={actions.error}
-          onActiveChange={setActive}
-        >
-          <TaskRow
+        <>
+          <TaskContextMenu
             task={task}
-            needsInput={needsInput}
-            terminals={terminals}
-            selected={selected}
-            selectedChildId={selectedChildId}
-            multiSelected={multiSelected}
             owner={owner}
-            editable={editable}
-            disabled={disabled}
-            onSelect={open}
-            thread={thread}
-            density={density}
-            hideProject={hideProject}
-            showComputer={showComputer}
-          />
-        </TaskContextMenu>
+            selectionMenu={selectionMenu}
+            selected={selectedMain}
+            busy={menuBusy}
+            onOpen={open}
+            onCreate={create}
+            onFilter={filter}
+            onSplit={canSplit ? split : undefined}
+            onTemplate={canTemplate ? template : undefined}
+            onDeselect={actions.deselect}
+            onProjectDeleted={actions.projectDeleted}
+            onError={actions.error}
+            onActiveChange={setActive}
+          >
+            <TaskRow
+              task={task}
+              needsInput={needsInput}
+              terminals={terminals}
+              selected={selected}
+              selectedChildId={selectedChildId}
+              multiSelected={multiSelected}
+              owner={owner}
+              editable={editable}
+              disabled={disabled}
+              onSelect={open}
+              thread={thread}
+              density={density}
+              hideProject={hideProject}
+              showComputer={showComputer}
+            />
+          </TaskContextMenu>
+          {!task.bot && activeSubagentCount > 0 && (
+            <ActiveNestedSubagents
+              thread={thread}
+              selectedKey={selectedThreadKey}
+              disabled={disabled}
+            />
+          )}
+        </>
       )}
     </div>
   )

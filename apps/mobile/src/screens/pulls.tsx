@@ -11,7 +11,14 @@ import {
   useMobilePreferences,
   updateMobilePreferences,
 } from '../runtime/preferences/app-preferences'
-import { uniquePulls, pullRepositoryKey } from '@dovo/protocol'
+import {
+  uniquePulls,
+  groupPullOverviewItems,
+  normalizePullOverviewSections,
+  pullRepositoryKey,
+  type PullOverviewSectionGroup,
+} from '@dovo/protocol'
+import { PullSectionsSheet } from '../scm/pulls/list/pull-sections-sheet'
 import { AddPullsToThread } from '../scm/pulls/list/add-to-thread'
 import type { PullSignal, PullSummary } from '@dovo/protocol'
 import { pullStackLabel } from '@dovo/protocol'
@@ -80,7 +87,27 @@ export default function PullsScreen() {
   const uiText = useInterfaceText()
 
   const { colors, styles, highContrast } = useTheme()
-  const { pullProjectVisibility } = useMobilePreferences()
+  const {
+    pullProjectVisibility,
+    pullOverviewSections,
+    pinnedPullUrls = [],
+    collapsedPullSections = [],
+  } = useMobilePreferences()
+  const pullSectionsConfig = normalizePullOverviewSections(pullOverviewSections)
+  const pinnedPullSet = new Set(pinnedPullUrls)
+  const collapsedPullSectionSet = new Set(collapsedPullSections)
+  const togglePinPull = (url: string) => {
+    const next = pinnedPullSet.has(url)
+      ? pinnedPullUrls.filter((entry) => entry !== url)
+      : [...pinnedPullUrls, url]
+    updateMobilePreferences({ pinnedPullUrls: next })
+  }
+  const togglePullSection = (id: string) => {
+    const next = collapsedPullSectionSet.has(id)
+      ? collapsedPullSections.filter((entry) => entry !== id)
+      : [...collapsedPullSections, id]
+    updateMobilePreferences({ collapsedPullSections: next })
+  }
 
   const { overviews, cacheForRuntime } = useSelectedRuntime(
     runtimeProvider,
@@ -154,6 +181,7 @@ export default function PullsScreen() {
     setAttention(false)
   }
   const [filters, setFilters] = useApplicationState(false)
+  const [sectionsOpen, setSectionsOpen] = useApplicationState(false)
   const [savedViewsOpen, setSavedViewsOpen] = useApplicationState(false)
   const [sourceStatus, setSourceStatus] = useApplicationState(false)
   const hairline = highContrast ? 1 : 0.5
@@ -220,6 +248,30 @@ export default function PullsScreen() {
   )
   const attentionCount = matchingPulls.filter(pullNeedsAttention).length
   const pulls = attention ? matchingPulls.filter(pullNeedsAttention) : matchingPulls
+  type ScopedPull = (typeof pulls)[number]
+  type PullListEntry =
+    | { kind: 'header'; section: PullOverviewSectionGroup<ScopedPull>; collapsed: boolean }
+    | { kind: 'pull'; pull: ScopedPull }
+  const pullSections = groupPullOverviewItems(pulls, pullSectionsConfig, (pull) => ({
+    pull,
+    pinned: pinnedPullSet.has(pull.url),
+  }))
+  const listEntries: PullListEntry[] = pullSections.flatMap((section) => {
+    const collapsed = collapsedPullSectionSet.has(section.id)
+    return [
+      { kind: 'header' as const, section, collapsed },
+      ...(collapsed ? [] : section.items.map((pull) => ({ kind: 'pull' as const, pull }))),
+    ]
+  })
+  const sectionDotColor = (section: PullOverviewSectionGroup<ScopedPull>) => {
+    if (section.isPinnedSection) return colors.accent
+    if (section.status === 'blocked') return colors.error
+    if (section.status === 'ready-to-merge') return colors.success
+    if (section.status === 'needs-attention' || section.id === 'review-requests')
+      return colors.warning
+    if (section.status === 'merged') return colors.done
+    return colors.muted
+  }
   const [rowActions, setRowActions] = useApplicationState<(typeof pulls)[number] | null>(null)
   const rowMenu = useRef<SheetHandle>(null)
   const reviewAvailable =
@@ -235,10 +287,7 @@ export default function PullsScreen() {
     failedPages.length === pages.length &&
     !pages.some((page) => page.pulls.length)
   const chrome = useChromeInsets()
-  const { retainPosition, ...listScroll } = useListScroll<(typeof pulls)[number]>(
-    listOffset,
-    focused,
-  )
+  const { retainPosition, ...listScroll } = useListScroll<PullListEntry>(listOffset, focused)
   const previewPull =
     pulls.find((pull) => `${pull.sourceKey}-${pull.number}` === previewPullKey) ?? pulls[0] ?? null
   return (
@@ -258,6 +307,12 @@ export default function PullsScreen() {
             icon: 'add',
             disabled: !connected,
             onPress: () => setCreating(true),
+          },
+          {
+            label: uiText('Organize sections'),
+            icon: 'stack',
+            selected: sectionsOpen,
+            onPress: () => setSectionsOpen(true),
           },
           {
             label: uiText('PR filters'),
@@ -548,11 +603,77 @@ export default function PullsScreen() {
                 )}
               </View>
             }
-            data={pulls}
-            keyExtractor={(p) => `${p.sourceKey}-${p.number}`}
-            renderItem={({ item: p }) => {
+            data={listEntries}
+            keyExtractor={(entry) =>
+              entry.kind === 'header'
+                ? `section:${entry.section.id}`
+                : `${entry.pull.sourceKey}-${entry.pull.number}`
+            }
+            renderItem={({ item: entry, index }) => {
+              if (entry.kind === 'header') {
+                const { section, collapsed } = entry
+                const sectionLabel = uiText(section.name)
+                return (
+                  <View style={{ paddingTop: index > 0 ? 12 : 6, paddingBottom: 4 }}>
+                    <View>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={uiText('{value0} section ({value1})', {
+                          value0: sectionLabel,
+                          value1: section.items.length,
+                        })}
+                        accessibilityState={{ expanded: !collapsed }}
+                        onPress={() => togglePullSection(section.id)}
+                        style={({ pressed }) => ({
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          gap: 6,
+                          minHeight: 32,
+                          paddingHorizontal: 2,
+                          borderRadius: 8,
+                          backgroundColor: pressed ? colors.selection : 'transparent',
+                        })}
+                      >
+                        <Icon name={collapsed ? 'next' : 'down'} size={12} color={colors.muted} />
+                        {section.isPinnedSection ? (
+                          <Icon name="pin" size={11} color={colors.accent} />
+                        ) : (
+                          <View
+                            style={{
+                              width: 6,
+                              height: 6,
+                              borderRadius: 3,
+                              backgroundColor: sectionDotColor(section),
+                            }}
+                          />
+                        )}
+                        <Text
+                          numberOfLines={1}
+                          style={[styles.muted, { flex: 1, fontSize: 12, fontWeight: '600' }]}
+                        >
+                          {sectionLabel}
+                        </Text>
+                        <Text
+                          style={[
+                            styles.muted,
+                            {
+                              fontSize: 12,
+                              fontWeight: '600',
+                              fontVariant: ['tabular-nums'],
+                            },
+                          ]}
+                        >
+                          {section.items.length}
+                        </Text>
+                      </Pressable>
+                    </View>
+                  </View>
+                )
+              }
+              const p = entry.pull
               const itemKey = `${p.sourceKey}-${p.number}`
               const isMarked = marked.includes(itemKey)
+              const isPinned = pinnedPullSet.has(p.url)
               const branches = formatPullBranches(p.head, p.base, p.repositoryName)
               const showRuntime = overviews.length > 1 || !p.online
               const hasStats = p.additions != null || p.deletions != null || p.commentCount != null
@@ -635,6 +756,7 @@ export default function PullsScreen() {
                         <PullRequestIcon state={p.state} draft={p.draft} size={13} />
                         <Signal signal={pullState(p)} emphasis />
                       </View>
+                      {isPinned && <Icon name="pin" size={11} color={colors.accent} />}
                       <Text
                         style={[
                           styles.muted,
@@ -1034,6 +1156,15 @@ export default function PullsScreen() {
               )
             }
           />
+          <Action
+            secondary
+            label={pinnedPullSet.has(rowActions.url) ? uiText('Unpin PR') : uiText('Pin PR')}
+            onPress={() =>
+              rowMenu.current?.dismiss(() => {
+                togglePinPull(rowActions.url)
+              })
+            }
+          />
           {reviewAvailable && (
             <>
               <Action
@@ -1313,6 +1444,14 @@ export default function PullsScreen() {
           />
           <Action
             secondary
+            label={uiText('Organize sections')}
+            onPress={() => {
+              setFilters(false)
+              setSectionsOpen(true)
+            }}
+          />
+          <Action
+            secondary
             label={uiText('Reset PR filters')}
             onPress={() => {
               clearFilters()
@@ -1322,6 +1461,7 @@ export default function PullsScreen() {
           <Action label={uiText('Show pull requests')} onPress={() => setFilters(false)} />
         </Sheet>
       )}
+      {sectionsOpen && <PullSectionsSheet onClose={() => setSectionsOpen(false)} />}
     </View>
   )
 }

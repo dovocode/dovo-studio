@@ -10,12 +10,12 @@ import { taskHref, type OpenThreadInInspector } from '../../shell/task-route'
 
 export function openNestedThread(
   child: NestedThread,
-  parent: NestedThread,
+  parent: Pick<NestedThread, 'runtimeId' | 'runtimeIdentity' | 'threadId' | 'title'>,
   profiles: RuntimeProfile[],
   overviews: RuntimeOverview[],
   onOpenChild?: OpenThreadInInspector,
 ) {
-  const resolveRuntime = (node: NestedThread) =>
+  const resolveRuntime = (node: Pick<NestedThread, 'runtimeId' | 'runtimeIdentity'>) =>
     resolveThreadRuntime(node, profiles, overviews)?.id ?? node.runtimeId
   const childOwner = resolveThreadRuntime(child, profiles, overviews)
   const runtimeId = childOwner?.id ?? child.runtimeId

@@ -35,7 +35,7 @@ const stubs = [
   { path: 'react-native-gesture-handler', contents: native },
   {
     path: 'lucide-react-native',
-    contents: `const Icon=()=>null;export {Icon as Pause,Icon as GitMerge,Icon as GitPullRequest,Icon as GitPullRequestClosed,Icon as GitPullRequestDraft,Icon as Archive,Icon as CircleCheck,Icon as CircleDashed,Icon as CircleStop,Icon as CircleX,Icon as AlarmClock,Icon as Hourglass,Icon as CloudOff,Icon as FilePenLine,Icon as GitBranch,Icon as GitFork,Icon as MessageCircleQuestion,Icon as MessageCircle,Icon as MessageCircleDashed,Icon as Pin,Icon as Network,Icon as Save,Icon as SquareTerminal};`,
+    contents: `const Icon=()=>null;export {Icon as Pause,Icon as GitMerge,Icon as GitPullRequest,Icon as GitPullRequestClosed,Icon as GitPullRequestDraft,Icon as Archive,Icon as CircleCheck,Icon as CircleDashed,Icon as CircleStop,Icon as CircleX,Icon as AlarmClock,Icon as Hourglass,Icon as CloudOff,Icon as Compass,Icon as FilePenLine,Icon as GitBranch,Icon as GitFork,Icon as MessageCircleQuestion,Icon as MessageCircle,Icon as MessageCircleDashed,Icon as Pin,Icon as Network,Icon as Save,Icon as SquareTerminal};`,
   },
   {
     path: '../../agents/harness-icon',
@@ -109,8 +109,18 @@ const stubs = [
   },
   {
     path: '../../runtime/connection/context',
-    importer: mobile + 'tasks/list/task-list-undo.tsx',
-    contents: `export const useRuntime=()=>window.fixtureRuntime;`,
+    importer: mobile + 'tasks/list/',
+    contents: `export const useRuntime=()=>window.fixtureRuntime;export const useRuntimeLiveRef=value=>({current:value});`,
+  },
+  {
+    path: '../../ui/layout/scroll',
+    importer: mobile + 'tasks/list/',
+    contents: `export const AppScrollView=({children,testID})=><div data-testid={testID}>{children}</div>;`,
+  },
+  {
+    path: './open-nested-thread',
+    importer: mobile + 'tasks/list/',
+    contents: `export const openNestedThread=()=>{};`,
   },
 ]
 

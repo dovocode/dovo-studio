@@ -25,7 +25,16 @@ export function useWorkspaceNavigation(
       mac: /Mac|iPhone|iPad/.test(navigator.platform),
       keys: () => {
         const section = sidebarRef.current?.querySelector<HTMLElement>('[data-section="pinned"]')
-        pinned = section ? visibleRows(section).slice(0, jumpLimit) : []
+        if (section) {
+          pinned = visibleRows(section).slice(0, jumpLimit)
+        } else {
+          const rows = [
+            ...(sidebarRef.current?.querySelectorAll<HTMLElement>(
+              '[data-workspace-pinned="true"]',
+            ) ?? []),
+          ]
+          pinned = rows.flatMap((row) => visibleRows(row)).slice(0, jumpLimit)
+        }
         return pinned.map((_, index) => String(index + 1))
       },
       show: (keys) => {

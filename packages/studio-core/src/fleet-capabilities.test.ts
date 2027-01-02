@@ -23,6 +23,8 @@ const olderRuntime = {
   proofCarryingProtocolsSupported: undefined,
   sovereignAppRunnerSupported: undefined,
   peerSyncSupported: undefined,
+  captainsSupported: undefined,
+  captainAttachSupported: undefined,
 } satisfies Partial<RuntimeSnapshot>
 
 const flags = {
@@ -44,6 +46,8 @@ const flags = {
   'proof-carrying-protocols': 'proofCarryingProtocolsSupported',
   'sovereign-app-runner': 'sovereignAppRunnerSupported',
   'peer-sync': 'peerSyncSupported',
+  captains: 'captainsSupported',
+  'captain-attach': 'captainAttachSupported',
 } satisfies Record<FleetFeature, keyof typeof olderRuntime>
 
 const snapshot = (fields: Partial<RuntimeSnapshot>) => fields as RuntimeSnapshot

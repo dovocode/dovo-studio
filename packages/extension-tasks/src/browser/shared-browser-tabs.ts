@@ -211,9 +211,10 @@ export function rememberBrowserVisit(
   tab: BrowserTab,
 ): BrowserTab[] {
   const seen = new Set<string>()
+  const { parentTabId: _parentTabId, ...visitTab } = tab
   return (
-    tab.url.trim() && !tab.previewOf && !isPrivateBrowserProfile(tab.profileId)
-      ? [{ ...tab }, ...previous]
+    visitTab.url.trim() && !visitTab.previewOf && !isPrivateBrowserProfile(visitTab.profileId)
+      ? [visitTab, ...previous]
       : [...previous]
   )
     .filter((entry) => {

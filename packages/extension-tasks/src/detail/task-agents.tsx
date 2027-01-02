@@ -7,6 +7,8 @@ import {
   buildThreadTree,
   containerSandboxEnabled,
   defaultTaskHarness,
+  hasCaptainRecord,
+  isCaptain,
   mutableStruct,
   nativeFailureKey,
   providerDisplayName,
@@ -59,6 +61,8 @@ import {
 import { compareTimestampsDescending, indexTaskSubagents, taskFamilyRunToken } from '@dovo/protocol'
 import type { DynamicWorkflowRun, PreservedSubagent, Subagent, SwarmSession } from '@dovo/protocol'
 import { DynamicWorkflowStepCard, SwarmBoardPanel } from '../chat/competitive-workspace-ui'
+import { CaptainCrewPanel } from '../captains/captain-crew-panel'
+import { captainsSupported } from '../captains/captain-actions'
 const SUBAGENT_PRESETS = [
   {
     id: 'reviewer',
@@ -546,10 +550,19 @@ export function TaskAgents({
     snapshot?.subagentRecoveryAndSandboxReuseSupported,
   ])
   return (
-    <section className="flex min-h-full flex-col" aria-label="Subagents">
+    <section
+      className="flex min-h-full flex-col"
+      aria-label={isCaptain(task) ? 'Crew' : 'Subagents'}
+    >
       <TaskWorkflows task={task} onOpenThread={onOpenThread} />
+      {!task.bot &&
+        !task.replica &&
+        !task.archivedAt &&
+        (captainsSupported(snapshot) || hasCaptainRecord(task)) && <CaptainCrewPanel task={task} />}
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 text-muted-foreground">
-        <span className="text-xs font-medium text-muted-foreground">Spawned agents</span>
+        <span className="text-xs font-medium text-muted-foreground">
+          {isCaptain(task) ? uiText('Crew') : uiText('Spawned agents')}
+        </span>
         <div className="flex items-center gap-2 text-xs">
           {canManualSpawn && (
             <Button

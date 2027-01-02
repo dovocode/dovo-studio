@@ -6,7 +6,10 @@ import { ThreadDisplayOptions } from './thread-display-options'
 import { SearchField } from '@dovo/studio-ui/search-field'
 import {
   addRecentSearch,
+  groupThreadOverviewItems,
+  isCaptain,
   promoteSubthreadResultSchema,
+  resolveThreadOverviewSections,
   taskHasParentLink,
   taskSnoozeMenuChoices,
   taskIsWorking,
@@ -17,13 +20,15 @@ import {
   supportsSettledSummaryPaging,
   omittedSettledCount,
   type ThreadGroupColor,
+  type ThreadOverviewItemStatus,
+  type ThreadSectionStatusFilter,
   type ThreadWaitBarrier,
 } from '@dovo/protocol'
 import { partitionThreadGroups, THREAD_GROUP_COLOR_CLASSES } from './thread-groups'
 import { WaitForThreadsDialog } from '../chat/wait-for-threads-dialog'
 import { LinkSubthreadsDialog } from './link-subthreads-dialog'
 import { Schema } from 'effect'
-import { orderThreadSections, settledThreadPreviewLimit } from '@dovo/protocol'
+import { settledThreadPreviewLimit } from '@dovo/protocol'
 import { useTaskSearch } from './use-task-search'
 import { readTaskListViewState, saveTaskListViewState } from './task-list-view-state'
 import { flushSync } from 'react-dom'
@@ -42,7 +47,17 @@ import {
 import { compareTasks, isSnoozed } from '@dovo/studio-core'
 import { SidebarHeader, ChoicePicker, useSidebarKeyboard } from '@dovo/studio-ui'
 import { ProjectsMenu } from '@dovo/extension-scm/projects'
-import { SquarePen, ChevronDown, Monitor, Clock, X, Archive, Check, Trash2 } from 'lucide-react'
+import {
+  SquarePen,
+  ChevronDown,
+  Compass,
+  Monitor,
+  Clock,
+  X,
+  Archive,
+  Check,
+  Trash2,
+} from 'lucide-react'
 import {
   useCallback,
   useDeferredValue,
@@ -72,6 +87,11 @@ import { ThreadGroupMenu } from './thread-group-menu'
 import { useThreadJump } from './use-thread-jump'
 import { buildThreadTree, threadDescendants } from './thread-tree'
 import { useCommittedCallback } from '../detail/use-committed-callback'
+import {
+  captainAttachSupported,
+  captainsSupported,
+  startCaptainWatchingThreads,
+} from '../captains/captain-actions'
 // Below this, every open row renders; above it, rows mount near the viewport.
 const windowedRowCount = 80
 const selectionActions = [
@@ -147,6 +167,23 @@ export function TaskList({
   const [barrierError, setBarrierError] = useState('')
   const canCreateBarriers = sources.some(
     (source) => source.online && source.snapshot?.threadBarriersSupported === true,
+  )
+  const captainSource = useMemo(
+    () =>
+      sources.find(
+        (source) =>
+          source.runtimeId === activeRuntimeId &&
+          source.online &&
+          captainsSupported(source.snapshot) &&
+          captainAttachSupported(source.snapshot),
+      ) ??
+      sources.find(
+        (source) =>
+          source.online &&
+          captainsSupported(source.snapshot) &&
+          captainAttachSupported(source.snapshot),
+      ),
+    [sources, activeRuntimeId],
   )
   const [waitingBarriers, setWaitingBarriers] = useState<
     { runtimeId: string | null; barrier: ThreadWaitBarrier }[]
@@ -513,6 +550,28 @@ export function TaskList({
     threadTree,
   ])
   const selectedEntries = entries.filter((entry) => selected.has(entry.key))
+  const eligibleCaptainEntries = selectedEntries.filter(
+    ({ task }) => !task.bot && !task.replica && !task.archivedAt,
+  )
+  const canStartCaptainSelection = Boolean(captainSource && eligibleCaptainEntries.length > 0)
+  const startCaptainFromSelection = useCommittedCallback(async () => {
+    if (!captainSource || !eligibleCaptainEntries.length || bulkBusy) return
+    setBulkBusy(true)
+    setActionError('')
+    try {
+      await startCaptainWatchingThreads({
+        store,
+        activeSource: captainSource,
+        entries: eligibleCaptainEntries,
+        host,
+      })
+      setSelected(new Set())
+    } catch (cause) {
+      setActionError(cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      if (mounted.current) setBulkBusy(false)
+    }
+  })
   const hasLinkedSelected = selectedEntries.some((entry) => taskHasParentLink(entry.task))
   const confirm = useConfirmation(
     JSON.stringify([scope, selectedEntries.map((entry) => entry.key)]),
@@ -653,17 +712,10 @@ export function TaskList({
     temporaryEntry?.key ?? (selectedEntry?.task.status === 'draft' ? selectedMainKey : undefined)
   const groups = useMemo(() => {
     const sectionOpen = (id: string) => !preferences.collapsedThreadSections.includes(id)
-
-    const ordered = (
-      sections: {
-        id: string
-        name: string
-        tasks: TaskEntry[]
-        open: boolean
-        total?: number
-        color?: ThreadGroupColor
-      }[],
-    ) => orderThreadSections(sections, (group) => group.id, preferences.threadSectionOrder)
+    const sectionConfig = resolveThreadOverviewSections(
+      preferences.threadOverviewSections,
+      preferences.threadSectionOrder,
+    )
 
     const { sections: runtimeThreadGroups, ungrouped } = partitionThreadGroups(sources, tasks)
     const threadGroupSections = runtimeThreadGroups.map((group) => ({
@@ -674,45 +726,28 @@ export function TaskList({
       ...(group.color ? { color: group.color } : {}),
     }))
 
-    const pinned = ungrouped.filter(({ task }) => task.pinned)
-    const pinnedGroups = pinned.length
-      ? [{ id: 'pinned', name: 'Pinned', tasks: pinned, open: true }]
-      : []
-    const attention = ungrouped.filter(
-      ({ task, needsInput }) => !task.pinned && needsInput && !task.archived && !task.archivedAt,
-    )
-    const attentionGroups = attention.length
-      ? [
-          {
-            id: 'needs-input',
-            name: 'Needs input',
-            tasks: attention,
-            open: sectionOpen('needs-input'),
-          },
-        ]
-      : []
     const isEntryWaiting = (entry: TaskEntry) =>
       Boolean(entry.task.waitingForFeedback || waitingBarrierTaskKeys.has(entry.key))
-    const active = ungrouped.filter(
-      (entry) =>
-        !entry.task.pinned &&
-        !entry.needsInput &&
-        !entry.task.archived &&
-        !entry.task.archivedAt &&
-        !isSnoozed(entry.task, now) &&
-        (!isEntryWaiting(entry) || taskIsWorking(entry.task)),
+    const classifyStatus = (entry: TaskEntry): ThreadOverviewItemStatus => {
+      if (entry.task.archived || entry.task.archivedAt) return 'settled'
+      if (entry.needsInput) return 'needs-input'
+      if (isSnoozed(entry.task, now)) return 'snoozed'
+      if (isEntryWaiting(entry) && !taskIsWorking(entry.task)) return 'waiting'
+      if (taskIsWorking(entry.task)) return 'working'
+      return 'active'
+    }
+
+    const classified = ungrouped.map((entry) => ({
+      entry,
+      kind: isCaptain(entry.task) ? ('captain' as const) : ('thread' as const),
+      pinned: Boolean(entry.task.pinned),
+      status: classifyStatus(entry),
+    }))
+    const waitingTaskKeySet = new Set(
+      classified
+        .filter((item) => item.status === 'waiting' && !(sectionConfig.pinAllOnTop && item.pinned))
+        .map((item) => item.entry.key),
     )
-    const waitingTasks = ungrouped.filter(
-      (entry) =>
-        !entry.task.pinned &&
-        isEntryWaiting(entry) &&
-        !taskIsWorking(entry.task) &&
-        !entry.needsInput &&
-        !entry.task.archived &&
-        !entry.task.archivedAt &&
-        !isSnoozed(entry.task, now),
-    )
-    const waitingTaskKeySet = new Set(waitingTasks.map((entry) => entry.key))
     const normalizedQuery = query.trim().toLowerCase()
     const visibleStandaloneBarriers = waitingBarriers.filter(({ runtimeId, barrier }) => {
       if (environment && JSON.stringify(runtimeId) !== environment) return false
@@ -730,151 +765,135 @@ export function TaskList({
       }
       return true
     })
-    const settledTasks = ungrouped.filter(
-      ({ task }) => !task.pinned && (task.archived || !!task.archivedAt),
-    )
-    const statusGroups = [
-      ...attentionGroups,
-      {
-        id: 'pinned',
-        name: 'Pinned',
-        tasks: pinned,
-        open: true,
-      },
-      ...threadGroupSections,
-      {
-        id: 'active',
-        name: 'Open',
-        tasks: active.filter(
-          ({ task, needsInput }) =>
-            !task.pinned && !(preferences.workingSection && taskIsWorking(task) && !needsInput),
-        ),
-        open: true,
-      },
-      ...(preferences.workingSection
-        ? [
-            {
-              id: 'working',
-              name: 'Working',
-              tasks: active.filter(
-                ({ task, needsInput }) => !task.pinned && taskIsWorking(task) && !needsInput,
-              ),
-              open: false,
-            },
-          ]
-        : []),
-      {
+
+    const keepEmptyIds = new Set<string>()
+    if (visibleStandaloneBarriers.length > 0) keepEmptyIds.add('waiting')
+    if (omittedSettled > 0) keepEmptyIds.add('settled')
+
+    const { sections: groupedSections } = groupThreadOverviewItems(classified, sectionConfig, {
+      groupWorking: preferences.workingSection,
+      keepEmptyIds,
+    })
+
+    type ListGroup = {
+      id: string
+      name: string
+      status?: ThreadSectionStatusFilter
+      tasks: TaskEntry[]
+      open: boolean
+      total?: number
+      color?: ThreadGroupColor
+    }
+
+    const result: ListGroup[] = []
+    let insertedThreadGroups = false
+    const insertThreadGroups = () => {
+      if (insertedThreadGroups || threadGroupSections.length === 0) return
+      insertedThreadGroups = true
+      result.push(...threadGroupSections)
+    }
+
+    for (const section of groupedSections) {
+      if (section.id === 'active') insertThreadGroups()
+      const entriesInSection = section.items.map((item) => item.entry)
+
+      if (section.id === 'active' && grouping === 'project') {
+        const byProject = new Map<string, { id: string; name: string; tasks: TaskEntry[] }>()
+        for (const entry of entriesInSection) {
+          const repository = entry.source.workspace.repositories.find(
+            (repo) => repo.id === entry.task.repositoryId,
+          )
+          const key = preferences.projectGrouping
+            ? repository?.kind === 'scratch'
+              ? 'scratch'
+              : (repository?.gitIdentity ?? entry.projectKey)
+            : entry.projectKey
+          const group = byProject.get(key) ?? {
+            id: `project:${key}`,
+            name: entry.projectName,
+            tasks: [],
+          }
+          group.tasks.push(entry)
+          byProject.set(key, group)
+        }
+        result.push(
+          ...[...byProject.values()]
+            .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
+            .map((group) => ({
+              ...group,
+              open:
+                group.tasks.some((entry) => entry.key === revealedEntryKey) ||
+                sectionOpen(group.id),
+            })),
+        )
+        continue
+      }
+
+      if (section.status === 'settled') {
+        const limit =
+          showAllSettled || query.trim() || selecting ? undefined : settledThreadPreviewLimit
+        const sliced = entriesInSection.slice(0, limit)
+        const total = entriesInSection.length + (section.id === 'settled' ? omittedSettled : 0)
+        result.push({
+          id: section.id,
+          name: section.name,
+          status: section.status,
+          tasks: sliced,
+          total,
+          open:
+            entriesInSection.some((entry) => entry.key === revealedEntryKey) ||
+            sectionOpen(section.id),
+        })
+        continue
+      }
+
+      if (section.id === 'waiting') {
+        result.push({
+          id: section.id,
+          name: section.name,
+          status: section.status,
+          tasks: entriesInSection,
+          ...(visibleStandaloneBarriers.length
+            ? { total: entriesInSection.length + visibleStandaloneBarriers.length }
+            : {}),
+          open:
+            entriesInSection.some((entry) => entry.key === revealedEntryKey) ||
+            sectionOpen(section.id),
+        })
+        continue
+      }
+
+      result.push({
+        id: section.id,
+        name: section.name,
+        status: section.status,
+        tasks: entriesInSection,
+        open:
+          entriesInSection.some((entry) => entry.key === revealedEntryKey) ||
+          sectionOpen(section.id),
+      })
+    }
+
+    if (!insertedThreadGroups && threadGroupSections.length > 0) {
+      const insertAt = result.findIndex(
+        (group) => group.id !== 'pinned' && group.id !== 'needs-input' && group.id !== 'captains',
+      )
+      if (insertAt < 0) result.push(...threadGroupSections)
+      else result.splice(insertAt, 0, ...threadGroupSections)
+    }
+
+    if (visibleStandaloneBarriers.length > 0 && !result.some((group) => group.id === 'waiting')) {
+      result.push({
         id: 'waiting',
         name: 'Waiting',
-        tasks: waitingTasks,
-        ...(visibleStandaloneBarriers.length
-          ? { total: waitingTasks.length + visibleStandaloneBarriers.length }
-          : {}),
-        open: false,
-      },
-      {
-        id: 'snoozed',
-        name: 'Snoozed',
-        tasks: ungrouped.filter(
-          ({ task, needsInput }) =>
-            !task.pinned &&
-            !needsInput &&
-            !task.archived &&
-            !task.archivedAt &&
-            isSnoozed(task, now),
-        ),
-        open: false,
-      },
-      {
-        id: 'settled',
-        name: 'Settled',
-        tasks: settledTasks.slice(
-          0,
-          showAllSettled || query.trim() || selecting ? undefined : settledThreadPreviewLimit,
-        ),
-        total: settledTasks.length + omittedSettled,
-        open: false,
-      },
-    ].filter(
-      (group) =>
-        group.tasks.length ||
-        (group.id === 'waiting' && visibleStandaloneBarriers.length > 0) ||
-        (group.id === 'settled' && omittedSettled > 0),
-    )
-    const collapsedGroups = statusGroups
-      .filter(
-        (group) =>
-          group.id === 'waiting' ||
-          group.id === 'snoozed' ||
-          group.id === 'settled' ||
-          group.id === 'working',
-      )
-      .map((group) => ({
-        ...group,
-        open: sectionOpen(group.id),
-      }))
-    const visibleActive = active.filter(
-      ({ task, needsInput }) =>
-        !preferences.workingSection || task.pinned || !taskIsWorking(task) || needsInput,
-    )
-    if (grouping === 'none')
-      return ordered([
-        ...pinnedGroups,
-        ...attentionGroups,
-        ...threadGroupSections,
-        ...(visibleActive.length
-          ? [
-              {
-                id: 'active',
-                name: 'Open',
-                tasks: visibleActive,
-                open:
-                  visibleActive.some((entry) => entry.key === revealedEntryKey) ||
-                  sectionOpen('active'),
-              },
-            ]
-          : []),
-        ...collapsedGroups,
-      ])
-    if (grouping === 'status')
-      return ordered(
-        statusGroups.map((group) => ({
-          ...group,
-          open:
-            group.tasks.some((entry) => entry.key === revealedEntryKey) || sectionOpen(group.id),
-        })),
-      )
-    const byProject = new Map<string, { id: string; name: string; tasks: TaskEntry[] }>()
-    for (const entry of visibleActive) {
-      const repository = entry.source.workspace.repositories.find(
-        (repo) => repo.id === entry.task.repositoryId,
-      )
-      const key = preferences.projectGrouping
-        ? repository?.kind === 'scratch'
-          ? 'scratch'
-          : (repository?.gitIdentity ?? entry.projectKey)
-        : entry.projectKey
-      const group = byProject.get(key) ?? {
-        id: `project:${key}`,
-        name: entry.projectName,
+        status: 'waiting',
         tasks: [],
-      }
-      group.tasks.push(entry)
-      byProject.set(key, group)
+        total: visibleStandaloneBarriers.length,
+        open: sectionOpen('waiting'),
+      })
     }
-    return ordered([
-      ...pinnedGroups,
-      ...attentionGroups,
-      ...threadGroupSections,
-      ...[...byProject.values()]
-        .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
-        .map((group) => ({
-          ...group,
-          open:
-            group.tasks.some((entry) => entry.key === revealedEntryKey) || sectionOpen(group.id),
-        })),
-      ...collapsedGroups,
-    ])
+
+    return result
   }, [
     sources,
     tasks,
@@ -882,6 +901,7 @@ export function TaskList({
     grouping,
     preferences.projectGrouping,
     preferences.workingSection,
+    preferences.threadOverviewSections,
     preferences.threadSectionOrder,
     preferences.collapsedThreadSections,
     revealedEntryKey,
@@ -1113,6 +1133,20 @@ export function TaskList({
           {selectedCount} {selectedCount === 1 ? 'thread' : 'threads'} selected
           {selectedComputerCount > 1 && ` across ${selectedComputerCount} computers`}
         </ContextMenu.Label>
+        {canStartCaptainSelection && (
+          <ContextMenu.Item
+            className="flex cursor-default items-center gap-1.5 rounded-lg px-2.5 py-2 text-xs font-medium outline-none data-[highlighted]:bg-accent/65"
+            disabled={bulkBusy}
+            onSelect={() => void startCaptainFromSelection()}
+          >
+            <Compass className="size-3.5 text-primary" />
+            {eligibleCaptainEntries.length === 1
+              ? uiText('Start a Captain with 1 thread')
+              : uiText('Start a Captain with {value0} threads', {
+                  value0: eligibleCaptainEntries.length,
+                })}
+          </ContextMenu.Item>
+        )}
         {canCreateBarriers && (
           <ContextMenu.Item
             className="flex cursor-default items-center gap-1.5 rounded-lg px-2.5 py-2 text-xs font-medium outline-none data-[highlighted]:bg-accent/65"
@@ -1589,6 +1623,7 @@ export function TaskList({
                         ? selectedEntry.task.id
                         : undefined
                     }
+                    selectedThreadKey={entry.key === selectedMainKey ? selectedId : undefined}
                     multiSelected={selected.has(entry.key)}
                     editable={!temporary && entry.source.online && !busy}
                     disabled={
@@ -1622,6 +1657,7 @@ export function TaskList({
               <details
                 key={group.id}
                 data-section={group.id}
+                data-section-status={group.status}
                 open={group.open}
                 className={`group studio-list-section mb-1.5 shrink-0 ${index === bottomSectionIndex ? 'mt-auto' : ''}`}
               >
@@ -1650,7 +1686,7 @@ export function TaskList({
                     aria-hidden="true"
                   />
                   {['needs-input', 'working', 'waiting', 'snoozed', 'settled'].includes(
-                    group.id,
+                    group.status ?? group.id,
                   ) && <span className="studio-thread-section-dot" aria-hidden="true" />}
                   {group.color && (
                     <span
@@ -1928,6 +1964,19 @@ export function TaskList({
                 <Trash2 className="size-3" aria-hidden="true" />
                 {uiText('Delete')}
               </Button>
+              {canStartCaptainSelection && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={bulkBusy}
+                  className="h-6.5 gap-1 px-2 text-micro"
+                  onClick={() => void startCaptainFromSelection()}
+                >
+                  <Compass className="size-3 text-primary" aria-hidden="true" />
+                  {uiText('Start Captain ({value0})', { value0: eligibleCaptainEntries.length })}
+                </Button>
+              )}
               {canCreateBarriers && (
                 <Button
                   type="button"

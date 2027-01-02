@@ -177,8 +177,8 @@ export class ThreadWatch {
     const pauseReason = !this.s.preferences.get().enableStudioThreads
       ? 'studio-tools-disabled'
       : !agent ||
-          (permissionPolicyReadOnly(agent) && !state.delegated) ||
-          !permissionPolicyWithinCeiling(agent, state.permissions)
+          (permissionPolicyReadOnly(agent) && !state.delegated && !state.observationOnly) ||
+          (!state.observationOnly && !permissionPolicyWithinCeiling(agent, state.permissions))
         ? 'parent-permissions-changed'
         : undefined
     return { ...summary(state), pauseReason, paused: pauseReason ? true : undefined }
@@ -235,6 +235,7 @@ export class ThreadWatch {
     delegated = false,
     steering = false,
     launchAccess?: State['launchAccess'],
+    observationOnly = false,
   ) {
     const parent = this.s.store.taskSummary(parentId)
     const agent = resolveTaskAgent(parent, this.s.store.get().agents)
@@ -243,7 +244,7 @@ export class ThreadWatch {
       parent.archived ||
       parent.archivedAt ||
       parent.example ||
-      (!delegated && (permissionPolicyReadOnly(agent) || policy?.readOnly))
+      (!delegated && !observationOnly && (permissionPolicyReadOnly(agent) || policy?.readOnly))
     )
       throw new HttpError(403, 'Thread watching requires an active writable parent')
     if (runtimeId === 'local') this.s.store.taskSummary(threadId)
@@ -267,6 +268,9 @@ export class ThreadWatch {
       relation: previous?.relation ?? relation,
       delegated: previous?.delegated || delegated || undefined,
       steering: previous?.steering || steering || undefined,
+      observationOnly: previous?.delegated
+        ? undefined
+        : observationOnly || previous?.observationOnly || undefined,
       status: 'watching',
       startedAt: new Date().toISOString(),
       stoppedAt: undefined,
@@ -274,6 +278,7 @@ export class ThreadWatch {
       stopRequested: undefined,
       error: undefined,
       offline: previous?.offline ?? false,
+      offlineReason: undefined,
       generation: randomUUID(),
       permissions: decode(stateSchema.fields.permissions, policy?.permissions ?? agent),
       receipts: previous?.receipts ?? [],
@@ -546,6 +551,24 @@ export class ThreadWatch {
           state = { ...state, status: 'stopped', stoppedAt: new Date().toISOString() }
           this.save(state)
           archived.add(state.parentId)
+        } else if (
+          !parent.archived &&
+          !parent.archivedAt &&
+          parent.captain?.enabled &&
+          state.observationOnly &&
+          state.status === 'stopped' &&
+          parent.captain.attached?.some(
+            (ref) => ref.runtimeId === state.runtimeId && ref.threadId === state.threadId,
+          )
+        ) {
+          // Restore Captain observation watches automatically when a settled/archived Captain reopens.
+          state = {
+            ...state,
+            status: 'watching',
+            stoppedAt: undefined,
+            generation: randomUUID(),
+          }
+          this.save(state)
         }
         const list = watches.get(state.parentId) ?? []
         list.push(this.publicSummary(state, parent, agents))
@@ -591,6 +614,7 @@ export class ThreadWatch {
               !parent.archived &&
               !parent.archivedAt &&
               ((stoppingChild && current.stopRequested && current.delegated) ||
+                current.observationOnly ||
                 ((!permissionPolicyReadOnly(agent) || current.delegated) &&
                   permissionPolicyWithinCeiling(agent, state.permissions))) &&
               this.s.preferences.get().enableStudioThreads &&
@@ -648,12 +672,28 @@ export class ThreadWatch {
                 },
               }),
             )
-          } catch {
+          } catch (readError) {
             // A disconnected or older peer is not a finished child. Preserve the last snapshot.
             if (!eligible()) continue
+            const offlineReason: ThreadWatchSummary['offlineReason'] = (() => {
+              const status =
+                readError instanceof HttpError
+                  ? readError.status
+                  : readError && typeof readError === 'object' && 'status' in readError
+                    ? Number((readError as { status?: unknown }).status)
+                    : undefined
+              const msg = errorMessage(readError).toLowerCase()
+              if (status === 401 || status === 403) return 'unauthorized'
+              if (status === 404) return 'not-found'
+              if (status === 501 || msg.includes('unsupported') || msg.includes('schema'))
+                return 'unsupported'
+              if (msg.includes('paired') || msg.includes('peer') || msg.includes('disabled'))
+                return 'peer-disabled'
+              return 'offline'
+            })()
             this.s.store.transaction(() => {
               const current = this.current(state)
-              if (current) this.save({ ...current, offline: true, checkedAt: now })
+              if (current) this.save({ ...current, offline: true, offlineReason, checkedAt: now })
               this.s.store.updateTask(state.parentId, (task) => task)
             })
             continue
@@ -662,6 +702,12 @@ export class ThreadWatch {
           // A read/wait or Stop admitted while the snapshot was in flight wins over that stale read.
           const latest = this.current(state)
           if (!latest || latest.stopRequested) continue
+          const parentTask = this.s.store.get().tasks.find((task) => task.id === state.parentId)
+          const observationWakeAllowed =
+            !state.observationOnly ||
+            (Boolean(parentTask?.captain?.enabled) &&
+              parentTask?.captain?.wake === 'on-finish' &&
+              snapshot.phase === 'completed')
           const actionable = ['needs-input', 'completed', 'waiting'].includes(snapshot.phase)
           const events =
             snapshot.phase === 'needs-input'
@@ -674,7 +720,7 @@ export class ThreadWatch {
             snapshot.phase === 'completed' &&
             events.some((event) => latest.receipts.includes(event))
           const fresh = events.filter((event) => !latest.receipts.includes(event))
-          const notify = actionable && fresh.length > 0 && !delivered
+          const notify = observationWakeAllowed && actionable && fresh.length > 0 && !delivered
           const messageId = `thread-watch:${createHash('sha256')
             .update(key(state) + JSON.stringify(fresh.sort()))
             .digest('hex')}`
@@ -722,6 +768,7 @@ export class ThreadWatch {
               completedAt: snapshot.phase === 'completed' ? now : undefined,
               error: undefined,
               offline: false,
+              offlineReason: undefined,
               checkedAt: now,
               lastSuccessAt: now,
               receipts:

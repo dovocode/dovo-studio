@@ -1,6 +1,9 @@
 import type { Task, ThreadWatchSummary } from '@dovo/protocol'
 import {
+  OVERVIEW_ACTIVE_SUBAGENTS_MAX_VISIBLE,
+  activeNestedSubagents,
   decode,
+  isActiveNestedSubagent,
   randomUUID,
   snapshotSchema,
   threadChildCount,
@@ -1413,4 +1416,180 @@ it('keeps an offline spawned watch separate from a live row whose profile ID mat
   expect(reconnected.nodes.get(key('desktop', 'parent'))?.children).toMatchObject([
     { key: key('server', 'child'), title: 'child', online: true },
   ])
+})
+
+it('collects only active nested subagents for overviews and excludes failed, done, archived, and linked rows', () => {
+  expect(OVERVIEW_ACTIVE_SUBAGENTS_MAX_VISIBLE).toBe(4)
+  const owner = source('desktop', [
+    task('parent', {
+      status: 'running',
+      subagents: [
+        {
+          id: 'live-native',
+          name: 'Live native',
+          provider: 'claude',
+          status: 'working',
+          sessionLive: true,
+          startedAt: '2026-11-15T08:00:00Z',
+          updatedAt: '2026-11-15T08:01:00Z',
+        },
+        {
+          id: 'done-native',
+          name: 'Done native',
+          provider: 'claude',
+          status: 'completed',
+          finishedAt: '2026-11-15T08:02:00Z',
+          startedAt: '2026-11-15T08:00:00Z',
+          updatedAt: '2026-11-15T08:02:00Z',
+        },
+        {
+          id: 'failed-native',
+          name: 'Failed native',
+          provider: 'codex',
+          status: 'failed',
+          startedAt: '2026-11-15T08:00:00Z',
+          updatedAt: '2026-11-15T08:02:00Z',
+        },
+      ],
+      threadWatches: [
+        watch({
+          threadId: 'remote-running',
+          snapshot: {
+            ...watch().snapshot!,
+            title: 'Remote running',
+            phase: 'running',
+          },
+        }),
+        watch({
+          threadId: 'remote-stopping',
+          stopRequested: true,
+          delegated: true,
+          snapshot: {
+            ...watch().snapshot!,
+            title: 'Remote stopping',
+            phase: 'running',
+          },
+        }),
+        watch({
+          threadId: 'linked-running',
+          relation: 'linked',
+          snapshot: {
+            ...watch().snapshot!,
+            title: 'Linked running',
+            phase: 'running',
+          },
+        }),
+      ],
+    }),
+    task('running-child', {
+      status: 'running',
+      createdAt: '2026-11-15T08:05:00Z',
+      delegation: { parentTaskId: 'parent', parentRunId: 'run', key: 'running-child' },
+    }),
+    task('nested-running', {
+      status: 'running',
+      createdAt: '2026-11-15T08:06:00Z',
+      delegation: { parentTaskId: 'running-child', parentRunId: 'run', key: 'nested-running' },
+    }),
+    task('waiting-child', {
+      status: 'done',
+      waitingForFeedback: true,
+      createdAt: '2026-11-15T08:04:00Z',
+      delegation: { parentTaskId: 'parent', parentRunId: 'run', key: 'waiting-child' },
+    }),
+    task('failed-child', {
+      status: 'failed',
+      createdAt: '2026-11-15T08:03:00Z',
+      delegation: { parentTaskId: 'parent', parentRunId: 'run', key: 'failed-child' },
+    }),
+    task('promoted-grandchild', {
+      status: 'running',
+      createdAt: '2026-11-15T08:07:00Z',
+      delegation: { parentTaskId: 'failed-child', parentRunId: 'run', key: 'promoted-grandchild' },
+    }),
+    task('done-child', {
+      status: 'done',
+      createdAt: '2026-11-15T08:02:00Z',
+      delegation: { parentTaskId: 'parent', parentRunId: 'run', key: 'done-child' },
+    }),
+    task('review-child', {
+      status: 'review',
+      createdAt: '2026-11-15T08:01:30Z',
+      delegation: { parentTaskId: 'parent', parentRunId: 'run', key: 'review-child' },
+    }),
+    task('stopped-child', {
+      status: 'cancelled',
+      createdAt: '2026-11-15T08:01:20Z',
+      delegation: { parentTaskId: 'parent', parentRunId: 'run', key: 'stopped-child' },
+    }),
+    task('draft-child', {
+      status: 'draft',
+      createdAt: '2026-11-15T08:01:10Z',
+      delegation: { parentTaskId: 'parent', parentRunId: 'run', key: 'draft-child' },
+    }),
+    task('settled-child', {
+      status: 'running',
+      archived: true,
+      createdAt: '2026-11-15T08:01:05Z',
+      delegation: { parentTaskId: 'parent', parentRunId: 'run', key: 'settled-child' },
+    }),
+    task('archived-child', {
+      status: 'running',
+      archivedAt: '2026-11-15T08:08:00Z',
+      createdAt: '2026-11-15T08:01:00Z',
+      delegation: { parentTaskId: 'parent', parentRunId: 'run', key: 'archived-child' },
+    }),
+  ])
+  owner.snapshot = decode(snapshotSchema, {
+    revision: 1,
+    owner: true,
+    workspace: owner.workspace,
+    approvals: [],
+    questions: [],
+    terminals: [],
+    runs: [],
+    devices: [],
+    pendingDevices: [],
+  })
+  const tree = buildThreadTree(collectTasks([owner]))
+  const parentNode = tree.nodes.get(key('desktop', 'parent'))!
+  const rows = activeNestedSubagents(parentNode)
+
+  expect(rows.map((row) => [row.thread.title, row.parent.threadId, row.depth])).toEqual([
+    ['running-child', 'parent', 0],
+    ['nested-running', 'running-child', 1],
+    ['waiting-child', 'parent', 0],
+    ['promoted-grandchild', 'failed-child', 0],
+    ['Remote stopping', 'parent', 0],
+    ['Remote running', 'parent', 0],
+    ['Live native', 'parent', 0],
+  ])
+  expect(rows.some((row) => row.thread.title === 'Linked running')).toBe(false)
+  expect(isActiveNestedSubagent(tree.nodes.get(key('desktop', 'done-child'))!)).toBe(false)
+  expect(isActiveNestedSubagent(tree.nodes.get(key('desktop', 'failed-child'))!)).toBe(false)
+  expect(isActiveNestedSubagent(tree.nodes.get(key('desktop', 'archived-child'))!)).toBe(false)
+  expect(isActiveNestedSubagent(tree.nodes.get(key('desktop', 'settled-child'))!)).toBe(false)
+  expect(isActiveNestedSubagent(tree.nodes.get(key('desktop', 'running-child'))!)).toBe(true)
+
+  // Stale non-live native workers stop showing once their parent finishes.
+  const finishedParent = buildThreadTree(
+    collectTasks([
+      source('desktop', [
+        task('finished-parent', {
+          status: 'done',
+          subagents: [
+            {
+              id: 'stale-native',
+              name: 'Stale native',
+              provider: 'codex',
+              status: 'working',
+              startedAt: '2026-11-15T08:00:00Z',
+              updatedAt: '2026-11-15T08:01:00Z',
+            },
+          ],
+        }),
+      ]),
+    ]),
+  ).nodes.get(key('desktop', 'finished-parent'))!
+  expect(activeNestedSubagents(finishedParent)).toEqual([])
 })

@@ -501,6 +501,56 @@
     display: none;
   }
 
+  /* Nested browser tabs and collapsible tab groups share tokens across Browser and Unified views. */
+  .studio-browser-tab[data-nested-depth]:not([data-pinned='tile']) {
+    margin-left: calc(var(--browser-nest-depth, 0) * 14px);
+    border-left: 2px solid var(--border-hairline);
+  }
+  .studio-browser-tab[data-has-children]:not([data-pinned='tile']) {
+    grid-template-columns: 16px 22px minmax(0, 1fr) minmax(0, max-content);
+  }
+  .studio-browser-tab[data-has-children][data-density='minimal']:not([data-pinned='tile']) {
+    grid-template-columns: 16px 20px minmax(0, 1fr) minmax(0, max-content);
+  }
+  .studio-browser-tab[data-has-children][data-density='comfortable']:not([data-pinned='tile']) {
+    grid-template-columns: 16px 24px minmax(0, 1fr) minmax(0, max-content);
+  }
+  [data-workspace-list] .studio-browser-tab[data-has-children][data-density] {
+    grid-template-columns: 16px var(--row-icon) minmax(0, 1fr) minmax(0, max-content);
+  }
+  .studio-browser-tab-twist {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+    align-self: center;
+    justify-self: center;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+    border-radius: var(--radius-sm);
+    color: var(--ink-tertiary);
+  }
+  .studio-browser-tab-twist:hover {
+    background-color: var(--control-bg-hover);
+    color: var(--ink-primary);
+  }
+  .studio-browser-tab[data-density='minimal'] .studio-browser-tab-twist {
+    grid-row: 1;
+  }
+  .studio-browser-tab[data-has-children]:not([data-pinned='tile']) .studio-browser-tab-select {
+    grid-column: 2 / -1;
+  }
+  .studio-browser-tab[data-has-children][data-custom-tab]:not([data-pinned='tile'])
+    .studio-browser-tab-select {
+    grid-column: 2 / 4;
+  }
+  .studio-browser-tab-group-body {
+    margin-left: var(--space-2);
+    padding-left: var(--space-1_5);
+    border-left: 1px solid var(--border-hairline);
+  }
+
   /* Pinned pages sit side by side as stacked icon-over-label tiles like the Bot strip. */
   .studio-workspace-pinned-pages {
     display: grid;

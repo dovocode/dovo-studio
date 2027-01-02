@@ -647,12 +647,17 @@
 
   .studio-task-sidebar .studio-list-section-header,
   .studio-media-thread-list .studio-list-section-header,
-  .studio-browser-sidebar .studio-list-section-header {
+  .studio-browser-sidebar .studio-list-section-header,
+  .studio-pull-section > .studio-list-section-header {
     gap: var(--space-1_5);
     margin-block: var(--space-1) var(--space-0_5);
     padding-block: var(--space-1);
     border: 1px solid transparent;
     background: transparent;
+  }
+  .studio-pull-section > .studio-list-section-header {
+    margin-block: 0;
+    padding-inline: var(--space-1);
   }
   .studio-task-sidebar
     :is(.studio-thread-section-card, .studio-list-section)
@@ -674,20 +679,43 @@
     background-color: var(--ink-tertiary);
   }
   .studio-task-sidebar [data-section='working'] .studio-thread-section-dot,
-  .studio-media-thread-list [data-section='working'] .studio-thread-section-dot {
+  .studio-task-sidebar [data-section-status='working'] .studio-thread-section-dot,
+  .studio-media-thread-list [data-section='working'] .studio-thread-section-dot,
+  .studio-browser-sidebar [data-section='remote'] .studio-thread-section-dot,
+  .studio-pull-section:is([data-section='open'], [data-section-status='merged'])
+    .studio-thread-section-dot {
     background-color: var(--ink-accent);
   }
   .studio-task-sidebar
-    :is([data-section='waiting'], [data-section='needs-input'])
+    :is(
+      [data-section='waiting'],
+      [data-section-status='waiting'],
+      [data-section='needs-input'],
+      [data-section-status='needs-input']
+    )
     .studio-thread-section-dot,
   .studio-media-thread-list
     :is([data-section='waiting'], [data-section='needs-input'])
+    .studio-thread-section-dot,
+  .studio-browser-sidebar
+    :is([data-section='snoozed'], [data-section-status='snoozed'])
+    .studio-thread-section-dot,
+  .studio-pull-section:is([data-section='review-requests'], [data-section-status='needs-attention'])
     .studio-thread-section-dot {
     background-color: var(--status-warning-ink);
   }
+  .studio-pull-section:is([data-section='blocked'], [data-section-status='blocked'])
+    .studio-thread-section-dot {
+    background-color: var(--status-danger-ink);
+  }
   .studio-task-sidebar [data-section='settled'] .studio-thread-section-dot,
+  .studio-task-sidebar [data-section-status='settled'] .studio-thread-section-dot,
   .studio-media-thread-list [data-section='settled'] .studio-thread-section-dot,
-  .studio-browser-sidebar [data-section='settled'] .studio-thread-section-dot {
+  .studio-browser-sidebar
+    :is([data-section='settled'], [data-section-status='settled'])
+    .studio-thread-section-dot,
+  .studio-pull-section:is([data-section='ready-to-merge'], [data-section-status='ready-to-merge'])
+    .studio-thread-section-dot {
     background-color: var(--status-success-ink);
   }
 
@@ -710,6 +738,15 @@
   }
   .studio-task-sidebar .studio-thread-child:not([aria-current]):hover,
   .studio-task-sidebar .studio-thread-disclosure:hover {
+    background-color: var(--control-bg-hover);
+  }
+  .studio-active-subagents-list {
+    scrollbar-width: thin;
+  }
+  .studio-active-subagent-row {
+    border: 1px solid transparent;
+  }
+  .studio-active-subagent-row:not([aria-current]):hover {
     background-color: var(--control-bg-hover);
   }
 

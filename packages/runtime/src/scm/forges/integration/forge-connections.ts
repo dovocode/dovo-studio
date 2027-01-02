@@ -5,8 +5,10 @@ import { createHash, randomUUID } from 'node:crypto'
 import { Schema } from 'effect'
 import {
   agentSecretReferenceSchema,
+  defaultGithubCliConnection,
   forgeConnectionSchema,
   forgeConnectionInputSchema,
+  isDefaultGithubCliConnectionId,
   secretReferenceProviders,
   type ForgeConnection,
 } from '@dovo/protocol'
@@ -109,6 +111,7 @@ export class ForgeConnections {
       ),
       this.db.prepare('SELECT id, value FROM forge_connections ORDER BY id').all(),
     ).flatMap((row) => {
+      if (isDefaultGithubCliConnectionId(row.id)) return []
       // One unreadable row must not keep the runtime from starting or hide the other
       // connections. It stays in the table so a later version can still repair it.
       const parsed = decodeResult(storedSchema, safeJsonParse(row.value))
@@ -126,12 +129,15 @@ export class ForgeConnections {
     return this.rows().map((row) => decode(forgeConnectionSchema, row))
   }
   get(id: string): ForgeConnection {
+    if (isDefaultGithubCliConnectionId(id)) return defaultGithubCliConnection()
     const found = this.list().find((connection) => connection.id === id)
     if (!found) throw new HttpError(404, 'Source control connection not found')
     return found
   }
   save(value: unknown): ForgeConnection {
     const input = decode(forgeConnectionInputSchema, value)
+    if (isDefaultGithubCliConnectionId(input.id))
+      throw new HttpError(400, 'Default GitHub CLI is built in and cannot be edited')
     const old = input.id ? this.rows().find((row) => row.id === input.id) : undefined
     if (input.id && !old) throw new HttpError(404, 'Source control connection not found')
     if (old && input.revision && old.revision !== input.revision)
@@ -226,6 +232,8 @@ export class ForgeConnections {
     return decode(forgeConnectionSchema, record)
   }
   remove(id: string, revision?: string) {
+    if (isDefaultGithubCliConnectionId(id))
+      throw new HttpError(400, 'Default GitHub CLI is built in and cannot be removed')
     const current = this.get(id)
     if (revision && current.revision !== revision)
       throw new HttpError(

@@ -1,12 +1,18 @@
 import {
   browserTabCategory,
   defaultThreadSectionOrder,
+  groupUnifiedWorkspaceItems,
+  isCaptain,
   isSnoozed,
   orderThreadSections,
   taskIsWorking,
   type Task,
   type TerminalInfo,
   type ThreadSection,
+  type UnifiedGroupedLaterSection,
+  type UnifiedGroupedMainSection,
+  type UnifiedSectionItemKind,
+  type UnifiedWorkspaceSectionsConfig,
 } from '@dovo/protocol'
 import { matchesSidebarFocusFilter } from '@dovo/studio-core/work-home'
 import type { BrowserTab } from '../browser/shared-browser-tabs'
@@ -67,7 +73,7 @@ export const isLater = ({ pinned, status }: SectionItem) =>
 export type WorkspaceSection<Id extends string, T> = { id: Id; name: string; items: T[] }
 
 export function workspaceSectionTotal(
-  section: WorkspaceSection<MainSectionId | LaterSectionId, unknown>,
+  section: WorkspaceSection<string, unknown>,
   omittedSettled: number,
 ) {
   return section.items.length + (section.id === 'settled' ? omittedSettled : 0)
@@ -88,7 +94,47 @@ export function laterSummary<T>(
   }
 }
 
-/** Sort items into the sections to show. Empty sections stay hidden. */
+export function unifiedResourceKind(
+  row: { kind: 'thread'; task: Task } | { kind: 'browser' } | { kind: 'terminal' },
+): UnifiedSectionItemKind {
+  if (row.kind === 'thread') return isCaptain(row.task) ? 'captain' : 'thread'
+  return row.kind
+}
+
+export type UnifiedSectionResource = SectionItem & {
+  row: { kind: 'thread'; task: Task } | { kind: 'browser' } | { kind: 'terminal' }
+}
+
+/** Group Unified sidebar items according to the user's customizable section rules. */
+export function unifiedWorkspaceSections<T extends UnifiedSectionResource>(
+  items: readonly T[],
+  config?: UnifiedWorkspaceSectionsConfig,
+  laterOrder: readonly ThreadSection[] = defaultThreadSectionOrder,
+  groupWorking = true,
+): {
+  main: UnifiedGroupedMainSection<T>[]
+  later: UnifiedGroupedLaterSection<T>[]
+} {
+  const tagged = items.map((item) => ({
+    item,
+    kind: unifiedResourceKind(item.row),
+    pinned: item.pinned,
+    status: item.status,
+  }))
+  const grouped = groupUnifiedWorkspaceItems(tagged, config, { groupWorking, laterOrder })
+  return {
+    main: grouped.main.map((section) => ({
+      ...section,
+      items: section.items.map((entry) => entry.item),
+    })),
+    later: grouped.later.map((section) => ({
+      ...section,
+      items: section.items.map((entry) => entry.item),
+    })),
+  }
+}
+
+/** Sort items into the classic status-only sections. Empty sections stay hidden. */
 export function workspaceSections<T extends SectionItem>(
   items: readonly T[],
   order: readonly ThreadSection[] = defaultThreadSectionOrder,

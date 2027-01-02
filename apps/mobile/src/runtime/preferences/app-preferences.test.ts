@@ -372,6 +372,34 @@ it('restores complete section orders and falls back for invalid orders', async (
   })
 })
 
+it('restores unified workspace custom sections and falls back for invalid configs', async () => {
+  const custom = {
+    pinAllOnTop: false,
+    sections: [
+      { id: 'captains', name: 'Captains', kinds: ['captain'], status: 'all', enabled: true },
+      { id: 'pages', name: 'Pages', kinds: ['browser'], status: 'all', enabled: true },
+    ],
+  }
+  storage.getItem = async () => JSON.stringify({ unifiedWorkspaceSections: custom })
+  let preferences = await loadPreferences()
+  await preferences.preferencesReady
+  expect(preferences.readMobilePreferences().unifiedWorkspaceSections).toEqual(custom)
+  storage.getItem = async () =>
+    JSON.stringify({
+      unifiedWorkspaceSections: { pinAllOnTop: false, sections: [] },
+      theme: 'light',
+    })
+  preferences = await loadPreferences()
+  await preferences.preferencesReady
+  expect(preferences.readMobilePreferences().theme).toBe('light')
+  expect(preferences.readMobilePreferences().unifiedWorkspaceSections.pinAllOnTop).toBe(true)
+  expect(
+    preferences
+      .readMobilePreferences()
+      .unifiedWorkspaceSections.sections.map((section) => section.id),
+  ).toEqual(['needs-input', 'captains', 'threads', 'browser', 'terminals'])
+})
+
 it('merges early section toggles into unread saved groups and restores them after restart', async () => {
   let finishRead!: (value: string) => void
   const pending = new Promise<string>((resolve) => {
@@ -867,4 +895,230 @@ it('defaults and saves the device voice pause across reloads', async () => {
   preferences = await loadPreferences()
   await preferences.preferencesReady
   expect(preferences.readMobilePreferences().botVoicePause).toBe(3000)
+})
+
+it('persists thread overview custom sections and syncs legacy threadSectionOrder across reloads', async () => {
+  let saved = JSON.stringify({
+    threadSectionOrder: ['pinned', 'waiting', 'active', 'working', 'snoozed', 'settled'],
+    theme: 'light',
+  })
+  storage.getItem = async () => saved
+  storage.setItem = async (value) => {
+    saved = value
+  }
+  let preferences = await loadPreferences()
+  await preferences.preferencesReady
+  expect(preferences.readMobilePreferences().theme).toBe('light')
+  expect(
+    preferences
+      .readMobilePreferences()
+      .threadOverviewSections.sections.map((section) => section.id),
+  ).toEqual(['needs-input', 'captains', 'waiting', 'active', 'working', 'snoozed', 'settled'])
+
+  const custom = {
+    pinAllOnTop: false,
+    sections: [
+      {
+        id: 'custom-captains',
+        name: 'Lead Captains',
+        kinds: ['captain'] as ('captain' | 'thread')[],
+        status: 'all' as const,
+        enabled: true,
+      },
+      {
+        id: 'working',
+        name: 'Working',
+        kinds: ['thread'] as ('captain' | 'thread')[],
+        status: 'working' as const,
+        enabled: true,
+      },
+      {
+        id: 'active',
+        name: 'Open',
+        kinds: ['thread'] as ('captain' | 'thread')[],
+        status: 'active' as const,
+        enabled: true,
+      },
+    ],
+  }
+  preferences.updateMobilePreferences({ threadOverviewSections: custom })
+  await vi.waitFor(() => expect(JSON.parse(saved).threadOverviewSections).toEqual(custom))
+  expect(JSON.parse(saved).threadSectionOrder).toEqual([
+    'pinned',
+    'working',
+    'active',
+    'waiting',
+    'snoozed',
+    'settled',
+  ])
+  preferences = await loadPreferences()
+  await preferences.preferencesReady
+  expect(preferences.readMobilePreferences().threadOverviewSections).toEqual(custom)
+
+  saved = JSON.stringify({
+    threadOverviewSections: { pinAllOnTop: true, sections: [] },
+    theme: 'light',
+  })
+  preferences = await loadPreferences()
+  await preferences.preferencesReady
+  expect(preferences.readMobilePreferences().theme).toBe('light')
+  expect(
+    preferences
+      .readMobilePreferences()
+      .threadOverviewSections.sections.map((section) => section.id),
+  ).toEqual(['needs-input', 'captains', 'active', 'working', 'waiting', 'snoozed', 'settled'])
+})
+
+it('persists browser and PR overview custom sections with safe fallback on invalid storage', async () => {
+  let saved = '{}'
+  storage.getItem = async () => saved
+  storage.setItem = async (value) => {
+    saved = value
+  }
+  let preferences = await loadPreferences()
+  await preferences.preferencesReady
+
+  const customBrowser = {
+    pinAllOnTop: false,
+    sections: [
+      {
+        id: 'custom-remote',
+        name: 'Remote Focus',
+        kinds: ['remote', 'thread'] as ('local' | 'remote' | 'thread' | 'private')[],
+        status: 'active' as const,
+        enabled: true,
+      },
+      {
+        id: 'local',
+        name: 'Local',
+        kinds: ['local'] as ('local' | 'remote' | 'thread' | 'private')[],
+        status: 'active' as const,
+        enabled: true,
+      },
+    ],
+  }
+  const customPulls = {
+    pinAllOnTop: false,
+    sections: [
+      {
+        id: 'review-requests',
+        name: 'Needs My Review',
+        roles: ['review-requested'] as (
+          | 'review-requested'
+          | 'authored'
+          | 'assigned'
+          | 'involved'
+          | 'other'
+        )[],
+        status: 'open' as const,
+        enabled: true,
+      },
+      {
+        id: 'authored',
+        name: 'My PRs',
+        roles: ['authored'] as (
+          | 'review-requested'
+          | 'authored'
+          | 'assigned'
+          | 'involved'
+          | 'other'
+        )[],
+        status: 'all' as const,
+        enabled: true,
+      },
+    ],
+  }
+
+  preferences.updateMobilePreferences({
+    browserOverviewSections: customBrowser,
+    pullOverviewSections: customPulls,
+    pinnedPullUrls: ['https://github.com/team/repo/pull/42'],
+    collapsedPullSections: ['drafts'],
+  })
+  await vi.waitFor(() => {
+    const parsed = JSON.parse(saved)
+    expect(parsed.browserOverviewSections).toEqual(customBrowser)
+    expect(parsed.pullOverviewSections).toEqual(customPulls)
+  })
+  preferences = await loadPreferences()
+  await preferences.preferencesReady
+  expect(preferences.readMobilePreferences().browserOverviewSections).toEqual(customBrowser)
+  expect(preferences.readMobilePreferences().pullOverviewSections).toEqual(customPulls)
+  expect(preferences.readMobilePreferences().pinnedPullUrls).toEqual([
+    'https://github.com/team/repo/pull/42',
+  ])
+  expect(preferences.readMobilePreferences().collapsedPullSections).toEqual(['drafts'])
+
+  saved = JSON.stringify({
+    browserOverviewSections: { pinAllOnTop: true, sections: [] },
+    pullOverviewSections: { pinAllOnTop: true, sections: [] },
+    theme: 'light',
+  })
+  preferences = await loadPreferences()
+  await preferences.preferencesReady
+  expect(preferences.readMobilePreferences().theme).toBe('light')
+  expect(
+    preferences
+      .readMobilePreferences()
+      .browserOverviewSections.sections.map((section) => section.id),
+  ).toEqual(['local', 'remote', 'thread', 'private', 'snoozed', 'settled'])
+  expect(
+    preferences.readMobilePreferences().pullOverviewSections.sections.map((section) => section.id),
+  ).toEqual(['review-requests', 'blocked', 'ready-to-merge', 'open', 'drafts', 'merged', 'closed'])
+})
+
+it('defaults mobile browser nested tabs and tab groups on, persists collapse state, and recovers from invalid values', async () => {
+  let saved = '{}'
+  storage.getItem = async () => saved
+  storage.setItem = async (value) => {
+    saved = value
+  }
+  let preferences = await loadPreferences()
+  await preferences.preferencesReady
+  expect(preferences.readMobilePreferences()).toMatchObject({
+    browserTabGroupsEnabled: true,
+    browserNestedTabsEnabled: true,
+    collapsedBrowserTabGroupNames: [],
+    collapsedBrowserTabIds: [],
+  })
+
+  preferences.updateMobilePreferences({
+    browserTabGroupsEnabled: false,
+    browserNestedTabsEnabled: false,
+    collapsedBrowserTabGroupNames: ['Docs', 'Review'],
+    collapsedBrowserTabIds: ['tab-1', 'tab-2'],
+  })
+  await vi.waitFor(() => {
+    const parsed = JSON.parse(saved)
+    expect(parsed.browserTabGroupsEnabled).toBe(false)
+    expect(parsed.browserNestedTabsEnabled).toBe(false)
+    expect(parsed.collapsedBrowserTabGroupNames).toEqual(['Docs', 'Review'])
+    expect(parsed.collapsedBrowserTabIds).toEqual(['tab-1', 'tab-2'])
+  })
+
+  preferences = await loadPreferences()
+  await preferences.preferencesReady
+  expect(preferences.readMobilePreferences()).toMatchObject({
+    browserTabGroupsEnabled: false,
+    browserNestedTabsEnabled: false,
+    collapsedBrowserTabGroupNames: ['Docs', 'Review'],
+    collapsedBrowserTabIds: ['tab-1', 'tab-2'],
+  })
+
+  saved = JSON.stringify({
+    theme: 'light',
+    browserTabGroupsEnabled: 'no',
+    browserNestedTabsEnabled: 0,
+    collapsedBrowserTabGroupNames: [123],
+    collapsedBrowserTabIds: 'tab-1',
+  })
+  preferences = await loadPreferences()
+  await preferences.preferencesReady
+  expect(preferences.readMobilePreferences()).toMatchObject({
+    theme: 'light',
+    browserTabGroupsEnabled: true,
+    browserNestedTabsEnabled: true,
+    collapsedBrowserTabGroupNames: [],
+    collapsedBrowserTabIds: [],
+  })
 })

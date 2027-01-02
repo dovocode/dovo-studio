@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { SlidersHorizontal } from 'lucide-react'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { IconButton, Popover } from '@dovo/studio-ui'
@@ -6,9 +6,14 @@ import { WorkspaceRowLayoutSettings } from '@dovo/studio-ui/workspace-row-layout
 import { DensitySegmented } from '../unified/density-menu'
 import { SectionOrderDialog } from './section-order-dialog'
 
-export function ThreadDisplayOptions() {
+export function ThreadDisplayOptions({
+  sectionsTrigger,
+}: {
+  sectionsTrigger?: (closeMenu: () => void) => ReactNode
+} = {}) {
   const uiText = useInterfaceText()
   const [viewOptionsOpen, setViewOptionsOpen] = useState(false)
+  const closeMenu = () => setViewOptionsOpen(false)
   return (
     <Popover.Root open={viewOptionsOpen} onOpenChange={setViewOptionsOpen}>
       <Popover.Trigger asChild>
@@ -25,11 +30,15 @@ export function ThreadDisplayOptions() {
         <DensitySegmented label={uiText('Thread density')} />
         <div className="my-1.5 border-t border-border-hairline" />
         <div className="grid gap-0.5">
-          <SectionOrderDialog menuItem onOpen={() => setViewOptionsOpen(false)} />
+          {sectionsTrigger ? (
+            sectionsTrigger(closeMenu)
+          ) : (
+            <SectionOrderDialog menuItem onOpen={closeMenu} />
+          )}
           <WorkspaceRowLayoutSettings
             initialKind="thread"
             trigger="menu-item"
-            onTriggerClick={() => setViewOptionsOpen(false)}
+            onTriggerClick={closeMenu}
           />
         </div>
       </Popover.Content>

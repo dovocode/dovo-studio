@@ -9,6 +9,7 @@ import { RuntimeIcon } from '@dovo/studio-ui/runtime-icon'
 import {
   DOVO_THREAD_DRAG_MIME,
   builtInAgentDefinition,
+  isCaptain,
   prepareRuntimeTask,
   threadChildCount,
   threadInputSummary,
@@ -35,6 +36,7 @@ import { taskPresentation } from './task-presentation'
 import {
   Bot,
   AlarmClock,
+  Compass,
   MessageCircleDashed,
   FolderGit2,
   GitBranch,
@@ -63,6 +65,7 @@ function TaskRowView({
   selectedChildId,
   thread,
   workspaceType,
+  showPinBadge = false,
   titleIcon,
   density = 'compact',
   hideProject = false,
@@ -82,6 +85,7 @@ function TaskRowView({
   selectedChildId?: string
   thread?: NestedThread
   workspaceType?: boolean
+  showPinBadge?: boolean
   titleIcon?: ReactNode
   density?: 'minimal' | 'compact' | 'comfortable'
   hideProject?: boolean
@@ -430,6 +434,14 @@ function TaskRowView({
     ? uiText('Running subagents, {value0}', { value0: runningSubagents })
     : undefined
   const branchDisplay = branch ? branch.replace(/^dovo\//, '') : 'Local checkout'
+  const captain = isCaptain(task)
+  const captainIcon = captain ? (
+    <Compass
+      aria-label={uiText('Captain')}
+      data-row-captain=""
+      className="size-3 shrink-0 text-primary"
+    />
+  ) : null
   const layoutValues: WorkspaceRowValues | undefined = layout && {
     icon: {
       content: (
@@ -441,7 +453,10 @@ function TaskRowView({
     },
     title: {
       text: task.title,
-      icon: titleIcon || (task.pinned && <Pin aria-label="Pinned" className="size-3 shrink-0" />),
+      icon:
+        titleIcon ||
+        captainIcon ||
+        (task.pinned && <Pin aria-label="Pinned" className="size-3 shrink-0" />),
     },
     status: { content: statusBadge },
     project:
@@ -605,6 +620,7 @@ function TaskRowView({
                       )}
                     >
                       {titleIcon}
+                      {captainIcon}
                       <span
                         className={cn('min-w-0 flex-1', comfortable ? 'line-clamp-2' : 'truncate')}
                         data-thread-title
@@ -676,7 +692,7 @@ function TaskRowView({
                             />
                           </>
                         )}
-                        {task.pinned && !workspaceType && (
+                        {task.pinned && (!workspaceType || showPinBadge) && (
                           <Pin aria-label="Pinned" className="size-3 shrink-0" />
                         )}
                         <span className="ml-auto inline-flex shrink-0 items-center gap-1">

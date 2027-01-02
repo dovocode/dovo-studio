@@ -13,6 +13,7 @@ import { containerSandboxEnabled, type Agent, type ContainerSandbox } from '@dov
 import { threadContainerSandbox } from '../../sandbox/thread-terminal.js'
 import type { Sandboxes } from '../../sandbox/sandboxes.js'
 import type { BriefService } from '../../briefs/brief-service.js'
+import type { CaptainReceiptStore, PendingCaptainDelivery } from '../../storage/captain-receipts.js'
 import type { CompetitiveRuntimeStore } from '../../runtime-competitive.js'
 import type { ResourceSettings } from '@dovo/protocol'
 import { sandboxInstructions } from '../../sandbox/instructions.js'
@@ -362,6 +363,10 @@ export class TaskTurnRunner {
   private briefs?: BriefService
   setBriefs(briefs: BriefService) {
     this.briefs = briefs
+  }
+  private captainReceipts?: CaptainReceiptStore
+  setCaptainReceipts(captainReceipts: CaptainReceiptStore) {
+    this.captainReceipts = captainReceipts
   }
   private competitive?: CompetitiveRuntimeStore
   setCompetitive(competitive: CompetitiveRuntimeStore) {
@@ -1498,6 +1503,10 @@ export class TaskTurnRunner {
           revisionKey: string
           deliveryKind: 'context' | 'update'
         }> = []
+        let pendingCaptainDelivery: PendingCaptainDelivery | undefined
+        let activeDeliveryEpoch = ''
+        let deliveryEpochNumber = 0
+        let deliveryCompactionCount = 0
         const acceptPrompt = () => {
           if (!acceptsProviderEvents() || promptAccepted) return
           this.store.transaction(() => {
@@ -1539,8 +1548,19 @@ export class TaskTurnRunner {
               },
             )
             if (pendingBriefReceipts.length) {
-              this.briefs?.commitTurnReceipts(id, pendingBriefReceipts)
+              this.briefs?.commitTurnReceipts(
+                id,
+                pendingBriefReceipts,
+                activeDeliveryEpoch || undefined,
+              )
               pendingBriefReceipts = []
+            }
+            if (pendingCaptainDelivery) {
+              this.captainReceipts?.commitReceipt(
+                pendingCaptainDelivery,
+                activeDeliveryEpoch || undefined,
+              )
+              pendingCaptainDelivery = undefined
             }
             for (const input of inputs) {
               const child = this.store
@@ -1891,12 +1911,57 @@ export class TaskTurnRunner {
                 ...activeCompactions.map((record) => `- ${record.summaryText}`),
               ].join('\n')
             : ''
-          const briefTurn = !compact ? this.briefs?.prepareTurnPromptContext(task) : undefined
+          deliveryEpochNumber = this.captainReceipts?.currentEpochNumber(id) ?? 0
+          deliveryCompactionCount = activeCompactions.length
+          activeDeliveryEpoch = `${sessionId || 'fresh'}:${deliveryEpochNumber}:${deliveryCompactionCount}`
+          const parentCaptainForChild = task.delegation?.parentTaskId
+            ? this.store
+                .get()
+                .tasks.find((candidate) => candidate.id === task.delegation?.parentTaskId)?.captain
+            : undefined
+          const briefTurn = !compact
+            ? this.briefs?.prepareTurnPromptContext(task, activeDeliveryEpoch)
+            : undefined
           const briefPrefix = briefTurn?.prefix ?? ''
           pendingBriefReceipts = briefTurn?.receipts ? [...briefTurn.receipts] : []
+          const captainTurn = !compact
+            ? this.captainReceipts?.prepareTurnContext({
+                task,
+                parentCaptain: parentCaptainForChild,
+                sessionEpoch: activeDeliveryEpoch,
+              })
+            : undefined
+          const captainPrefix = captainTurn?.prefix ?? ''
+          pendingCaptainDelivery = captainTurn?.pending
           const recoveryPrompt = async (input?: AgentRun) => {
             // Hook repairs may follow output/steering from this turn. Use the saved
             // transcript at rejection time, excluding only empty response placeholders.
+            const latestTask = input ? this.store.taskSummary(id) : task
+            let recoveryBriefPrefix = briefPrefix
+            let recoveryCaptainPrefix = captainPrefix
+            if (input && !compact) {
+              deliveryEpochNumber = this.captainReceipts?.bumpEpoch(id) ?? deliveryEpochNumber + 1
+              activeDeliveryEpoch = `fresh:${deliveryEpochNumber}:${deliveryCompactionCount}`
+              const latestParentCaptain = latestTask.delegation?.parentTaskId
+                ? this.store
+                    .get()
+                    .tasks.find((candidate) => candidate.id === latestTask.delegation?.parentTaskId)
+                    ?.captain
+                : undefined
+              const freshBrief = this.briefs?.prepareTurnPromptContext(
+                latestTask,
+                activeDeliveryEpoch,
+              )
+              recoveryBriefPrefix = freshBrief?.prefix ?? ''
+              pendingBriefReceipts = freshBrief?.receipts ? [...freshBrief.receipts] : []
+              const freshCaptain = this.captainReceipts?.prepareTurnContext({
+                task: latestTask,
+                parentCaptain: latestParentCaptain,
+                sessionEpoch: activeDeliveryEpoch,
+              })
+              recoveryCaptainPrefix = freshCaptain?.prefix ?? ''
+              pendingCaptainDelivery = freshCaptain?.pending
+            }
             const history = (
               input
                 ? botContextMessages(this.store.task(id).messages, this.store.taskSummary(id).bot)
@@ -1923,7 +1988,8 @@ export class TaskTurnRunner {
               pendingIds,
               (history, omitted) =>
                 [
-                  input ? briefPrefix : '',
+                  input ? recoveryCaptainPrefix : '',
+                  input ? recoveryBriefPrefix : '',
                   compactionSummaryBlock,
                   composePrompt(history, omitted),
                   input && input.prompt !== prompt
@@ -1944,13 +2010,14 @@ export class TaskTurnRunner {
           const unseededSession = !sessionId || consumedIds.size <= importedMessageIds.size
           if (!goal && !compact && unseededSession && currentMessages.length > 1) {
             const replay = yield* runtimeOperation(() => recoveryPrompt())
-            prompt = [workerTurnClockPrefix, briefPrefix, replay.prompt]
+            prompt = [workerTurnClockPrefix, captainPrefix, briefPrefix, replay.prompt]
               .filter(Boolean)
               .join('\n\n')
             attachments = replay.attachments
           } else if (!compact) {
             prompt = [
               workerTurnClockPrefix,
+              captainPrefix,
               briefPrefix,
               postForkDeltaPrefix,
               !sessionId ? compactionSummaryBlock : '',
@@ -2416,6 +2483,18 @@ export class TaskTurnRunner {
                 onSession: (sessionId) => {
                   if (!acceptsProviderEvents()) return
                   nativeSessionId = sessionId
+                  if (activeDeliveryEpoch.startsWith('fresh:')) {
+                    const nextEpoch = `${sessionId}:${deliveryEpochNumber}:${deliveryCompactionCount}`
+                    this.captainReceipts?.backfillSessionEpoch(id, activeDeliveryEpoch, nextEpoch)
+                    this.briefs?.backfillSessionEpoch(id, activeDeliveryEpoch, nextEpoch)
+                    if (pendingCaptainDelivery) {
+                      pendingCaptainDelivery = {
+                        ...pendingCaptainDelivery,
+                        sessionEpoch: nextEpoch,
+                      }
+                    }
+                    activeDeliveryEpoch = nextEpoch
+                  }
                   if (taskToolsToken)
                     runCredentials(this.store).nativeSession(taskToolsToken, sessionId)
                   if (awaitingHandoverAccept) {
@@ -2963,6 +3042,9 @@ export class TaskTurnRunner {
           awaitingHandoverAccept = false
           pendingHandoverSessionId = undefined
           pendingGoalSupported = undefined
+          if (compact || compactRequested) {
+            this.captainReceipts?.bumpEpoch(id)
+          }
           for (const action of this.store.providerActions.list(id, turnId))
             if (action.attemptId === turnId && action.kind === 'answer')
               this.store.providerActions.transition(action.id, 'completed')

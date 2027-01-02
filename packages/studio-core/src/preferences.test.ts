@@ -476,6 +476,59 @@ it('restores section ordering across sessions and rejects incomplete saved order
   })
 })
 
+it('restores unified workspace custom sections and falls back for invalid payloads', async () => {
+  const saved = storage()
+  vi.stubGlobal('localStorage', saved)
+  const preferences = await import('./preferences')
+  const custom = {
+    pinAllOnTop: false,
+    sections: [
+      {
+        id: 'captains',
+        name: 'Captains',
+        kinds: ['captain'] as const,
+        status: 'all' as const,
+        enabled: true,
+      },
+      {
+        id: 'tools',
+        name: 'Tools',
+        kinds: ['browser', 'terminal'] as const,
+        status: 'all' as const,
+        enabled: true,
+      },
+    ],
+  }
+  preferences.updateAppPreferences({
+    unifiedWorkspaceSections: {
+      pinAllOnTop: custom.pinAllOnTop,
+      sections: custom.sections.map((section) => ({ ...section, kinds: [...section.kinds] })),
+    },
+  })
+  vi.resetModules()
+  expect((await import('./preferences')).readAppPreferences().unifiedWorkspaceSections).toEqual(
+    custom,
+  )
+  saved.setItem(
+    'dovo.app-preferences.v1',
+    JSON.stringify({
+      unifiedWorkspaceSections: { pinAllOnTop: true, sections: [] },
+      theme: 'light',
+    }),
+  )
+  vi.resetModules()
+  const recovered = (await import('./preferences')).readAppPreferences()
+  expect(recovered.theme).toBe('light')
+  expect(recovered.unifiedWorkspaceSections.pinAllOnTop).toBe(true)
+  expect(recovered.unifiedWorkspaceSections.sections.map((section) => section.id)).toEqual([
+    'needs-input',
+    'captains',
+    'threads',
+    'browser',
+    'terminals',
+  ])
+})
+
 it('defaults thread density safely and persists minimal, compact, and comfortable modes', async () => {
   const saved = storage()
   vi.stubGlobal('localStorage', saved)
@@ -872,4 +925,229 @@ it('defaults and saves the device voice pause', async () => {
   expect(preferences.readAppPreferences().botVoicePause).toBe(1100)
   preferences.updateAppPreferences({ botVoicePause: 3000 })
   expect(JSON.parse(local.getItem('dovo.app-preferences.v1') ?? '{}').botVoicePause).toBe(3000)
+})
+
+it('persists thread overview custom sections and syncs legacy threadSectionOrder', async () => {
+  const local = storage({
+    'dovo.app-preferences.v1': JSON.stringify({
+      threadSectionOrder: ['pinned', 'waiting', 'active', 'working', 'snoozed', 'settled'],
+      theme: 'light',
+    }),
+  })
+  vi.stubGlobal('localStorage', local)
+  const preferences = await import('./preferences')
+  const migrated = preferences.readAppPreferences()
+  expect(migrated.theme).toBe('light')
+  expect(migrated.threadOverviewSections.pinAllOnTop).toBe(true)
+  expect(migrated.threadOverviewSections.sections.map((section) => section.id)).toEqual([
+    'needs-input',
+    'captains',
+    'waiting',
+    'active',
+    'working',
+    'snoozed',
+    'settled',
+  ])
+
+  const custom = {
+    pinAllOnTop: false,
+    sections: [
+      {
+        id: 'custom-captains',
+        name: 'Lead Captains',
+        kinds: ['captain'] as ('captain' | 'thread')[],
+        status: 'all' as const,
+        enabled: true,
+      },
+      {
+        id: 'working',
+        name: 'Working',
+        kinds: ['thread'] as ('captain' | 'thread')[],
+        status: 'working' as const,
+        enabled: true,
+      },
+      {
+        id: 'active',
+        name: 'Open',
+        kinds: ['thread'] as ('captain' | 'thread')[],
+        status: 'active' as const,
+        enabled: true,
+      },
+    ],
+  }
+  preferences.updateAppPreferences({ threadOverviewSections: custom })
+  expect(preferences.readAppPreferences().threadSectionOrder).toEqual([
+    'pinned',
+    'working',
+    'active',
+    'waiting',
+    'snoozed',
+    'settled',
+  ])
+  vi.resetModules()
+  const reopened = (await import('./preferences')).readAppPreferences()
+  expect(reopened.threadOverviewSections).toEqual(custom)
+
+  local.setItem(
+    'dovo.app-preferences.v1',
+    JSON.stringify({ threadOverviewSections: { pinAllOnTop: true, sections: [] }, theme: 'light' }),
+  )
+  vi.resetModules()
+  const recovered = (await import('./preferences')).readAppPreferences()
+  expect(recovered.theme).toBe('light')
+  expect(recovered.threadOverviewSections.sections.map((section) => section.id)).toEqual([
+    'needs-input',
+    'captains',
+    'active',
+    'working',
+    'waiting',
+    'snoozed',
+    'settled',
+  ])
+})
+
+it('persists browser and PR overview custom sections with safe fallback on invalid storage', async () => {
+  const local = storage({})
+  vi.stubGlobal('localStorage', local)
+  const preferences = await import('./preferences')
+
+  const customBrowser = {
+    pinAllOnTop: false,
+    sections: [
+      {
+        id: 'custom-remote',
+        name: 'Remote Focus',
+        kinds: ['remote', 'thread'] as ('local' | 'remote' | 'thread' | 'private')[],
+        status: 'active' as const,
+        enabled: true,
+      },
+      {
+        id: 'local',
+        name: 'Local',
+        kinds: ['local'] as ('local' | 'remote' | 'thread' | 'private')[],
+        status: 'active' as const,
+        enabled: true,
+      },
+    ],
+  }
+  const customPulls = {
+    pinAllOnTop: false,
+    sections: [
+      {
+        id: 'review-requests',
+        name: 'Needs My Review',
+        roles: ['review-requested'] as (
+          | 'review-requested'
+          | 'authored'
+          | 'assigned'
+          | 'involved'
+          | 'other'
+        )[],
+        status: 'open' as const,
+        enabled: true,
+      },
+      {
+        id: 'authored',
+        name: 'My PRs',
+        roles: ['authored'] as (
+          | 'review-requested'
+          | 'authored'
+          | 'assigned'
+          | 'involved'
+          | 'other'
+        )[],
+        status: 'all' as const,
+        enabled: true,
+      },
+    ],
+  }
+
+  preferences.updateAppPreferences({
+    browserOverviewSections: customBrowser,
+    pullOverviewSections: customPulls,
+    pinnedPullUrls: ['https://github.com/team/repo/pull/42'],
+    collapsedPullSections: ['drafts'],
+  })
+  vi.resetModules()
+  const reopened = (await import('./preferences')).readAppPreferences()
+  expect(reopened.browserOverviewSections).toEqual(customBrowser)
+  expect(reopened.pullOverviewSections).toEqual(customPulls)
+  expect(reopened.pinnedPullUrls).toEqual(['https://github.com/team/repo/pull/42'])
+  expect(reopened.collapsedPullSections).toEqual(['drafts'])
+
+  local.setItem(
+    'dovo.app-preferences.v1',
+    JSON.stringify({
+      browserOverviewSections: { pinAllOnTop: true, sections: [] },
+      pullOverviewSections: { pinAllOnTop: true, sections: [] },
+      theme: 'light',
+    }),
+  )
+  vi.resetModules()
+  const recovered = (await import('./preferences')).readAppPreferences()
+  expect(recovered.theme).toBe('light')
+  expect(recovered.browserOverviewSections.sections.map((section) => section.id)).toEqual([
+    'local',
+    'remote',
+    'thread',
+    'private',
+    'snoozed',
+    'settled',
+  ])
+  expect(recovered.pullOverviewSections.sections.map((section) => section.id)).toEqual([
+    'review-requests',
+    'blocked',
+    'ready-to-merge',
+    'open',
+    'drafts',
+    'merged',
+    'closed',
+  ])
+})
+
+it('defaults browser nested tabs and tab groups on, persists collapse state, and recovers from invalid values', async () => {
+  const local = storage()
+  vi.stubGlobal('localStorage', local)
+  const preferences = await import('./preferences')
+  expect(preferences.readAppPreferences()).toMatchObject({
+    browserTabGroupsEnabled: true,
+    browserNestedTabsEnabled: true,
+    collapsedBrowserTabGroupNames: [],
+    collapsedBrowserTabIds: [],
+  })
+
+  preferences.updateAppPreferences({
+    browserTabGroupsEnabled: false,
+    browserNestedTabsEnabled: false,
+    collapsedBrowserTabGroupNames: ['Docs', 'Review'],
+    collapsedBrowserTabIds: ['tab-1', 'tab-2'],
+  })
+  vi.resetModules()
+  const reopened = (await import('./preferences')).readAppPreferences()
+  expect(reopened).toMatchObject({
+    browserTabGroupsEnabled: false,
+    browserNestedTabsEnabled: false,
+    collapsedBrowserTabGroupNames: ['Docs', 'Review'],
+    collapsedBrowserTabIds: ['tab-1', 'tab-2'],
+  })
+
+  local.setItem(
+    'dovo.app-preferences.v1',
+    JSON.stringify({
+      theme: 'light',
+      browserTabGroupsEnabled: 'no',
+      browserNestedTabsEnabled: 0,
+      collapsedBrowserTabGroupNames: [123],
+      collapsedBrowserTabIds: 'tab-1',
+    }),
+  )
+  vi.resetModules()
+  const recovered = (await import('./preferences')).readAppPreferences()
+  expect(recovered).toMatchObject({
+    theme: 'light',
+    browserTabGroupsEnabled: true,
+    browserNestedTabsEnabled: true,
+    collapsedBrowserTabGroupNames: [],
+    collapsedBrowserTabIds: [],
+  })
 })

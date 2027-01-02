@@ -5,9 +5,25 @@ type Computer = {
   snapshot?: { runtimeId?: string; threadGroups?: readonly ThreadGroup[] } | null
 }
 
-export function threadSectionKey(grouping: string, key: string) {
+export function threadSectionKey(
+  grouping: string,
+  key: string,
+  customSectionIds?: ReadonlySet<string>,
+) {
   return key.startsWith('thread-group:') ||
-    ['pinned', 'settled', 'snoozed', 'working', 'waiting', 'needs-input', 'active'].includes(key)
+    key.startsWith('custom-') ||
+    customSectionIds?.has(key) ||
+    [
+      'pinned',
+      'captains',
+      'other',
+      'settled',
+      'snoozed',
+      'working',
+      'waiting',
+      'needs-input',
+      'active',
+    ].includes(key)
     ? key
     : grouping + ':' + key
 }

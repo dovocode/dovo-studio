@@ -1,7 +1,9 @@
 import { useConfirmStopSubagents } from './confirm-stop'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import {
+  captainAttachedRefs,
   indexTaskSubagents,
+  isCaptain,
   permissionPolicyLabel,
   pullStatusLabel,
   resolveTaskAgent,
@@ -409,18 +411,32 @@ export function ActiveSubagentsStrip({
     }
   }
 
+  const captain = isCaptain(task)
+  const watchedCount = captain ? captainAttachedRefs(task).length : 0
   const attentionCount = children.filter((child) => Boolean(child.attention)).length
   const summaryParts: string[] = []
   if (hasSubagents)
     summaryParts.push(
-      active.length === 1 ? '1 subagent running' : `${active.length} subagents running`,
+      captain
+        ? active.length === 1
+          ? '1 crew running'
+          : `${active.length} crew running`
+        : active.length === 1
+          ? '1 subagent running'
+          : `${active.length} subagents running`,
     )
   if (remote.length)
     summaryParts.push(
-      remote.length === 1
-        ? '1 remote subagent waiting'
-        : `${remote.length} remote subagents waiting`,
+      captain
+        ? remote.length === 1
+          ? '1 remote crew waiting'
+          : `${remote.length} remote crew waiting`
+        : remote.length === 1
+          ? '1 remote subagent waiting'
+          : `${remote.length} remote subagents waiting`,
     )
+  if (watchedCount > 0)
+    summaryParts.push(watchedCount === 1 ? '1 watching' : `${watchedCount} watching`)
   if (attentionCount > 0)
     summaryParts.push(
       attentionCount === 1 ? '1 needs attention' : `${attentionCount} need attention`,
@@ -539,7 +555,7 @@ export function ActiveSubagentsStrip({
             <div className="space-y-0.5">
               <div className="flex items-center justify-between gap-2 px-1.5">
                 <p className="text-micro font-medium text-muted-foreground">
-                  Subagents · {children.length}
+                  {captain ? 'Crew' : 'Subagents'} · {children.length}
                 </p>
                 {onOpenAgents && (
                   <button
@@ -547,7 +563,7 @@ export function ActiveSubagentsStrip({
                     className="text-micro text-muted-foreground hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-primary"
                     onClick={onOpenAgents}
                   >
-                    Open Agents panel
+                    {captain ? 'Open Crew panel' : 'Open Agents panel'}
                   </button>
                 )}
               </div>

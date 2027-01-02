@@ -323,12 +323,13 @@ export type AgentSubthreadBarState = {
 /** Shared pure eligibility predicate for Main Thread -> Agent Subthread auto-routing. */
 export function isEligibleMainThreadForAgentRouting(
   task: Pick<Task, 'delegation' | 'sideThread' | 'bot'> &
-    Partial<Pick<Task, 'replica' | 'example' | 'origin' | 'archivedAt'>>,
+    Partial<Pick<Task, 'captain' | 'replica' | 'example' | 'origin' | 'archivedAt'>>,
 ): boolean {
   return (
     !task.delegation &&
     !task.sideThread &&
     !task.bot &&
+    !task.captain?.enabled &&
     !task.replica &&
     !task.example &&
     task.origin !== 'code-review' &&
@@ -687,7 +688,7 @@ export function shouldUseMidTurnFork(input: {
   userAgentThreadsSupported: boolean
   task: Pick<
     Task,
-    'id' | 'status' | 'runPhase' | 'bot' | 'subagents' | 'watchCounts' | 'threadWatches'
+    'id' | 'status' | 'runPhase' | 'bot' | 'captain' | 'subagents' | 'watchCounts' | 'threadWatches'
   >
   tasks?: readonly Pick<Task, 'id' | 'status' | 'delegation'>[]
   hasRunningChildTasks?: boolean
@@ -704,6 +705,7 @@ export function shouldUseMidTurnFork(input: {
     input.task.status === 'running' &&
     input.task.runPhase !== 'finalizing' &&
     !input.task.bot &&
+    !input.task.captain?.enabled &&
     input.endpoint === '/api/tasks/steer' &&
     input.mode === 'steer' &&
     !input.hasTurnSettings &&

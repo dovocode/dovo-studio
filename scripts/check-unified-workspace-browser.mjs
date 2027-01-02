@@ -362,6 +362,190 @@ try {
   })
   await page.addScriptTag({ content: built.outputFiles[0].text })
   await page.waitForFunction(() => typeof window.refresh === 'function')
+  // Default Unified sections separate Captains, Threads, Browser, and Terminals with Pinned on top.
+  const statusPreset = {
+    pinAllOnTop: true,
+    sections: [
+      {
+        id: 'needs-input',
+        name: 'Needs you',
+        kinds: ['captain', 'thread', 'browser', 'terminal'],
+        status: 'needs-input',
+        enabled: true,
+      },
+      {
+        id: 'active',
+        name: 'Open',
+        kinds: ['captain', 'thread', 'browser', 'terminal'],
+        status: 'active',
+        enabled: true,
+      },
+      {
+        id: 'working',
+        name: 'Working',
+        kinds: ['captain', 'thread', 'browser', 'terminal'],
+        status: 'working',
+        enabled: true,
+        collapsedByDefault: true,
+      },
+    ],
+  }
+  await page.evaluate(() => {
+    window.computers = window.computers.map((entry, index) =>
+      index === 0
+        ? {
+            ...entry,
+            snapshot: {
+              ...entry.snapshot,
+              workspace: {
+                ...entry.snapshot.workspace,
+                tasks: [
+                  ...entry.snapshot.workspace.tasks,
+                  {
+                    id: 'captain-release',
+                    title: 'Release Captain',
+                    repositoryId: 'project',
+                    status: 'running',
+                    createdAt: '2026-11-03T10:00:00Z',
+                    messages: [],
+                    captain: { enabled: true, revision: '1', updatedAt: '2026-11-03T10:00:00Z' },
+                  },
+                ],
+              },
+            },
+          }
+        : entry,
+    )
+    window.refresh()
+  })
+  await page.getByRole('region', { name: 'Captains workspace items', exact: true }).waitFor()
+  const sectionIds = () =>
+    page
+      .getByRole('complementary')
+      .locator('[data-section]')
+      .evaluateAll((sections) => sections.map((section) => section.dataset.section))
+  assert.deepEqual(
+    await sectionIds(),
+    ['pinned', 'captains', 'threads', 'browser', 'terminals'],
+    'Default Unified sections separate Captains, Threads, Browser, and Terminals with Pinned on top',
+  )
+  assert.deepEqual(
+    await page
+      .getByRole('region', { name: 'Captains workspace items', exact: true })
+      .locator('[data-workspace-kind]')
+      .evaluateAll((rows) => rows.map((row) => row.getAttribute('aria-label'))),
+    ['Thread: Release Captain'],
+  )
+  assert.deepEqual(
+    await page
+      .getByRole('region', { name: 'Browser workspace items', exact: true })
+      .locator('[data-workspace-kind]')
+      .evaluateAll((rows) => rows.map((row) => row.getAttribute('aria-label'))),
+    ['Page: LAN browser'],
+  )
+  // Customize sections dialog: toggle Keep pinned items on top, add a custom section, disable sections -> Other, reset.
+  await page.getByRole('button', { name: 'Display options', exact: true }).click()
+  await page.getByRole('button', { name: 'Customize sections', exact: true }).click()
+  const sectionsDialog = page.getByRole('dialog', {
+    name: 'Customize workspace sections',
+    exact: true,
+  })
+  await sectionsDialog.waitFor()
+  await sectionsDialog
+    .getByRole('checkbox', { name: 'Keep pinned items on top', exact: true })
+    .click()
+  assert.deepEqual(
+    await sectionIds(),
+    ['captains', 'threads', 'browser', 'terminals'],
+    'Turning off Keep pinned items on top moves pinned items into their own sections',
+  )
+  const browserRegion = page.getByRole('region', { name: 'Browser workspace items', exact: true })
+  assert.equal(
+    await browserRegion.getByRole('group', { name: 'Pinned browser tabs', exact: true }).count(),
+    1,
+    'Pinned pages keep their compact strip inside Browser when Pinned on top is off',
+  )
+  assert.deepEqual(
+    await page
+      .getByRole('region', { name: 'Threads workspace items', exact: true })
+      .locator('[data-workspace-kind]')
+      .evaluateAll((rows) => rows.map((row) => row.getAttribute('aria-label'))),
+    [
+      'Thread: Pinned local work',
+      'Thread: Pinned remote work',
+      'Thread: local thread',
+      'Thread: remote thread',
+    ],
+    'Pinned threads sort first inside Threads when Pinned on top is off',
+  )
+  assert.ok(
+    (await page
+      .getByRole('region', { name: 'Threads workspace items', exact: true })
+      .getByRole('group', { name: 'Thread: Pinned local work', exact: true })
+      .locator('[aria-label="Pinned"]')
+      .count()) >= 1,
+    'Pinned rows show a pin indicator inside non-Pinned sections',
+  )
+  // Re-enable Keep pinned items on top and create a custom Dev tools section combining Browser + Terminals.
+  await sectionsDialog
+    .getByRole('checkbox', { name: 'Keep pinned items on top', exact: true })
+    .click()
+  assert.equal((await sectionIds())[0], 'pinned')
+  await sectionsDialog.getByRole('button', { name: 'Add custom section', exact: true }).click()
+  await sectionsDialog.getByLabel('New section name', { exact: true }).fill('Dev tools')
+  await sectionsDialog
+    .getByRole('checkbox', { name: 'New section name: Threads', exact: true })
+    .click()
+  await sectionsDialog
+    .getByRole('checkbox', { name: 'New section name: Browser', exact: true })
+    .click()
+  await sectionsDialog
+    .getByRole('checkbox', { name: 'New section name: Terminals', exact: true })
+    .click()
+  await sectionsDialog.getByRole('button', { name: 'Add section', exact: true }).click()
+  await sectionsDialog.getByRole('button', { name: 'Move Dev tools up', exact: true }).click()
+  await sectionsDialog.getByRole('button', { name: 'Move Dev tools up', exact: true }).click()
+  assert.deepEqual(
+    await sectionIds(),
+    ['pinned', 'captains', 'threads', 'custom-dev-tools'],
+    'Custom Dev tools section claims Browser and Terminals before the separate defaults',
+  )
+  // Disabling every section covering Browser/Terminals places unmatched items safely in Other.
+  for (const name of ['Dev tools', 'Browser', 'Terminals']) {
+    await sectionsDialog
+      .getByRole('checkbox', { name: `Show ${name} section`, exact: true })
+      .click()
+  }
+  assert.deepEqual(
+    await sectionIds(),
+    ['pinned', 'captains', 'threads', 'other'],
+    'Unmatched active items appear in Other so nothing disappears',
+  )
+  // Reset restores defaults cleanly, and By status switches to status-based grouping.
+  await sectionsDialog.getByRole('button', { name: 'Reset to defaults', exact: true }).click()
+  assert.deepEqual(await sectionIds(), ['pinned', 'captains', 'threads', 'browser', 'terminals'])
+  await sectionsDialog.getByRole('button', { name: 'By status', exact: true }).click()
+  await sectionsDialog.getByRole('button', { name: 'Done', exact: true }).click()
+  await sectionsDialog.waitFor({ state: 'hidden' })
+  await page.evaluate(() => {
+    window.computers = window.computers.map((entry, index) =>
+      index === 0
+        ? {
+            ...entry,
+            snapshot: {
+              ...entry.snapshot,
+              workspace: {
+                ...entry.snapshot.workspace,
+                tasks: entry.snapshot.workspace.tasks.filter(
+                  (task) => task.id !== 'captain-release',
+                ),
+              },
+            },
+          }
+        : entry,
+    )
+    window.refresh()
+  })
   // A stream in the closed Working section must not render unchanged Active rows.
   await page.evaluate(() => {
     window.savedComputers = window.computers
@@ -399,6 +583,7 @@ try {
     0,
     'One computer needs no computer switcher',
   )
+  await page.getByRole('heading', { name: 'What would you like to work on?' }).hover()
   await page.evaluate(() => {
     window.threadRowRenders = 0
   })
@@ -684,7 +869,11 @@ try {
     await control.evaluate((element) => element.blur())
     await idle.waitFor()
     await page.evaluate(() => {
-      window.composerPreferences = { sendWith: 'mod-enter', markdownComposerPreview: true }
+      window.composerPreferences = {
+        ...window.composerPreferences,
+        sendWith: 'mod-enter',
+        markdownComposerPreview: true,
+      }
       window.refresh()
     })
     const before = await page.evaluate(() => window.calls.length)
@@ -728,12 +917,17 @@ try {
     await input.evaluate((element) => element.blur())
     await idle.waitFor()
     await page.evaluate(() => {
-      window.composerPreferences = { minimalComposer: false }
+      window.composerPreferences = { ...window.composerPreferences, minimalComposer: false }
       window.refresh()
     })
     await expanded.waitFor()
     await page.evaluate(() => {
-      window.composerPreferences = undefined
+      window.composerPreferences = {
+        ...window.composerPreferences,
+        sendWith: 'enter',
+        markdownComposerPreview: false,
+        minimalComposer: true,
+      }
       window.refresh()
     })
     await idle.waitFor()
@@ -764,7 +958,35 @@ try {
         .map((page) => (page.id === 'page' ? { ...page, visitedAt: Date.now() - 7200000 } : page)),
     )
     window.composerPreferences = {
+      ...window.composerPreferences,
       threadSectionOrder: ['pinned', 'working', 'active', 'waiting', 'snoozed', 'settled'],
+      unifiedWorkspaceSections: {
+        pinAllOnTop: true,
+        sections: [
+          {
+            id: 'needs-input',
+            name: 'Needs you',
+            kinds: ['captain', 'thread', 'browser', 'terminal'],
+            status: 'needs-input',
+            enabled: true,
+          },
+          {
+            id: 'working',
+            name: 'Working',
+            kinds: ['captain', 'thread', 'browser', 'terminal'],
+            status: 'working',
+            enabled: true,
+            collapsedByDefault: true,
+          },
+          {
+            id: 'active',
+            name: 'Open',
+            kinds: ['captain', 'thread', 'browser', 'terminal'],
+            status: 'active',
+            enabled: true,
+          },
+        ],
+      },
     }
     window.refresh()
   })
@@ -814,7 +1036,7 @@ try {
     'Page: LAN browser',
     'Thread: remote thread',
   ])
-  await page.evaluate(() => {
+  await page.evaluate((statusPreset) => {
     window.computers.forEach((owner, index) =>
       Object.assign(
         owner.snapshot.workspace.tasks.find((task) => task.id === 'thread'),
@@ -822,9 +1044,9 @@ try {
         { lastPromptAt: undefined, updatedAt: undefined },
       ),
     )
-    window.composerPreferences = undefined
+    window.composerPreferences = { unifiedWorkspaceSections: statusPreset }
     window.refresh()
-  })
+  }, statusPreset)
   const pinnedSection = page.getByRole('region', { name: 'Pinned workspace items', exact: true })
   const pinnedGrid = pinnedSection.getByRole('group', { name: 'Pinned browser tabs', exact: true })
   const pinnedPages = pinnedGrid.locator('[data-pinned-page]')
@@ -1429,10 +1651,87 @@ try {
     )
   }
   assert.equal(await groupParent.getByRole('button', { name: /^Subthreads for/ }).count(), 0)
+  for (const title of [
+    'Grouping local child',
+    'Grouping remote child',
+    'Grouping grandchild',
+    'Native reviewer',
+  ]) {
+    assert.equal(
+      await groupParent
+        .getByRole('button', { name: `Open child thread ${title}`, exact: true })
+        .count(),
+      1,
+      `Active nested subagent "${title}" renders beneath its parent in Unified Workspace`,
+    )
+  }
+  assert.equal(
+    await groupParent.locator('[data-active-subagents-list][data-scrollable="true"]').count(),
+    0,
+    'Up to 4 active subagents fit without scrolling',
+  )
+  await page.evaluate(() => {
+    const task = (id, title, facts = {}) => ({
+      id,
+      title,
+      repositoryId: 'project',
+      status: 'draft',
+      createdAt: '2026-11-03T10:00:00Z',
+      messages: [],
+      ...facts,
+    })
+    window.computers[0].snapshot.workspace.tasks.push(
+      task('group-extra-active', 'Grouping fifth active', {
+        delegation: { parentTaskId: 'group-parent' },
+        status: 'running',
+      }),
+      task('group-failed', 'Grouping failed child', {
+        delegation: { parentTaskId: 'group-parent' },
+        status: 'failed',
+      }),
+      task('group-done', 'Grouping done child', {
+        delegation: { parentTaskId: 'group-parent' },
+        status: 'done',
+      }),
+    )
+    window.computers = window.computers.map((computer) => ({
+      ...computer,
+      snapshot: { ...computer.snapshot },
+    }))
+    window.refresh()
+  })
+  const activeList = groupParent.locator('[data-active-subagents-list]')
+  await groupParent.getByText('5 active', { exact: true }).waitFor()
+  assert.equal(await activeList.getAttribute('data-scrollable'), 'true')
+  assert.equal(await activeList.getAttribute('data-active-subagent-count'), '5')
+  assert.equal(
+    await groupParent.getByText('Grouping failed child', { exact: true }).count(),
+    0,
+    'Failed nested subagents do not render in Unified Workspace overview',
+  )
+  assert.equal(
+    await groupParent.getByText('Grouping done child', { exact: true }).count(),
+    0,
+    'Done nested subagents do not render in Unified Workspace overview',
+  )
+  const unifiedScroll = await activeList.evaluate((element) => ({
+    overflowY: getComputedStyle(element).overflowY,
+    scrollHeight: element.scrollHeight,
+    clientHeight: element.clientHeight,
+  }))
+  assert.equal(unifiedScroll.overflowY, 'auto')
+  assert.ok(
+    unifiedScroll.scrollHeight > unifiedScroll.clientHeight,
+    'More than 4 active subagents scroll inside a 4-row cap',
+  )
   await page.getByLabel('Search workspace').fill('Grouping grandchild')
   await groupParent.waitFor()
   await page.keyboard.down('Alt')
-  assert.equal(await groupParent.getByRole('button', { name: /^Open child thread/ }).count(), 0)
+  assert.equal(
+    await groupParent.getByRole('button', { name: /^Open child thread/ }).count(),
+    5,
+    'Only active nested subagents remain rendered beneath the parent',
+  )
   await page.keyboard.up('Alt')
   await page.getByLabel('Search workspace').fill('')
   await page.getByLabel('Workspace computer filter').selectOption('remote')

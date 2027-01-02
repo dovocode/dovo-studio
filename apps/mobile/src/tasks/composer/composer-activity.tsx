@@ -20,6 +20,9 @@ import {
 } from '@dovo/studio-core'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import {
+  captainCrewDecisions,
+  captainCrewMembers,
+  isCaptain,
   latestPlanMarkdown,
   nativeTodoSummary,
   parsePlanSteps,
@@ -32,7 +35,10 @@ import {
 } from '@dovo/protocol'
 import * as runtimeProvider from '../../runtime/connection/provider'
 import type { Runtime } from '../../runtime/connection/provider'
+import { useRuntime } from '../../runtime/connection/provider'
 import { useSelectedRuntime } from '../../runtime/connection/selector'
+import { mobileCrewSourcesFromRuntime } from '../captains/captain-crew-panel'
+import { CaptainDecisionList } from '../captains/captain-decision-list'
 import { useForegroundInterval } from '../../runtime/state/app-active'
 import { usePowerConstrained } from '../../runtime/state/power'
 import { Text } from '../../ui/content/text'
@@ -122,6 +128,14 @@ function MobilePillIcon({ entry, paused }: { entry: ComposerPillEntry; paused?: 
           name="star"
           size={14}
           color={entry.tone === 'warning' ? colors.warning : colors.muted}
+        />
+      )
+    case 'crew':
+      return (
+        <Icon
+          name="agents"
+          size={14}
+          color={entry.tone === 'warning' ? colors.warning : colors.accent}
         />
       )
   }
@@ -243,6 +257,46 @@ export function ComposerActivity({
   const isRunning = task.status === 'running' || Boolean(startup)
   const startedAtMs = runningTurn?.startedAt ? Date.parse(runningTurn.startedAt) : null
 
+  const runtime = useRuntime()
+  const captainActive = isCaptain(task)
+  const crewContext = useMemo(
+    () => (captainActive ? mobileCrewSourcesFromRuntime(runtime) : null),
+    [captainActive, runtime],
+  )
+  const captainRoster = useMemo(
+    () =>
+      captainActive && crewContext
+        ? captainCrewMembers({
+            captainTask: task,
+            localRuntimeId: crewContext.localRuntimeId,
+            localComputerName: crewContext.localComputerName,
+            localProfileId: crewContext.localProfileId,
+            localSnapshot: runtime.snapshot,
+            fleetSources: crewContext.fleetSources,
+          })
+        : null,
+    [captainActive, crewContext, task, runtime.snapshot],
+  )
+  const crewDecisions = useMemo(
+    () =>
+      captainActive && crewContext
+        ? captainCrewDecisions({
+            captainTask: task,
+            localRuntimeId: crewContext.localRuntimeId,
+            localComputerName: crewContext.localComputerName,
+            localProfileId: crewContext.localProfileId,
+            localSnapshot: runtime.snapshot,
+            fleetSources: crewContext.fleetSources,
+          })
+        : [],
+    [captainActive, crewContext, task, runtime.snapshot],
+  )
+  const hasCrewActivity =
+    captainActive &&
+    (crewDecisions.length > 0 ||
+      (captainRoster?.counts.crewRunning ?? 0) > 0 ||
+      (captainRoster?.counts.watchingTotal ?? 0) > 0)
+
   const model = useMemo(
     () =>
       buildComposerPillModel({
@@ -274,6 +328,16 @@ export function ComposerActivity({
               id: `${task.id}:${planSteps.length}`,
               stepCount: planSteps.length,
               label: uiText('Plan'),
+            }
+          : null,
+        crew: hasCrewActivity
+          ? {
+              id: `${task.id}:crew:${crewDecisions[0]?.requestId ?? captainRoster?.counts.crewRunning ?? 0}:${captainRoster?.counts.watchingTotal ?? 0}`,
+              running: captainRoster?.counts.crewRunning ?? 0,
+              needsInput: crewDecisions.length,
+              total:
+                (captainRoster?.counts.crewTotal ?? 0) + (captainRoster?.counts.watchingTotal ?? 0),
+              label: crewDecisions.length > 0 ? uiText('Crew needs you') : uiText('Crew'),
             }
           : null,
         status: isRunning
@@ -336,6 +400,9 @@ export function ComposerActivity({
       queueCount,
       pausedCount,
       goal,
+      hasCrewActivity,
+      crewDecisions,
+      captainRoster,
       uiText,
     ],
   )
@@ -384,6 +451,7 @@ export function ComposerActivity({
   const showChecklistPanel = open && activeEntry?.kind === 'checklist'
   const showQueuePanel = open && activeEntry?.kind === 'queue'
   const showGoalPanel = open && activeEntry?.kind === 'goal'
+  const showCrewPanel = open && activeEntry?.kind === 'crew'
   // These panels are lists with an icon column, which runs to the edge of the card.
   const lined = showStatusPanel || showChecklistPanel || showQueuePanel
 
@@ -574,6 +642,18 @@ export function ComposerActivity({
               {goal && (
                 <View style={{ display: showGoalPanel ? 'flex' : 'none' }}>
                   <NativeGoal key={`${task.id}:${task.sessionId}`} task={task} embedded />
+                </View>
+              )}
+              {hasCrewActivity && (
+                <View style={{ display: showCrewPanel ? 'flex' : 'none' }}>
+                  {crewDecisions.length > 0 ? (
+                    <CaptainDecisionList decisions={crewDecisions} embedded />
+                  ) : (
+                    <Text style={styles.muted}>
+                      {captainRoster?.counts.crewRunning ?? 0} {uiText('crew running')} ·{' '}
+                      {captainRoster?.counts.watchingTotal ?? 0} {uiText('watching')}
+                    </Text>
+                  )}
                 </View>
               )}
             </ScrollView>

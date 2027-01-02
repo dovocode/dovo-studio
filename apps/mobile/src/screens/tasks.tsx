@@ -22,9 +22,12 @@ import { ClearScrollEdge } from '../ui/layout/clear-scroll-edge'
 import { AppFlatList as FlatList, AppScrollView as ScrollView } from '../ui/layout/scroll'
 import { StatusBarFade } from '../ui/layout/status-bar-fade'
 import {
-  orderThreadSections,
+  groupThreadOverviewItems,
+  isCaptain,
+  resolveThreadOverviewSections,
   threadDescendants,
   type NestedThread,
+  type ThreadOverviewItemStatus,
   settledThreadPreviewLimit,
   taskGroupOptions,
   taskSortOptions,
@@ -387,112 +390,130 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
     archived,
     searchKeys,
   ])
+  const sectionConfig = useMemo(
+    () =>
+      resolveThreadOverviewSections(
+        preferences.threadOverviewSections,
+        preferences.threadSectionOrder,
+      ),
+    [preferences.threadOverviewSections, preferences.threadSectionOrder],
+  )
+  const customSectionIds = useMemo(
+    () => new Set(sectionConfig.sections.map((section) => section.id)),
+    [sectionConfig],
+  )
+  const sectionKey = useCallback(
+    (key: string) => threadSectionKey(grouping, key, customSectionIds),
+    [grouping, customSectionIds],
+  )
   const listItems = useMemo(() => {
     if (archived || car) return tasks.map((entry): TaskListItem => ({ kind: 'task', entry }))
-    const orderedItems = (sections: { key: string; items: TaskListItem[] }[]) =>
-      orderThreadSections(
-        sections.filter((section) => section.items.length),
-        (group) => group.key,
-        preferences.threadSectionOrder,
-      ).flatMap((section, index) => {
-        const items = section.items.map((item): TaskListItem =>
-          item.kind === 'task' ? { ...item, section: section.key } : item,
+    const { sections: runtimeSections, ungrouped } = groupThreads(overviews, tasks, collapsed)
+    const classifyStatus = (entry: RuntimeTask): ThreadOverviewItemStatus => {
+      if (entry.task.archived) return 'settled'
+      if (entry.needsInput) return 'needs-input'
+      if (isSnoozed(entry.task, now)) return 'snoozed'
+      if (entry.task.waitingForFeedback && !taskIsWorking(entry.task)) return 'waiting'
+      if (taskIsWorking(entry.task)) return 'working'
+      return 'active'
+    }
+    const classified = ungrouped.map((entry) => ({
+      entry,
+      kind: isCaptain(entry.task) ? ('captain' as const) : ('thread' as const),
+      pinned: Boolean(entry.task.pinned),
+      status: classifyStatus(entry),
+    }))
+    const keepEmptyIds = new Set<string>()
+    if (omittedSettled > 0) keepEmptyIds.add('settled')
+    const { sections: groupedSections } = groupThreadOverviewItems(classified, sectionConfig, {
+      groupWorking: preferences.workingSection,
+      keepEmptyIds,
+    })
+
+    const sectionTitle = (section: { id: string; name: string }) =>
+      section.id === 'needs-input' && section.name === 'Needs input'
+        ? uiText('Needs you')
+        : uiText(section.name)
+
+    const emitted: { key: string; items: TaskListItem[] }[] = []
+    let insertedRuntimeSections = false
+    const pushRuntimeSections = () => {
+      if (insertedRuntimeSections || runtimeSections.length === 0) return
+      insertedRuntimeSections = true
+      for (const { key, name, count, members, tasks: sectionTasks } of runtimeSections) {
+        emitted.push({
+          key,
+          items: [
+            { kind: 'group', key, name, count, members },
+            ...sectionTasks.map((entry): TaskListItem => ({ kind: 'task', entry })),
+          ],
+        })
+      }
+    }
+
+    for (const section of groupedSections) {
+      if (section.id === 'active') pushRuntimeSections()
+      const entriesInSection = section.items.map((item) => item.entry)
+
+      if (section.id === 'active' && grouping === 'project') {
+        const identities = new Map(
+          projectGroups.flatMap((group) =>
+            group.entries.map(
+              ({ runtimeId, repository }) =>
+                [
+                  runtimeResourceKey(runtimeId, repository.id),
+                  {
+                    key: group.key,
+                    name: repository.kind === 'scratch' ? uiText('No Project') : group.name,
+                  },
+                ] as const,
+            ),
+          ),
         )
-        if (section.key !== 'active' || grouping === 'project') return items
-        if (index === 0 && !collapsed.has('active'))
-          return items.filter((item) => item.kind === 'task')
-        return collapsed.has('active') ? items.filter((item) => item.kind === 'group') : items
-      })
-    const { sections, ungrouped } = groupThreads(overviews, tasks, collapsed)
-    const pinned = ungrouped.filter(({ task }) => task.pinned)
-    const pinnedItems: TaskListItem[] = pinned.length
-      ? [
-          { kind: 'group', key: 'pinned', name: uiText('Pinned'), count: pinned.length },
-          ...(collapsed.has('pinned')
-            ? []
-            : pinned.map((entry): TaskListItem => ({ kind: 'task', entry }))),
-        ]
-      : []
-    const attention = ungrouped.filter(
-      ({ task, needsInput }) => !task.pinned && needsInput && !task.archived,
-    )
-    const attentionItems: TaskListItem[] = attention.length
-      ? [
-          {
-            kind: 'group',
-            key: 'needs-input',
-            name: uiText('Needs you'),
-            count: attention.length,
-          },
-          ...(collapsed.has('needs-input')
-            ? []
-            : attention.map((entry): TaskListItem => ({ kind: 'task', entry }))),
-        ]
-      : []
-    const active = ungrouped.filter(
-      ({ task, needsInput }) =>
-        !task.pinned &&
-        !needsInput &&
-        !task.archived &&
-        !isSnoozed(task, now) &&
-        (!task.waitingForFeedback || taskIsWorking(task)),
-    )
-    const working = preferences.workingSection
-      ? active.filter(({ task, needsInput }) => !task.pinned && taskIsWorking(task) && !needsInput)
-      : []
-    const workingKeys = new Set(working.map((entry) => entry.key))
-    const unsettled = active.filter((entry) => !workingKeys.has(entry.key))
-    const workingItems: TaskListItem[] = working.length
-      ? [
-          { kind: 'group', key: 'working', name: uiText('Working'), count: working.length },
-          ...(collapsed.has('working')
-            ? []
-            : working.map((entry): TaskListItem => ({ kind: 'task', entry }))),
-        ]
-      : []
-    const waiting = ungrouped.filter(
-      ({ task, needsInput }) =>
-        !task.pinned &&
-        task.waitingForFeedback &&
-        !taskIsWorking(task) &&
-        !needsInput &&
-        !task.archived &&
-        !isSnoozed(task, now),
-    )
-    const waitingItems: TaskListItem[] = waiting.length
-      ? [
-          { kind: 'group', key: 'waiting', name: uiText('Waiting'), count: waiting.length },
-          ...(collapsed.has('waiting')
-            ? []
-            : waiting.map((entry): TaskListItem => ({ kind: 'task', entry }))),
-        ]
-      : []
-    const snoozed = ungrouped.filter(
-      ({ task, needsInput }) =>
-        !task.pinned && !needsInput && !task.archived && isSnoozed(task, now),
-    )
-    const settled = ungrouped.filter(({ task }) => !task.pinned && task.archived)
-    const snoozedItems: TaskListItem[] = snoozed.length
-      ? [
-          { kind: 'group', key: 'snoozed', name: uiText('Snoozed'), count: snoozed.length },
-          ...(collapsed.has('snoozed')
-            ? []
-            : snoozed.map((entry): TaskListItem => ({ kind: 'task', entry }))),
-        ]
-      : []
-    const settledItems: TaskListItem[] =
-      settled.length + omittedSettled
-        ? [
-            {
-              kind: 'group',
-              key: 'settled',
-              name: uiText('Settled'),
-              count: settled.length + omittedSettled,
-            },
-            ...(collapsed.has('settled')
+        const projects = new Map<string, { key: string; name: string; tasks: RuntimeTask[] }>()
+        for (const entry of entriesInSection) {
+          const identity = identities.get(
+            runtimeResourceKey(entry.runtimeId, entry.task.repositoryId),
+          )
+          const key = identity?.key ?? runtimeResourceKey(entry.runtimeId, entry.task.repositoryId)
+          const group = projects.get(key) ?? {
+            key,
+            name: identity?.name ?? entry.projectName,
+            tasks: [],
+          }
+          group.tasks.push(entry)
+          projects.set(key, group)
+        }
+        for (const group of [...projects.values()].sort(
+          (a, b) => a.name.localeCompare(b.name) || a.key.localeCompare(b.key),
+        )) {
+          if (!group.tasks.length) continue
+          const collapseId = sectionKey(group.key)
+          emitted.push({
+            key: group.key,
+            items: [
+              { kind: 'group', key: group.key, name: group.name, count: group.tasks.length },
+              ...(collapsed.has(collapseId)
+                ? []
+                : group.tasks.map((entry): TaskListItem => ({ kind: 'task', entry }))),
+            ],
+          })
+        }
+        continue
+      }
+
+      if (section.status === 'settled') {
+        const total = entriesInSection.length + (section.id === 'settled' ? omittedSettled : 0)
+        if (!total) continue
+        const collapseId = sectionKey(section.id)
+        emitted.push({
+          key: section.id,
+          items: [
+            { kind: 'group', key: section.id, name: sectionTitle(section), count: total },
+            ...(collapsed.has(collapseId)
               ? []
               : [
-                  ...settled
+                  ...entriesInSection
                     .slice(
                       0,
                       showAllSettled || query.trim() || selecting
@@ -500,103 +521,63 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
                         : settledThreadPreviewLimit,
                     )
                     .map((entry): TaskListItem => ({ kind: 'task', entry })),
-                  ...(settled.length + omittedSettled > settledThreadPreviewLimit &&
+                  ...(section.id === 'settled' &&
+                  total > settledThreadPreviewLimit &&
                   !query.trim() &&
                   !selecting
-                    ? [
-                        {
-                          kind: 'history',
-                          count: settled.length + omittedSettled,
-                        } satisfies TaskListItem,
-                      ]
+                    ? [{ kind: 'history', count: total } satisfies TaskListItem]
                     : []),
                 ]),
-          ]
-        : []
-    const otherSections = [
-      ...sections.map(({ key, name, count, members, tasks }) => ({
-        key,
-        items: [
-          { kind: 'group', key, name, count, members },
-          ...tasks.map((entry): TaskListItem => ({ kind: 'task', entry })),
-        ] satisfies TaskListItem[],
-      })),
-      { key: 'pinned', items: pinnedItems },
-      { key: 'needs-input', items: attentionItems },
-      { key: 'working', items: workingItems },
-      { key: 'waiting', items: waitingItems },
-      { key: 'snoozed', items: snoozedItems },
-      { key: 'settled', items: settledItems },
-    ]
-    if (grouping === 'none')
-      return orderedItems([
-        {
-          key: 'active',
-          items: unsettled.length
-            ? ([
-                { kind: 'group', key: 'active', name: uiText('Open'), count: unsettled.length },
-                ...unsettled.map((entry): TaskListItem => ({ kind: 'task', entry })),
-              ] satisfies TaskListItem[])
-            : [],
-        },
-        ...otherSections,
-      ])
-    const groups: { key: string; name: string; tasks: RuntimeTask[] }[] = []
-    if (grouping === 'status') {
-      groups.push({
-        key: 'active',
-        name: uiText('Open'),
-        tasks: unsettled.filter(({ task }) => !task.pinned),
-      })
-    } else {
-      const identities = new Map(
-        projectGroups.flatMap((group) =>
-          group.entries.map(
-            ({ runtimeId, repository }) =>
-              [
-                runtimeResourceKey(runtimeId, repository.id),
-                {
-                  key: group.key,
-                  name: repository.kind === 'scratch' ? uiText('No Project') : group.name,
-                },
-              ] as const,
-          ),
-        ),
-      )
-      const projects = new Map<string, (typeof groups)[number]>()
-      for (const entry of unsettled) {
-        const identity = identities.get(
-          runtimeResourceKey(entry.runtimeId, entry.task.repositoryId),
-        )
-        const key = identity?.key ?? runtimeResourceKey(entry.runtimeId, entry.task.repositoryId)
-        const group = projects.get(key) ?? {
-          key,
-          name: identity?.name ?? entry.projectName,
-          tasks: [],
-        }
-        group.tasks.push(entry)
-        projects.set(key, group)
+          ],
+        })
+        continue
       }
-      groups.push(
-        ...[...projects.values()].sort(
-          (a, b) => a.name.localeCompare(b.name) || a.key.localeCompare(b.key),
-        ),
-      )
+
+      if (!entriesInSection.length) continue
+      const collapseId = sectionKey(section.id)
+      emitted.push({
+        key: section.id,
+        items: [
+          {
+            kind: 'group',
+            key: section.id,
+            name: sectionTitle(section),
+            count: entriesInSection.length,
+          },
+          ...(collapsed.has(collapseId)
+            ? []
+            : entriesInSection.map((entry): TaskListItem => ({ kind: 'task', entry }))),
+        ],
+      })
     }
-    return orderedItems([
-      ...groups
-        .filter((group) => group.tasks.length)
-        .map((group) => ({
-          key: grouping === 'status' ? group.key : 'active',
+
+    if (!insertedRuntimeSections && runtimeSections.length > 0) {
+      const insertAt = emitted.findIndex(
+        (group) =>
+          group.key !== 'pinned' && group.key !== 'needs-input' && group.key !== 'captains',
+      )
+      const runtimeEmitted = runtimeSections.map(
+        ({ key, name, count, members, tasks: sectionTasks }) => ({
+          key,
           items: [
-            { kind: 'group', key: group.key, name: group.name, count: group.tasks.length },
-            ...(group.key !== 'active' && collapsed.has(`${grouping}:${group.key}`)
-              ? []
-              : group.tasks.map((entry): TaskListItem => ({ kind: 'task', entry }))),
+            { kind: 'group', key, name, count, members },
+            ...sectionTasks.map((entry): TaskListItem => ({ kind: 'task', entry })),
           ] satisfies TaskListItem[],
-        })),
-      ...otherSections,
-    ])
+        }),
+      )
+      if (insertAt < 0) emitted.push(...runtimeEmitted)
+      else emitted.splice(insertAt, 0, ...runtimeEmitted)
+    }
+
+    return emitted.flatMap((section, index) => {
+      const items = section.items.map((item): TaskListItem =>
+        item.kind === 'task' ? { ...item, section: section.key } : item,
+      )
+      if (section.key !== 'active' || grouping === 'project') return items
+      if (index === 0 && !collapsed.has('active'))
+        return items.filter((item) => item.kind === 'task')
+      return collapsed.has('active') ? items.filter((item) => item.kind === 'group') : items
+    })
   }, [
     tasks,
     overviews,
@@ -611,10 +592,10 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
     query,
     selecting,
     preferences.workingSection,
-    preferences.threadSectionOrder,
+    sectionConfig,
+    sectionKey,
     uiText,
   ])
-  const sectionKey = useCallback((key: string) => threadSectionKey(grouping, key), [grouping])
   // Only trailing collapsed sections can move to the bottom without changing their order.
   const { expandedItems, collapsedHeaders } = useMemo(() => {
     let footerStart = listItems.length
@@ -1361,6 +1342,8 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
                       cardPosition={cardPosition}
                       borderless
                       hideProject={!!project}
+                      showPinBadge={!sectionConfig.pinAllOnTop}
+                      showActiveSubagents={!archived}
                       row={rowData.get(item.entry.key)!.row}
                       needsInput={item.entry.needsInput}
                       thread={tree.nodes.get(item.entry.key)}

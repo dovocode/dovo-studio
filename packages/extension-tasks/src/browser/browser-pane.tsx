@@ -67,6 +67,7 @@ import {
   restoredLinkTabs,
 } from './bookmark-transfer'
 import { BrowserGroups, GroupedTabs } from './browser-groups'
+import { BrowserSectionsDialog } from './browser-sections-dialog'
 import { BrowserPayment } from './browser-payment'
 import { applyExtensionChanges } from './shared-browser-tabs'
 import { BrowserContact } from './browser-contact'
@@ -104,12 +105,25 @@ import { websiteCustomizationPrompt } from '@dovo/protocol'
 import { ResizableSidebar } from '../detail/resizable-sidebar'
 import { PaneAddMenu } from '../detail/right-pane-tabs'
 import {
+  applyBrowserTabGroup,
+  canNestBrowserTabUnder,
+  collectBrowserTabDescendantIds,
+  detachBrowserTabFromHierarchy,
+  isGroupableBrowserTabItem,
+  isNestableBrowserTab,
+  listBrowserTabGroups,
+  nestBrowserTab,
   randomUUID,
+  reparentBrowserTabsOnClose,
   runtimeComputerName,
+  unnestBrowserTab,
   browserLinkProfile,
   isPrivateBrowserProfile,
+  browserOverviewItemKind,
   browserTabCategory,
   browserTabKeepsAwake,
+  groupBrowserOverviewItems,
+  normalizeBrowserOverviewSections,
   wakeBrowserTab,
   settleBrowserTab,
   snoozeBrowserTab,
@@ -127,7 +141,9 @@ import {
   externalAppHandoffUrl,
   isBrowserLocalFileUrl,
   localFilePathToBrowserUrl,
+  type BrowserTabGroupColor,
   type BrowserTabState,
+  type BrowserTabTreeRow,
   type BrowserWebsiteCustomization,
   type BrowserClientCertificateRequest,
   type BrowserCredentialSavePrompt,
@@ -167,6 +183,7 @@ import {
   ArrowUpRight,
   Plus,
   MonitorUp,
+  ArrowUpDown,
   Camera,
   Keyboard,
   X,
@@ -265,6 +282,11 @@ export type BrowserTabTarget = {
   singleLine: boolean
   active: boolean
   disabled: boolean
+  nestDepth?: number
+  hasChildren?: boolean
+  childCount?: number
+  childrenCollapsed?: boolean
+  onToggleChildren?: () => void
 }
 export type BrowserWorkspaceControl = {
   tabTargets?: readonly BrowserTabTarget[]
@@ -698,13 +720,44 @@ function BrowserContent({
     () => saved?.active ?? tabs[0].id,
   )
   const [clock, setClock] = useApplicationState(() => Date.now())
-  const [openTabSections, setOpenTabSections] = useApplicationState({
+  const [openTabSections, setOpenTabSections] = useApplicationState<Record<string, boolean>>({
     snoozed: false,
     settled: false,
   })
+  const [sectionsOpen, setSectionsOpen] = useState(false)
   const [snoozingTab, setSnoozingTab] = useState<BrowserTab | null>(null)
   const { bookmarks, visits } = library
   const [groupsOpen, setGroupsOpen] = useState(false)
+  const [groupsInitialName, setGroupsInitialName] = useState<string | undefined>(undefined)
+  const tabGroupsEnabled = preferences.browserTabGroupsEnabled !== false
+  const nestedTabsEnabled = preferences.browserNestedTabsEnabled !== false
+  const nestedTabsEnabledRef = useRef(nestedTabsEnabled)
+  nestedTabsEnabledRef.current = nestedTabsEnabled
+  const collapsedTabGroups = new Set(preferences.collapsedBrowserTabGroupNames ?? [])
+  const collapsedTabIds = new Set(preferences.collapsedBrowserTabIds ?? [])
+  const toggleTabGroupCollapsed = (name: string) => {
+    const current = preferences.collapsedBrowserTabGroupNames ?? []
+    updateAppPreferences({
+      collapsedBrowserTabGroupNames: current.includes(name)
+        ? current.filter((entry) => entry !== name)
+        : [...current, name],
+    })
+  }
+  const toggleTabChildrenCollapsed = (tabId: string) => {
+    const current = preferences.collapsedBrowserTabIds ?? []
+    updateAppPreferences({
+      collapsedBrowserTabIds: current.includes(tabId)
+        ? current.filter((entry) => entry !== tabId)
+        : [...current, tabId],
+    })
+  }
+  const expandTabParent = (tabId: string) => {
+    const current = preferences.collapsedBrowserTabIds ?? []
+    if (!current.includes(tabId)) return
+    updateAppPreferences({
+      collapsedBrowserTabIds: current.filter((entry) => entry !== tabId),
+    })
+  }
   const [paymentPage, setPaymentPage] = useState<{ key: string; url: string; revision: number }>()
   const [contactPage, setContactPage] = useState<{ key: string; url: string; revision: number }>()
   const [appsOpen, setAppsOpen] = useState(false)
@@ -1298,6 +1351,11 @@ function BrowserContent({
     title = '',
     favicon?: string,
     remoteTargetId?: string,
+    hierarchy?: {
+      parentTabId?: string
+      groupName?: string
+      groupColor?: BrowserTabGroupColor
+    },
   ) => {
     if (atTabLimit()) {
       setError(browserTabLimitError)
@@ -1306,6 +1364,24 @@ function BrowserContent({
     if (isPrivateBrowserProfile(profileId)) profileId = `private-${randomUUID()}`
     const effectiveKind: BrowserTab['kind'] =
       !remoteTargetId && browser && kind === 'remote' && isLocalRuntimeId(runtimeId) ? 'web' : kind
+    const parent =
+      hierarchy?.parentTabId && nestedTabsEnabledRef.current
+        ? currentTabs.current.find((item) => item.id === hierarchy.parentTabId)
+        : undefined
+    const validParent =
+      parent &&
+      isNestableBrowserTab(parent) &&
+      isPrivateBrowserProfile(parent.profileId) === isPrivateBrowserProfile(profileId)
+        ? parent
+        : undefined
+    const inheritedGroupName =
+      hierarchy?.groupName ??
+      (validParent && isGroupableBrowserTabItem(validParent) && !isPrivateBrowserProfile(profileId)
+        ? validParent.groupName
+        : undefined)
+    const inheritedGroupColor = inheritedGroupName
+      ? (hierarchy?.groupColor ?? validParent?.groupColor ?? 'blue')
+      : undefined
     const tab: BrowserTab = {
       id: randomUUID(),
       url: target,
@@ -1315,9 +1391,14 @@ function BrowserContent({
       profileId,
       runtimeId: effectiveKind === 'web' ? (store.localRuntimeId ?? undefined) : runtimeId,
       ...(remoteTargetId ? { remoteTargetId } : {}),
+      ...(validParent ? { parentTabId: validParent.id } : {}),
+      ...(inheritedGroupName
+        ? { groupName: inheritedGroupName, groupColor: inheritedGroupColor }
+        : {}),
       visitedAt: target || remoteTargetId ? Date.now() : 0,
       lastActiveAt: Date.now(),
     }
+    if (validParent) expandTabParent(validParent.id)
     currentTabs.current = [...currentTabs.current, tab]
     setTabs((previous) => [...previous, tab])
     selectTab(tab)
@@ -2273,6 +2354,27 @@ function BrowserContent({
             const adopted = additions.map((tab) => {
               const id = identities.get(tab.key)!
               nativeTabKeys.set(`${scope}:${id}`, tab.key)
+              const openerId =
+                (tab.openerKey ? identities.get(tab.openerKey) : undefined) ??
+                currentTabs.current.find((item) => nativeKey(item.id) === tab.openerKey)?.id
+              const opener = openerId
+                ? currentTabs.current.find((item) => item.id === openerId)
+                : undefined
+              const preview = asPreview(tab)
+              const nestUnder =
+                !preview &&
+                nestedTabsEnabledRef.current &&
+                opener &&
+                isNestableBrowserTab(opener) &&
+                isPrivateBrowserProfile(opener.profileId) === isPrivateBrowserProfile(tab.profileId)
+                  ? opener
+                  : undefined
+              const inheritedGroupName =
+                nestUnder &&
+                isGroupableBrowserTabItem(nestUnder) &&
+                !isPrivateBrowserProfile(tab.profileId)
+                  ? nestUnder.groupName
+                  : undefined
               return {
                 id,
                 nativeKey: tab.key,
@@ -2282,11 +2384,14 @@ function BrowserContent({
                 runtimeId: store.localRuntimeId ?? undefined,
                 profileId: tab.profileId,
                 visitedAt: 0,
-                previewOf: asPreview(tab)
-                  ? ((tab.openerKey ? identities.get(tab.openerKey) : undefined) ??
-                    currentTabs.current.find((item) => nativeKey(item.id) === tab.openerKey)?.id ??
-                    activeTab)
-                  : undefined,
+                ...(nestUnder ? { parentTabId: nestUnder.id } : {}),
+                ...(inheritedGroupName
+                  ? {
+                      groupName: inheritedGroupName,
+                      groupColor: nestUnder?.groupColor ?? 'blue',
+                    }
+                  : {}),
+                previewOf: preview ? (openerId ?? activeTab) : undefined,
               }
             })
             const rejected = created.filter((tab) => !identities.has(tab.key))
@@ -2341,17 +2446,42 @@ function BrowserContent({
             if (changes?.length)
               setTabs((previous) => applyExtensionChanges(previous, changes, nativeKey))
             if (state.openedTabLinks?.length) {
+              const activeOpener = currentTabs.current.find((item) => item.id === activeTab)
               const tabs = state.openedTabLinks
                 .slice(0, Math.max(0, 100 - currentTabs.current.length))
-                .map(({ url, profileId }): BrowserTab => ({
-                  id: randomUUID(),
-                  url,
-                  title: '',
-                  kind: 'web',
-                  profileId,
-                  visitedAt: 0,
-                  ...(browserPageOnly ? { previewOf: activeTab, pendingWindow: true } : {}),
-                }))
+                .map(({ url, profileId }): BrowserTab => {
+                  const nestUnder =
+                    !browserPageOnly &&
+                    nestedTabsEnabledRef.current &&
+                    activeOpener &&
+                    isNestableBrowserTab(activeOpener) &&
+                    isPrivateBrowserProfile(activeOpener.profileId) ===
+                      isPrivateBrowserProfile(profileId)
+                      ? activeOpener
+                      : undefined
+                  const inheritedGroupName =
+                    nestUnder &&
+                    isGroupableBrowserTabItem(nestUnder) &&
+                    !isPrivateBrowserProfile(profileId)
+                      ? nestUnder.groupName
+                      : undefined
+                  return {
+                    id: randomUUID(),
+                    url,
+                    title: '',
+                    kind: 'web',
+                    profileId,
+                    visitedAt: 0,
+                    ...(nestUnder ? { parentTabId: nestUnder.id } : {}),
+                    ...(inheritedGroupName
+                      ? {
+                          groupName: inheritedGroupName,
+                          groupColor: nestUnder?.groupColor ?? 'blue',
+                        }
+                      : {}),
+                    ...(browserPageOnly ? { previewOf: activeTab, pendingWindow: true } : {}),
+                  }
+                })
               if (tabs.length < state.openedTabLinks.length)
                 setError('Close a tab before opening more browser tabs.')
               if (tabs.length) {
@@ -2373,18 +2503,44 @@ function BrowserContent({
               if (revealInWorkspace) pendingWorkspaceFocus.current = false
               if (target && (target.id !== activeTab || revealInWorkspace)) {
                 if (state.openedLinks?.length) {
+                  const activeOpener = currentTabs.current.find((item) => item.id === activeTab)
                   const additions = state.openedLinks
                     .slice(0, Math.max(0, 100 - currentTabs.current.length))
-                    .map((url) => ({
-                      id: randomUUID(),
-                      url,
-                      title: '',
-                      kind: 'web' as const,
-                      profileId:
-                        browserLinkProfile(url, routingProfiles.current, profileId) ?? profileId,
-                      visitedAt: 0,
-                      previewOf: previewLinks.current ? activeTab : undefined,
-                    }))
+                    .map((url) => {
+                      const nextProfileId =
+                        browserLinkProfile(url, routingProfiles.current, profileId) ?? profileId
+                      const nestUnder =
+                        !previewLinks.current &&
+                        nestedTabsEnabledRef.current &&
+                        activeOpener &&
+                        isNestableBrowserTab(activeOpener) &&
+                        isPrivateBrowserProfile(activeOpener.profileId) ===
+                          isPrivateBrowserProfile(nextProfileId)
+                          ? activeOpener
+                          : undefined
+                      const inheritedGroupName =
+                        nestUnder &&
+                        isGroupableBrowserTabItem(nestUnder) &&
+                        !isPrivateBrowserProfile(nextProfileId)
+                          ? nestUnder.groupName
+                          : undefined
+                      return {
+                        id: randomUUID(),
+                        url,
+                        title: '',
+                        kind: 'web' as const,
+                        profileId: nextProfileId,
+                        visitedAt: 0,
+                        ...(nestUnder ? { parentTabId: nestUnder.id } : {}),
+                        ...(inheritedGroupName
+                          ? {
+                              groupName: inheritedGroupName,
+                              groupColor: nestUnder?.groupColor ?? 'blue',
+                            }
+                          : {}),
+                        previewOf: previewLinks.current ? activeTab : undefined,
+                      }
+                    })
                   setTabs((previous) => [...previous, ...additions])
                 }
                 selectTab(target)
@@ -2409,18 +2565,44 @@ function BrowserContent({
             return
           if (shared && state.openedLinks?.length) {
             const links = state.openedLinks
+            const activeOpener = currentTabs.current.find((item) => item.id === activeTab)
             const additions = links
               .slice(0, Math.max(0, 100 - currentTabs.current.length))
-              .map((target) => ({
-                id: randomUUID(),
-                url: target,
-                title: '',
-                kind: 'web' as const,
-                profileId:
-                  browserLinkProfile(target, routingProfiles.current, profileId) ?? profileId,
-                visitedAt: 0,
-                previewOf: previewLinks.current ? activeTab : undefined,
-              }))
+              .map((target) => {
+                const nextProfileId =
+                  browserLinkProfile(target, routingProfiles.current, profileId) ?? profileId
+                const nestUnder =
+                  !previewLinks.current &&
+                  nestedTabsEnabledRef.current &&
+                  activeOpener &&
+                  isNestableBrowserTab(activeOpener) &&
+                  isPrivateBrowserProfile(activeOpener.profileId) ===
+                    isPrivateBrowserProfile(nextProfileId)
+                    ? activeOpener
+                    : undefined
+                const inheritedGroupName =
+                  nestUnder &&
+                  isGroupableBrowserTabItem(nestUnder) &&
+                  !isPrivateBrowserProfile(nextProfileId)
+                    ? nestUnder.groupName
+                    : undefined
+                return {
+                  id: randomUUID(),
+                  url: target,
+                  title: '',
+                  kind: 'web' as const,
+                  profileId: nextProfileId,
+                  visitedAt: 0,
+                  ...(nestUnder ? { parentTabId: nestUnder.id } : {}),
+                  ...(inheritedGroupName
+                    ? {
+                        groupName: inheritedGroupName,
+                        groupColor: nestUnder?.groupColor ?? 'blue',
+                      }
+                    : {}),
+                  previewOf: previewLinks.current ? activeTab : undefined,
+                }
+              })
             if (additions.length) {
               setTabs((previous) => [...previous, ...additions])
               void showLinkPreview(additions[additions.length - 1])
@@ -2873,7 +3055,9 @@ function BrowserContent({
         [{ ...tab, url: stripOAuthSensitiveParams(tab.url) }, ...previous].slice(0, 20),
       )
     const current = currentTabs.current
-    const remaining = current.filter((item) => item.id !== tab.id)
+    const remaining = reparentBrowserTabsOnClose(current, tab.id).filter(
+      (item) => item.id !== tab.id,
+    )
     const next: BrowserTab[] = remaining.some((item) => !item.detached)
       ? remaining
       : [
@@ -2892,6 +3076,7 @@ function BrowserContent({
     if (activeTabRef.current === tab.id) {
       const replacement =
         next.find((item) => item.id === tab.previewOf && !item.detached) ??
+        next.find((item) => item.id === tab.parentTabId && !item.detached) ??
         next[Math.max(0, Math.min(current.indexOf(tab), next.length - 1))]
       const local = replacement.detached ? next.find((item) => !item.detached) : replacement
       if (local) selectTab(local)
@@ -2907,6 +3092,40 @@ function BrowserContent({
       )
     }
     removeTab(tab)
+  }
+  const closeTabWithChildren = (tab: BrowserTab) => {
+    const descendantIds = collectBrowserTabDescendantIds(currentTabs.current, tab.id)
+    for (let index = descendantIds.length - 1; index >= 0; index -= 1) {
+      const child = currentTabs.current.find((item) => item.id === descendantIds[index])
+      if (child && !child.pinned && !child.detached) closeTab(child)
+    }
+    if (!tab.pinned && !tab.detached) closeTab(tab)
+  }
+  const nestTabUnder = (tabId: string, parentTabId: string) => {
+    setTabs((previous) => nestBrowserTab(previous, tabId, parentTabId))
+    expandTabParent(parentTabId)
+  }
+  const unnestTab = (tabId: string) => {
+    setTabs((previous) => unnestBrowserTab(previous, tabId, 'root'))
+  }
+  const assignTabsToGroup = (
+    ids: ReadonlySet<string>,
+    name: string,
+    color: BrowserTabGroupColor,
+  ) => {
+    setTabs((previous) =>
+      applyBrowserTabGroup(previous, ids, name, color, {
+        includeDescendants: nestedTabsEnabledRef.current,
+      }),
+    )
+  }
+  const ungroupNamedGroup = (name: string) => {
+    const ids = new Set(
+      currentTabs.current
+        .filter((item) => isGroupableBrowserTabItem(item) && item.groupName?.trim() === name)
+        .map((item) => item.id),
+    )
+    if (ids.size) assignTabsToGroup(ids, '', 'blue')
   }
   const duplicateTab = (tab: BrowserTab) => {
     const state =
@@ -3359,8 +3578,9 @@ function BrowserContent({
         .catch((cause) => setError(String(cause)))
   }
   const togglePin = (tab: BrowserTab) => {
-    setTabs((previous) =>
-      previous.map((item) =>
+    setTabs((previous) => {
+      const base = tab.pinned ? previous : detachBrowserTabFromHierarchy(previous, tab.id)
+      return base.map((item) =>
         item.id === tab.id
           ? {
               ...wakeBrowserTab(item),
@@ -3369,8 +3589,8 @@ function BrowserContent({
               previewOf: undefined,
             }
           : item,
-      ),
-    )
+      )
+    })
   }
   const lifecycleRequest = workspaceControl?.lifecycleRequest
   const handledLifecycle = useRef('')
@@ -3467,209 +3687,287 @@ function BrowserContent({
     tabSearch,
     tabStateById,
   )
-  const pinnedTabs = sidebarTabs.filter((tab) => tab.pinned)
-  const tabDensity = preferences.threadDensity ?? 'compact'
-  const tabSections = (['active', 'snoozed', 'settled'] as const)
-    .map((category) => ({
-      category,
-      tabs: sidebarTabs.filter((tab) => !tab.pinned && browserTabCategory(tab, clock) === category),
-      open: category === 'active' || openTabSections[category],
-    }))
-    .filter((section) => section.category === 'active' || section.tabs.length)
-  let bottomTabSectionIndex = 0
-  tabSections.forEach((section, index) => {
-    if (section.open) bottomTabSectionIndex = index + 1
-  })
-  const renderTab = (tab: BrowserTab, target?: BrowserTabTarget) => (
-    <BrowserTabRow
-      key={tab.id}
-      onError={setError}
-      tab={tab}
-      density={tabDensity}
-      singleLine={target ? target.singleLine : false}
-      state={
-        tab.kind === 'web'
-          ? tabStates.find((state) => state.key === nativeKey(tab.id))
-          : remoteTabState(tab, remotePages.pages[tab.id])
-      }
-      memoryKiB={tab.kind === 'web' ? tabMemoryByKey.get(nativeKey(tab.id)) : undefined}
-      {...(shared ? tabStudio(tab) : {})}
-      onMute={
-        browser && tab.kind === 'web'
-          ? () => {
-              const state = tabStates.find((state) => state.key === nativeKey(tab.id))
-              void act(async () => {
-                const result = await browser({
-                  action: 'set-audio-muted',
-                  key: nativeKey(tab.id),
-                  muted: !state?.muted,
-                })
-                if (result?.tabStates) setTabStates(result.tabStates)
-              })
-            }
-          : undefined
-      }
-      active={target ? target.active : !tab.detached && activeTab === tab.id}
-      workspaceType={!!target}
-      disabled={target?.disabled}
-      busy={busy || !!tab.detached || !!target?.disabled}
-      reorder={
-        !busy && tabDragGroup(tab)
-          ? {
-              dragging: draggingTab === tab.id,
-              edge: tabDrop?.id === tab.id ? tabDrop.edge : undefined,
-              onDragStart: (event) => {
-                if (
-                  event.target instanceof Element &&
-                  event.target.closest('button') &&
-                  !event.target.closest('[data-browser-tab-select]')
-                ) {
-                  event.preventDefault()
-                  return
-                }
-                event.dataTransfer.effectAllowed = 'move'
-                event.dataTransfer.setData('application/x-dovo-browser-tab', tab.id)
-                event.dataTransfer.setDragImage(event.currentTarget, 16, 16)
-                setDraggingTab(tab.id)
-              },
-              onDragOver: (event) => {
-                if (!acceptsTabDrop(tab)) {
-                  setTabDrop(null)
-                  return
-                }
-                event.preventDefault()
-                event.dataTransfer.dropEffect = 'move'
-                setTabDrop({ id: tab.id, edge: tabDropEdge(event) })
-              },
-              onDrop: (event) => {
-                event.preventDefault()
-                event.stopPropagation()
-                if (draggingTab && acceptsTabDrop(tab)) {
-                  const sourceId = draggingTab,
-                    edge = tabDropEdge(event)
-                  setTabs((previous) =>
-                    reorderBrowserTabs(previous, sourceId, tab.id, edge, sortByActivity, clock),
-                  )
-                }
-                clearTabDrag()
-              },
-              onDragEnd: clearTabDrag,
-              onMove: (direction) => {
-                const group = recentBrowserTabs(tabs, false).filter(
-                  (item) => tabDragGroup(item) === tabDragGroup(tab),
-                )
-                const target = group[group.indexOf(tab) + (direction === 'previous' ? -1 : 1)]
-                if (target)
-                  setTabs((previous) =>
-                    reorderBrowserTabs(
-                      previous,
-                      tab.id,
-                      target.id,
-                      direction === 'previous' ? 'before' : 'after',
-                      sortByActivity,
-                      clock,
-                    ),
-                  )
-              },
-            }
-          : undefined
-      }
-      windows={browserWindows}
-      onMenuOpen={loadBrowserWindows}
-      onKeepAwake={
-        browser && shared && tab.kind === 'web' && /^https?:\/\//i.test(tab.url)
-          ? () =>
-              setTabs((previous) =>
-                previous.map((item) =>
-                  item.id === tab.id
-                    ? {
-                        ...wakeBrowserTab(item),
-                        previewOf: undefined,
-                        keepAwake: !(
-                          browserTabCategory(item) === 'active' && browserTabKeepsAwake(item)
-                        ),
-                      }
-                    : item,
-                ),
-              )
-          : undefined
-      }
-      onSelect={() => {
-        selectTab(tab)
-        if (target && !tab.detached && !paneVisible) workspaceControl?.onSelect(tab.id)
-      }}
-      onPin={() => togglePin(tab)}
-      onHome={
-        tab.pinned && tab.homeUrl
-          ? () => {
-              returnHome(tab)
-              if (target && !tab.detached && !paneVisible) workspaceControl?.onSelect(tab.id)
-            }
-          : undefined
-      }
-      onEditHome={tab.pinned ? () => editHome(tab) : undefined}
-      onSettle={() => moveTab(tab, undefined, target ? paneVisible : true)}
-      onSnooze={() => moveTab(tab, tomorrowBrowserTabWake(), target ? paneVisible : true)}
-      onCustomSnooze={() => setSnoozingTab(tab)}
-      onClose={() => closeTab(tab)}
-      onDuplicate={() => duplicateTab(tab)}
-      onCloseOthers={
-        tabs.some(
-          (item) =>
-            item.id !== tab.id &&
-            !item.pinned &&
-            !item.detached &&
-            browserTabCategory(item) === 'active',
-        )
-          ? () => closeOtherTabs(tab)
-          : undefined
-      }
-      onCloseToRight={
-        !tab.pinned && browserTabCategory(tab) === 'active'
-          ? () => closeTabsToRight(tab)
-          : undefined
-      }
-      onReopenClosed={recentlyClosedTabs.length ? reopenClosedTab : undefined}
-      onMove={
-        browser && shared
-          ? (targetWindowId, pageOnly) =>
-              void act(async () => {
-                if (
-                  tab.pinned &&
-                  targetWindowId === undefined &&
-                  currentTabs.current.length >= 100 &&
-                  !currentTabs.current.some((item) => item.id !== tab.id && !item.detached)
-                )
-                  throw new Error('Close a tab before detaching the last page.')
-                const key = nativeKey(tab.id)
-                const result = await browser({
-                  action: 'move-tab',
-                  key,
-                  tab: { ...tab, title: tab.title.slice(0, 4096) },
-                  targetWindowId,
-                  ...(pageOnly ? { pageOnly: true } : {}),
-                })
-                if (result?.detachedTabs?.includes(key)) {
-                  const next = currentTabs.current.map((item) =>
-                    item.id === tab.id ? { ...item, detached: key } : item,
-                  )
-                  let fallback = next.find((item) => !item.detached)
-                  if (!fallback) {
-                    fallback = { ...emptyBrowserTab, id: randomUUID() }
-                    next.push(fallback)
-                  }
-                  currentTabs.current = next
-                  setTabs(next)
-                  if (activeTabRef.current === tab.id) selectTab(fallback)
-                } else {
-                  nativeTabKeys.delete(`${scope}:${tab.id}`)
-                  removeTab(tab, false)
-                }
-              })
-          : undefined
-      }
-    />
+  const browserSectionsConfig = normalizeBrowserOverviewSections(
+    preferences.browserOverviewSections,
   )
+  const tabDensity = preferences.threadDensity ?? 'compact'
+  const tabSectionGroups = groupBrowserOverviewItems(sidebarTabs, browserSectionsConfig, (tab) => ({
+    kind: browserOverviewItemKind(tab),
+    status: browserTabCategory(tab, clock),
+    pinned: !!tab.pinned,
+  }))
+  const pinnedSection = tabSectionGroups.find((group) => group.isPinnedSection)
+  const nonPinnedSections = tabSectionGroups.filter((group) => !group.isPinnedSection)
+  const isDeferredSection = (group: (typeof nonPinnedSections)[number]) =>
+    group.status === 'snoozed' || group.status === 'settled'
+  const firstDeferredIndex = nonPinnedSections.findIndex(isDeferredSection)
+  const anchorDeferredAtBottom =
+    firstDeferredIndex > 0 && nonPinnedSections.slice(firstDeferredIndex).every(isDeferredSection)
+  const existingTabGroups = listBrowserTabGroups(tabs)
+  const renderTab = (
+    tab: BrowserTab,
+    target?: BrowserTabTarget,
+    pinnedRow = false,
+    treeRow?: BrowserTabTreeRow<BrowserTab>,
+  ) => {
+    const nestDepth = target?.nestDepth ?? treeRow?.depth ?? 0
+    const hasChildren = target?.hasChildren ?? treeRow?.hasChildren ?? false
+    const childCount = target?.childCount ?? treeRow?.childCount ?? 0
+    const childrenCollapsed = target?.childrenCollapsed ?? treeRow?.collapsed ?? false
+    const onToggleChildren =
+      target?.onToggleChildren ??
+      (treeRow?.hasChildren ? () => toggleTabChildrenCollapsed(tab.id) : undefined)
+    const nestTargets =
+      nestedTabsEnabled && isNestableBrowserTab(tab)
+        ? tabs
+            .filter(
+              (candidate) =>
+                candidate.id !== tab.id &&
+                candidate.id !== tab.parentTabId &&
+                canNestBrowserTabUnder(tabs, tab.id, candidate.id),
+            )
+            .slice(0, 20)
+            .map((candidate) => ({
+              id: candidate.id,
+              title:
+                (candidate.kind === 'web'
+                  ? tabStates.find((item) => item.key === nativeKey(candidate.id))?.title
+                  : undefined) ||
+                candidate.title ||
+                candidate.url.replace(/^https?:\/\//, '') ||
+                'New tab',
+            }))
+        : undefined
+    return (
+      <BrowserTabRow
+        key={tab.id}
+        onError={setError}
+        tab={tab}
+        density={tabDensity}
+        singleLine={target ? target.singleLine : false}
+        pinnedRow={pinnedRow}
+        nestDepth={nestDepth}
+        hasChildren={hasChildren}
+        childCount={childCount}
+        childrenCollapsed={childrenCollapsed}
+        onToggleChildren={onToggleChildren}
+        nestedTabsEnabled={nestedTabsEnabled}
+        onNewNestedTab={
+          nestedTabsEnabled && isNestableBrowserTab(tab)
+            ? () =>
+                void newTab('', tab.kind, tab.profileId, tab.runtimeId, '', undefined, undefined, {
+                  parentTabId: tab.id,
+                })
+            : undefined
+        }
+        onNestUnder={nestedTabsEnabled ? (parentId) => nestTabUnder(tab.id, parentId) : undefined}
+        onUnnest={nestedTabsEnabled && tab.parentTabId ? () => unnestTab(tab.id) : undefined}
+        onCloseWithChildren={hasChildren ? () => closeTabWithChildren(tab) : undefined}
+        nestTargets={nestTargets}
+        tabGroupsEnabled={tabGroupsEnabled}
+        existingGroups={existingTabGroups}
+        onAssignGroup={
+          tabGroupsEnabled && isGroupableBrowserTabItem(tab)
+            ? (name, color) => assignTabsToGroup(new Set([tab.id]), name, color)
+            : undefined
+        }
+        onUngroupTab={
+          tabGroupsEnabled && tab.groupName
+            ? () => assignTabsToGroup(new Set([tab.id]), '', 'blue')
+            : undefined
+        }
+        onManageGroups={
+          shared && tabGroupsEnabled
+            ? () => {
+                setGroupsInitialName(tab.groupName)
+                setGroupsOpen(true)
+              }
+            : undefined
+        }
+        state={
+          tab.kind === 'web'
+            ? tabStates.find((state) => state.key === nativeKey(tab.id))
+            : remoteTabState(tab, remotePages.pages[tab.id])
+        }
+        memoryKiB={tab.kind === 'web' ? tabMemoryByKey.get(nativeKey(tab.id)) : undefined}
+        {...(shared ? tabStudio(tab) : {})}
+        onMute={
+          browser && tab.kind === 'web'
+            ? () => {
+                const state = tabStates.find((state) => state.key === nativeKey(tab.id))
+                void act(async () => {
+                  const result = await browser({
+                    action: 'set-audio-muted',
+                    key: nativeKey(tab.id),
+                    muted: !state?.muted,
+                  })
+                  if (result?.tabStates) setTabStates(result.tabStates)
+                })
+              }
+            : undefined
+        }
+        active={target ? target.active : !tab.detached && activeTab === tab.id}
+        workspaceType={!!target}
+        disabled={target?.disabled}
+        busy={busy || !!tab.detached || !!target?.disabled}
+        reorder={
+          !busy && tabDragGroup(tab)
+            ? {
+                dragging: draggingTab === tab.id,
+                edge: tabDrop?.id === tab.id ? tabDrop.edge : undefined,
+                onDragStart: (event) => {
+                  if (
+                    event.target instanceof Element &&
+                    event.target.closest('button') &&
+                    !event.target.closest('[data-browser-tab-select]')
+                  ) {
+                    event.preventDefault()
+                    return
+                  }
+                  event.dataTransfer.effectAllowed = 'move'
+                  event.dataTransfer.setData('application/x-dovo-browser-tab', tab.id)
+                  event.dataTransfer.setDragImage(event.currentTarget, 16, 16)
+                  setDraggingTab(tab.id)
+                },
+                onDragOver: (event) => {
+                  if (!acceptsTabDrop(tab)) {
+                    setTabDrop(null)
+                    return
+                  }
+                  event.preventDefault()
+                  event.dataTransfer.dropEffect = 'move'
+                  setTabDrop({ id: tab.id, edge: tabDropEdge(event) })
+                },
+                onDrop: (event) => {
+                  event.preventDefault()
+                  event.stopPropagation()
+                  if (draggingTab && acceptsTabDrop(tab)) {
+                    const sourceId = draggingTab,
+                      edge = tabDropEdge(event)
+                    setTabs((previous) =>
+                      reorderBrowserTabs(previous, sourceId, tab.id, edge, sortByActivity, clock),
+                    )
+                  }
+                  clearTabDrag()
+                },
+                onDragEnd: clearTabDrag,
+                onMove: (direction) => {
+                  const group = recentBrowserTabs(tabs, false).filter(
+                    (item) => tabDragGroup(item) === tabDragGroup(tab),
+                  )
+                  const target = group[group.indexOf(tab) + (direction === 'previous' ? -1 : 1)]
+                  if (target)
+                    setTabs((previous) =>
+                      reorderBrowserTabs(
+                        previous,
+                        tab.id,
+                        target.id,
+                        direction === 'previous' ? 'before' : 'after',
+                        sortByActivity,
+                        clock,
+                      ),
+                    )
+                },
+              }
+            : undefined
+        }
+        windows={browserWindows}
+        onMenuOpen={loadBrowserWindows}
+        onKeepAwake={
+          browser && shared && tab.kind === 'web' && /^https?:\/\//i.test(tab.url)
+            ? () =>
+                setTabs((previous) =>
+                  previous.map((item) =>
+                    item.id === tab.id
+                      ? {
+                          ...wakeBrowserTab(item),
+                          previewOf: undefined,
+                          keepAwake: !(
+                            browserTabCategory(item) === 'active' && browserTabKeepsAwake(item)
+                          ),
+                        }
+                      : item,
+                  ),
+                )
+            : undefined
+        }
+        onSelect={() => {
+          selectTab(tab)
+          if (target && !tab.detached && !paneVisible) workspaceControl?.onSelect(tab.id)
+        }}
+        onPin={() => togglePin(tab)}
+        onHome={
+          tab.pinned && tab.homeUrl
+            ? () => {
+                returnHome(tab)
+                if (target && !tab.detached && !paneVisible) workspaceControl?.onSelect(tab.id)
+              }
+            : undefined
+        }
+        onEditHome={tab.pinned ? () => editHome(tab) : undefined}
+        onSettle={() => moveTab(tab, undefined, target ? paneVisible : true)}
+        onSnooze={() => moveTab(tab, tomorrowBrowserTabWake(), target ? paneVisible : true)}
+        onCustomSnooze={() => setSnoozingTab(tab)}
+        onClose={() => closeTab(tab)}
+        onDuplicate={() => duplicateTab(tab)}
+        onCloseOthers={
+          tabs.some(
+            (item) =>
+              item.id !== tab.id &&
+              !item.pinned &&
+              !item.detached &&
+              browserTabCategory(item) === 'active',
+          )
+            ? () => closeOtherTabs(tab)
+            : undefined
+        }
+        onCloseToRight={
+          !tab.pinned && browserTabCategory(tab) === 'active'
+            ? () => closeTabsToRight(tab)
+            : undefined
+        }
+        onReopenClosed={recentlyClosedTabs.length ? reopenClosedTab : undefined}
+        onMove={
+          browser && shared
+            ? (targetWindowId, pageOnly) =>
+                void act(async () => {
+                  if (
+                    tab.pinned &&
+                    targetWindowId === undefined &&
+                    currentTabs.current.length >= 100 &&
+                    !currentTabs.current.some((item) => item.id !== tab.id && !item.detached)
+                  )
+                    throw new Error('Close a tab before detaching the last page.')
+                  const key = nativeKey(tab.id)
+                  const result = await browser({
+                    action: 'move-tab',
+                    key,
+                    tab: { ...tab, title: tab.title.slice(0, 4096) },
+                    targetWindowId,
+                    ...(pageOnly ? { pageOnly: true } : {}),
+                  })
+                  if (result?.detachedTabs?.includes(key)) {
+                    const next = currentTabs.current.map((item) =>
+                      item.id === tab.id ? { ...item, detached: key } : item,
+                    )
+                    let fallback = next.find((item) => !item.detached)
+                    if (!fallback) {
+                      fallback = { ...emptyBrowserTab, id: randomUUID() }
+                      next.push(fallback)
+                    }
+                    currentTabs.current = next
+                    setTabs(next)
+                    if (activeTabRef.current === tab.id) selectTab(fallback)
+                  } else {
+                    nativeTabKeys.delete(`${scope}:${tab.id}`)
+                    removeTab(tab, false)
+                  }
+                })
+            : undefined
+        }
+      />
+    )
+  }
   const newTabMenu = !browserPageOnly && (
     <div className="ml-auto flex shrink-0 items-center gap-0">
       <IconButton
@@ -4388,18 +4686,59 @@ function BrowserContent({
                       into order.
                     </p>
                   </div>
-                  <Popover.Close asChild>
-                    <Button
-                      type="button"
-                      className="h-8 w-full justify-start gap-2 rounded-[var(--radius-inner)] px-2 text-xs font-medium text-ink-primary hover:bg-control-hover"
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => setGroupsOpen(true)}
-                    >
-                      <Layers size={14} className="shrink-0 text-ink-secondary" />
-                      Organize tabs
-                    </Button>
-                  </Popover.Close>
+                  <div className="space-y-2 border-t border-border-hairline pt-2.5">
+                    <div className="flex items-center justify-between gap-2 text-xs font-medium text-ink-primary">
+                      <span>{uiText('Nested tabs')}</span>
+                      <Toggle
+                        label={uiText('Nested tabs')}
+                        checked={nestedTabsEnabled}
+                        onChange={(checked) =>
+                          updateAppPreferences({ browserNestedTabsEnabled: checked })
+                        }
+                      />
+                    </div>
+                    <div className="flex items-center justify-between gap-2 text-xs font-medium text-ink-primary">
+                      <span>{uiText('Tab groups')}</span>
+                      <Toggle
+                        label={uiText('Tab groups')}
+                        checked={tabGroupsEnabled}
+                        onChange={(checked) =>
+                          updateAppPreferences({ browserTabGroupsEnabled: checked })
+                        }
+                      />
+                    </div>
+                  </div>
+                  {tabGroupsEnabled && (
+                    <Popover.Close asChild>
+                      <Button
+                        type="button"
+                        className="h-8 w-full justify-start gap-2 rounded-[var(--radius-inner)] px-2 text-xs font-medium text-ink-primary hover:bg-control-hover"
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => {
+                          setGroupsInitialName(undefined)
+                          setGroupsOpen(true)
+                        }}
+                      >
+                        <Layers size={14} className="shrink-0 text-ink-secondary" />
+                        Organize tabs
+                      </Button>
+                    </Popover.Close>
+                  )}
+                  {standalone && (
+                    <Popover.Close asChild>
+                      <Button
+                        type="button"
+                        className="h-8 w-full justify-start gap-2 rounded-[var(--radius-inner)] px-2 text-xs font-medium text-ink-primary hover:bg-control-hover"
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => setSectionsOpen(true)}
+                      >
+                        <ArrowUpDown size={14} className="shrink-0 text-ink-secondary" />
+                        {uiText('Organize sections')}
+                      </Button>
+                    </Popover.Close>
+                  )}
                 </>
               )}
             </div>
@@ -5551,13 +5890,36 @@ function BrowserContent({
               onReturnToOpener: () => void dismissPreviewTab(selectedTab, previewBackground?.tabId),
               onPromote: () =>
                 setTabs((previous) =>
-                  previous.map((tab) =>
-                    tab.id === activeTab
-                      ? browserPageOnly
-                        ? { ...tab, pendingWindow: true }
-                        : { ...tab, previewOf: undefined }
-                      : tab,
-                  ),
+                  previous.map((tab) => {
+                    if (tab.id !== activeTab) return tab
+                    if (browserPageOnly) return { ...tab, pendingWindow: true }
+                    const opener = nestedTabsEnabledRef.current
+                      ? previous.find((item) => item.id === tab.previewOf)
+                      : undefined
+                    const canNest =
+                      !!opener &&
+                      isNestableBrowserTab(opener) &&
+                      isPrivateBrowserProfile(opener.profileId) ===
+                        isPrivateBrowserProfile(tab.profileId)
+                    const inheritedGroupName =
+                      canNest &&
+                      opener &&
+                      isGroupableBrowserTabItem(opener) &&
+                      !isPrivateBrowserProfile(tab.profileId)
+                        ? opener.groupName
+                        : undefined
+                    return {
+                      ...tab,
+                      previewOf: undefined,
+                      ...(canNest && opener ? { parentTabId: opener.id } : {}),
+                      ...(inheritedGroupName
+                        ? {
+                            groupName: inheritedGroupName,
+                            groupColor: opener?.groupColor ?? 'blue',
+                          }
+                        : {}),
+                    }
+                  }),
                 ),
             }
           : undefined
@@ -5594,6 +5956,7 @@ function BrowserContent({
                   </Button>
                   {newTabMenu}
                   <div className="studio-thread-toolbar flex shrink-0 items-center gap-0.5 [&_button]:size-7 [&_button]:text-muted-foreground [&_button:hover]:text-foreground">
+                    <BrowserSectionsDialog open={sectionsOpen} onOpenChange={setSectionsOpen} />
                     <DensityMenu label={uiText('Tab density')} />
                     <WorkspaceRowLayoutSettings
                       initialKind="website"
@@ -5616,62 +5979,75 @@ function BrowserContent({
                 )}
               </div>
               <div className="studio-sidebar-list flex min-h-0 flex-1 flex-col overflow-y-auto px-1.5">
-                {tabSections.map(({ category, tabs: groupTabs, open }, index) => {
+                {!!pinnedSection?.items.length && (
+                  <section
+                    aria-label="Pinned browser tabs"
+                    className="studio-browser-pins shrink-0 pt-1"
+                  >
+                    <div className="studio-browser-group-heading">
+                      <Pin size={11} aria-hidden="true" />
+                      <span>{uiText('Pinned')}</span>
+                      <span className="studio-browser-group-count">
+                        {pinnedSection.items.length}
+                      </span>
+                    </div>
+                    <div className="studio-browser-pin-card">
+                      <div className="studio-browser-pin-grid">
+                        {pinnedSection.items.map((tab) => renderTab(tab))}
+                      </div>
+                    </div>
+                  </section>
+                )}
+                {nonPinnedSections.map((group, index) => {
+                  const defaultOpen = !isDeferredSection(group)
+                  const open = openTabSections[group.id] ?? defaultOpen
+                  const useGroups =
+                    tabGroupsEnabled && (group.status === 'active' || group.status === 'all')
+                  const renderRow = (row: BrowserTabTreeRow<BrowserTab>) =>
+                    renderTab(
+                      row.tab,
+                      undefined,
+                      !browserSectionsConfig.pinAllOnTop && !!row.tab.pinned,
+                      row,
+                    )
                   return (
                     <BrowserTabGroup
-                      key={category}
-                      category={category}
-                      count={groupTabs.length}
+                      key={group.id}
+                      sectionId={group.id}
+                      label={uiText(group.name)}
+                      status={group.status}
+                      count={group.items.length}
                       open={open}
-                      bottom={index === bottomTabSectionIndex}
-                      onToggle={() => {
-                        if (category === 'active') return
+                      bottom={anchorDeferredAtBottom && index === firstDeferredIndex}
+                      onToggle={() =>
                         setOpenTabSections((previous) => ({
                           ...previous,
-                          [category]: !previous[category],
+                          [group.id]: !(previous[group.id] ?? defaultOpen),
                         }))
-                      }}
+                      }
                     >
-                      {category === 'active' ? (
-                        <>
-                          {!!pinnedTabs.length && (
-                            <section
-                              aria-label="Pinned browser tabs"
-                              className="studio-browser-pins"
-                            >
-                              <div className="studio-browser-group-heading">
-                                <Pin size={11} aria-hidden="true" />
-                                <span>Pinned</span>
-                                <span className="studio-browser-group-count">
-                                  {pinnedTabs.length}
-                                </span>
-                              </div>
-                              <div className="studio-browser-pin-card">
-                                <div className="studio-browser-pin-grid">
-                                  {pinnedTabs.map((tab) => renderTab(tab))}
-                                </div>
-                              </div>
-                            </section>
-                          )}
-                          {!!groupTabs.length && (
-                            <>
-                              <div className="studio-browser-group-heading">
-                                <span>Tabs</span>
-                                <span className="studio-browser-group-count">
-                                  {groupTabs.length}
-                                </span>
-                              </div>
-                              <div className="studio-browser-section-card">
-                                <GroupedTabs tabs={groupTabs} render={(tab) => renderTab(tab)} />
-                              </div>
-                            </>
-                          )}
-                        </>
-                      ) : (
-                        <div className="studio-browser-section-card">
-                          {groupTabs.map((tab) => renderTab(tab))}
-                        </div>
-                      )}
+                      <div className="studio-browser-section-card">
+                        <GroupedTabs
+                          tabs={group.items}
+                          tabGroupsEnabled={useGroups}
+                          nestedTabsEnabled={nestedTabsEnabled}
+                          collapsedGroups={collapsedTabGroups}
+                          onToggleGroup={toggleTabGroupCollapsed}
+                          onUngroup={ungroupNamedGroup}
+                          onOrganizeGroup={
+                            shared
+                              ? (name) => {
+                                  setGroupsInitialName(name)
+                                  setGroupsOpen(true)
+                                }
+                              : undefined
+                          }
+                          collapsedTabs={collapsedTabIds}
+                          expandAll={tabSearch.trim().length > 0}
+                          revealTabId={activeTab}
+                          render={renderRow}
+                        />
+                      </div>
                     </BrowserTabGroup>
                   )
                 })}
@@ -5703,27 +6079,12 @@ function BrowserContent({
         <BrowserGroups
           tabs={tabs}
           active={activeTab}
-          onClose={() => setGroupsOpen(false)}
-          onApply={(ids, name, color) =>
-            setTabs((previous) =>
-              previous.map((tab) => {
-                if (
-                  ids.has(tab.id) &&
-                  !tab.pinned &&
-                  !tab.previewOf &&
-                  !tab.detached &&
-                  !isPrivateBrowserProfile(tab.profileId)
-                )
-                  return {
-                    ...tab,
-                    groupName: name || undefined,
-                    groupColor: name ? color : undefined,
-                  }
-                if (name && tab.groupName === name) return { ...tab, groupColor: color }
-                return tab
-              }),
-            )
-          }
+          initialGroupName={groupsInitialName}
+          onClose={() => {
+            setGroupsOpen(false)
+            setGroupsInitialName(undefined)
+          }}
+          onApply={(ids, name, color) => assignTabsToGroup(ids, name, color)}
         />
       )}
       {browser &&

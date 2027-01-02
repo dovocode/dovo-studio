@@ -1,5 +1,6 @@
 import {
   browserTabCategory,
+  isCaptain,
   isPrivateBrowserProfile,
   isSnoozed,
   runtimeComputerName,
@@ -14,6 +15,8 @@ import {
   type Task,
   type TerminalInfo,
   type Repository,
+  type UnifiedSectionItemKind,
+  type UnifiedWorkspaceItemStatus,
 } from '@dovo/protocol'
 import { browserTabThreadContext, type BrowserTab } from '../browser/browser-state'
 
@@ -81,6 +84,28 @@ export const terminalHref = (runtimeId: string, terminalId: string) => ({
   pathname: '/terminal/[runtimeId]/[terminalId]' as const,
   params: { runtimeId, terminalId },
 })
+
+export function workspaceItemUnifiedKind(item: WorkspaceItem): UnifiedSectionItemKind {
+  if (item.kind === 'thread') return isCaptain(item.task) ? 'captain' : 'thread'
+  return item.kind
+}
+
+export function workspaceItemUnifiedStatus(item: WorkspaceItem): UnifiedWorkspaceItemStatus {
+  if (item.section === 'settled') return 'settled'
+  if (item.section === 'snoozed') return 'snoozed'
+  if (item.kind === 'thread') {
+    if (item.needsInput || item.task.waitingForFeedback || item.task.status === 'failed') {
+      return 'needs-input'
+    }
+    return taskIsWorking(item.task) ? 'working' : 'active'
+  }
+  if (item.kind === 'terminal') {
+    if (item.section === 'needs-input' || item.section === 'waiting') return 'needs-input'
+    if (item.section === 'working') return 'working'
+    return 'active'
+  }
+  return 'active'
+}
 
 /** Scope, rather than the presence of a PTY, separates standalone shells from thread tools. */
 export function workspaceItems(

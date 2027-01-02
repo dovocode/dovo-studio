@@ -2,6 +2,7 @@ import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-lan
 import { useRef, useState } from 'react'
 import { Alert } from 'react-native'
 import {
+  isNestableBrowserTab,
   terminalViewChange,
   responses,
   type TerminalInfo,
@@ -12,7 +13,16 @@ import { useSelectedRuntime } from '../runtime/connection/selector'
 import { useTaskLifecycle, chooseSnoozeDuration } from '../tasks/detail/use-task-lifecycle'
 import { useCopyThreadStudioId } from '../tasks/detail/copy-thread-studio-id'
 import { useBrowserWorkspace } from '../browser/browser-workspace'
-import { moveBrowserTab, togglePinnedTab, visitTab } from '../browser/browser-state'
+import {
+  moveBrowserTab,
+  openNestedTabInState,
+  togglePinnedTab,
+  ungroupBrowserTabs,
+  unnestBrowserTabInState,
+  visitTab,
+} from '../browser/browser-state'
+import { useMobilePreferences } from '../runtime/preferences/app-preferences'
+import { useNavigation } from '../shell/navigation'
 import { randomUUID } from 'expo-crypto'
 import { Sheet } from '../ui/layout/sheet'
 import { Action } from '../ui/controls/action'
@@ -189,12 +199,17 @@ function StandaloneActions({
   onClose: () => void
 }) {
   const uiText = useInterfaceText()
+  const preferences = useMobilePreferences()
+  const browser = useBrowserWorkspace()
+  const { navigate } = useNavigation()
 
   const { disabled, change: update, toggleRead, unread } = useStandaloneActions(item)
   const change = (action: 'pin' | 'settle' | 'wake', until?: string) => {
     update(action, until)
     onClose()
   }
+  const nestedTabsEnabled = preferences.browserNestedTabsEnabled !== false
+  const tabGroupsEnabled = preferences.browserTabGroupsEnabled !== false
   return (
     <Sheet size="half" title={item.title} onClose={onClose}>
       <Text>
@@ -217,6 +232,40 @@ function StandaloneActions({
         disabled={disabled}
         onPress={() => change('pin')}
       />
+      {item.kind === 'browser' && nestedTabsEnabled && isNestableBrowserTab(item.tab) && (
+        <Action
+          secondary
+          label={uiText('New nested tab')}
+          disabled={disabled}
+          onPress={() => {
+            browser.change((state) => openNestedTabInState(state, item.tab.id, randomUUID()))
+            onClose()
+            navigate('browser')
+          }}
+        />
+      )}
+      {item.kind === 'browser' && nestedTabsEnabled && item.tab.parentTabId && (
+        <Action
+          secondary
+          label={uiText('Move to top level')}
+          disabled={disabled}
+          onPress={() => {
+            browser.change((state) => unnestBrowserTabInState(state, item.tab.id))
+            onClose()
+          }}
+        />
+      )}
+      {item.kind === 'browser' && tabGroupsEnabled && item.tab.groupName && (
+        <Action
+          secondary
+          label={uiText('Remove from group')}
+          disabled={disabled}
+          onPress={() => {
+            browser.change((state) => ungroupBrowserTabs(state, new Set([item.tab.id])).state)
+            onClose()
+          }}
+        />
+      )}
       <Action
         secondary
         label={item.section === 'settled' ? uiText('Restore') : uiText('Settle')}

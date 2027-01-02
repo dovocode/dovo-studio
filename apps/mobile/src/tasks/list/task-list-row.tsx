@@ -10,6 +10,7 @@ import { harnessNames } from '../creation/harness-choices'
 import {
   hasUnreadTaskActivity,
   forgePullTarget,
+  isCaptain,
   pullRepositoryIdentity,
   pullStackLabel,
   taskPullLinks,
@@ -25,6 +26,7 @@ import {
   CircleDashed,
   CircleStop,
   CircleX,
+  Compass,
   AlarmClock,
   CloudOff,
   FilePenLine,
@@ -53,6 +55,7 @@ import {
   type RuntimeTask,
 } from '@dovo/protocol'
 import { PullRequestIcon, usePullRequestColor } from '../../ui/content/pull-request-icon'
+import { ActiveNestedSubagents } from './active-nested-subagents'
 import { DeviceLabel } from './device-label'
 import { TaskRowMenu } from './task-row-menu'
 import { Sheet, type SheetHandle } from '../../ui/layout/sheet'
@@ -129,12 +132,16 @@ function TaskListRowView({
   cardPosition,
   borderless = false,
   showTypeIndicator = false,
+  showPinBadge = false,
   hideProject = false,
+  showActiveSubagents = true,
 }: {
   /** Which computer ran a task is noise when only one computer is saved. */
   showDevice?: boolean
   showTypeIndicator?: boolean
+  showPinBadge?: boolean
   hideProject?: boolean
+  showActiveSubagents?: boolean
   density: MobilePreferences['threadDensity']
   cardPosition?: 'single' | 'first' | 'middle' | 'last'
   borderless?: boolean
@@ -525,6 +532,13 @@ function TaskListRowView({
       </Text>
     </View>
   )
+  const pinBadge =
+    showPinBadge && task.pinned ? (
+      <Pin size={11} color={colors.muted} accessibilityLabel={uiText('Pinned')} />
+    ) : null
+  const captainBadge = isCaptain(task) ? (
+    <Compass size={12} color={colors.accent} accessibilityLabel={uiText('Captain')} />
+  ) : null
   const titleText = (
     <Text
       numberOfLines={1}
@@ -540,7 +554,16 @@ function TaskListRowView({
       {task.title}
     </Text>
   )
-  const title = titleText
+  const title =
+    captainBadge || pinBadge ? (
+      <>
+        {pinBadge}
+        {captainBadge}
+        {titleText}
+      </>
+    ) : (
+      titleText
+    )
 
   const statusIndicator = (StatusIcon || !!age) && (
     <View
@@ -588,7 +611,11 @@ function TaskListRowView({
       text: task.title,
       dimmed: !selected && !current && !unread,
       bold: unread,
-      icon: task.pinned && <Pin size={12} color={colors.muted} />,
+      icon: isCaptain(task) ? (
+        <Compass size={12} color={colors.accent} />
+      ) : task.pinned ? (
+        <Pin size={12} color={colors.muted} />
+      ) : undefined,
     },
     status: {
       text: statusLabel,
@@ -900,7 +927,7 @@ function TaskListRowView({
                 }}
               >
                 {title}
-                {task.pinned && <Pin size={11} color={colors.muted} />}
+                {!showPinBadge && task.pinned && <Pin size={11} color={colors.muted} />}
                 {!car && pulls.length > 0 ? (
                   <View
                     ref={pullAnchorElement}
@@ -1054,6 +1081,9 @@ function TaskListRowView({
         </Pressable>
         {pullShortcut}
       </View>
+      {showActiveSubagents && !car && !task.bot && thread && (
+        <ActiveNestedSubagents thread={thread} disabled={disabled || selectionActive} />
+      )}
       {(actions.error || pullError) && (
         <Text accessibilityRole="alert" style={[styles.error, { paddingBottom: 8 }]}>
           {actions.error || pullError}

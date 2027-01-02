@@ -21,9 +21,10 @@ import {
 } from '@dovo/studio-ui'
 import { useWorkspaceRowLayout } from '@dovo/studio-core/preferences'
 import { RuntimeIcon } from '@dovo/studio-ui/runtime-icon'
-import type { Repository, RuntimeSnapshot } from '@dovo/protocol'
+import { activeNestedSubagents, type Repository, type RuntimeSnapshot } from '@dovo/protocol'
 import type { BrowserTabTarget } from '../browser/browser-pane'
 import { TaskContextMenu } from '../detail/task-context-menu'
+import { ActiveNestedSubagents } from '../list/active-nested-subagents'
 import { TaskRow } from '../list/task-row'
 import type { TaskOwner } from '../list/task-collection'
 import type { NestedThread } from '../list/thread-tree'
@@ -60,6 +61,7 @@ function RowFrame({
   title,
   selected,
   children,
+  below,
   actions,
   compact = false,
   pinnedPage = false,
@@ -69,24 +71,25 @@ function RowFrame({
   title: string
   selected: boolean
   children: ReactNode
+  below?: ReactNode
   actions: WorkspaceResourceMenuProps
   compact?: boolean
   pinnedPage?: boolean
   contextMenu?: (row: ReactNode, lifecycle: ReactNode) => ReactNode
 }) {
   const menus = useWorkspaceResourceActions(actions)
-  const row = (
+  const primary = (
     <div
-      role="group"
-      aria-label={`${kind}: ${title}`}
-      data-workspace-kind={kind.toLowerCase()}
       data-compact={compact || undefined}
-      data-pinned-page={pinnedPage || undefined}
       data-highlighted={selected || undefined}
       className={cn(
         'studio-workspace-row group/workspace relative min-w-0',
         !pinnedPage &&
+          !below &&
           'mb-[2px] [@media(hover:none)]:[&_.studio-thread-row-two-line_.studio-thread-card-title]:pr-20',
+        !pinnedPage &&
+          !!below &&
+          '[@media(hover:none)]:[&_.studio-thread-row-two-line_.studio-thread-card-title]:pr-20',
       )}
     >
       <div
@@ -112,7 +115,19 @@ function RowFrame({
   )
   return (
     <>
-      {contextMenu ? contextMenu(row, menus.context) : row}
+      <div
+        role="group"
+        aria-label={`${kind}: ${title}`}
+        data-workspace-kind={kind.toLowerCase()}
+        data-workspace-pinned={actions.pinned ? 'true' : undefined}
+        data-compact={compact || undefined}
+        data-pinned-page={pinnedPage || undefined}
+        data-highlighted={selected || undefined}
+        className="min-w-0"
+      >
+        {contextMenu ? contextMenu(primary, menus.context) : primary}
+        {below}
+      </div>
       {menus.dialog}
     </>
   )
@@ -151,11 +166,13 @@ export const WorkspaceThreadRow = memo(function WorkspaceThreadRow({
   selected,
   disabled,
   pinned,
+  showPinBadge = false,
   settled,
   snoozedUntil,
   actionDisabled,
   settleDisabled,
   thread,
+  selectedThreadKey,
   density = 'compact',
   hideProject = false,
   showComputer = true,
@@ -169,6 +186,7 @@ export const WorkspaceThreadRow = memo(function WorkspaceThreadRow({
   selected: boolean
   disabled: boolean
   pinned: boolean
+  showPinBadge?: boolean
   settled: boolean
   snoozedUntil?: string
   actionDisabled: boolean
@@ -178,6 +196,7 @@ export const WorkspaceThreadRow = memo(function WorkspaceThreadRow({
   needsInput: boolean
   terminals: number
   thread?: NestedThread
+  selectedThreadKey?: string
 }) {
   const uiText = useInterfaceText()
   const settleHint = settleDisabled
@@ -220,6 +239,10 @@ export const WorkspaceThreadRow = memo(function WorkspaceThreadRow({
     [commands, rowKey],
   )
   const compact = task.archived || !!task.archivedAt
+  const hasActiveSubagents = useMemo(
+    () => !task.bot && activeNestedSubagents(thread).length > 0,
+    [task.bot, thread],
+  )
   return (
     <RowFrame
       kind="Thread"
@@ -227,6 +250,15 @@ export const WorkspaceThreadRow = memo(function WorkspaceThreadRow({
       selected={selected}
       actions={actions}
       compact={compact}
+      below={
+        hasActiveSubagents ? (
+          <ActiveNestedSubagents
+            thread={thread}
+            selectedKey={selectedThreadKey}
+            disabled={disabled}
+          />
+        ) : undefined
+      }
       contextMenu={(row) => (
         <TaskContextMenu
           task={task}
@@ -242,6 +274,7 @@ export const WorkspaceThreadRow = memo(function WorkspaceThreadRow({
     >
       <TaskRow
         workspaceType
+        showPinBadge={showPinBadge}
         task={task}
         owner={owner}
         selected={selected}
@@ -267,10 +300,20 @@ export function WorkspacePageRow({
   disabled,
   actions,
   pinnedPage = false,
+  nestDepth = 0,
+  hasChildren = false,
+  childCount = 0,
+  childrenCollapsed = false,
+  onToggleChildren,
   registerTabTarget,
 }: RowShell & {
   page: BrowserTab
   pinnedPage?: boolean
+  nestDepth?: number
+  hasChildren?: boolean
+  childCount?: number
+  childrenCollapsed?: boolean
+  onToggleChildren?: () => void
   registerTabTarget: (target: BrowserTabTarget | null, element: HTMLDivElement) => void
 }) {
   const key = useId()
@@ -286,11 +329,35 @@ export function WorkspacePageRow({
     const node = element.current
     if (!node) return
     registerTabTarget(
-      { key, tabId: page.id, element: node, singleLine: pinnedPage, active: selected, disabled },
+      {
+        key,
+        tabId: page.id,
+        element: node,
+        singleLine: pinnedPage,
+        active: selected,
+        disabled,
+        nestDepth,
+        hasChildren,
+        childCount,
+        childrenCollapsed,
+        onToggleChildren,
+      },
       node,
     )
     return () => registerTabTarget(null, node)
-  }, [key, page.id, pinnedPage, selected, disabled, registerTabTarget])
+  }, [
+    key,
+    page.id,
+    pinnedPage,
+    selected,
+    disabled,
+    nestDepth,
+    hasChildren,
+    childCount,
+    childrenCollapsed,
+    onToggleChildren,
+    registerTabTarget,
+  ])
   return (
     <RowFrame
       kind="Page"
@@ -318,6 +385,7 @@ export function WorkspaceTerminalRow({
   computer,
   runtimeIcon,
   pinned,
+  showPinBadge = false,
   offline,
   title,
   selected,
@@ -344,6 +412,7 @@ export function WorkspaceTerminalRow({
   computer: string
   runtimeIcon?: RuntimeSnapshot['runtimeIcon']
   pinned: boolean
+  showPinBadge?: boolean
   offline: boolean
   density?: 'minimal' | 'compact' | 'comfortable'
   hideProject?: boolean
@@ -645,7 +714,7 @@ export function WorkspaceTerminalRow({
                       </TooltipTrigger>
                       <TooltipContent>{checkout}</TooltipContent>
                     </Tooltip>
-                    {pinned && !workspaceType && (
+                    {pinned && (!workspaceType || showPinBadge) && (
                       <Pin aria-label="Pinned" className="size-3 shrink-0" />
                     )}
                     {showComputer && (

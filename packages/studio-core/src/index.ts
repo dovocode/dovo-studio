@@ -16,6 +16,13 @@ export {
   type UsageRow,
 } from '@dovo/protocol'
 export {
+  DEFAULT_GITHUB_CLI_CONNECTION_ID,
+  DEFAULT_GITHUB_CLI_CONNECTION_REVISION,
+  isDefaultGithubCliConnectionId,
+  defaultGithubCliConnection,
+  selectableForgeConnections,
+  defaultGithubRepositoryFromIdentity,
+  matchingUrlPullConnections,
   forgeLabels,
   forgeProviderSchema,
   forgeConnectionSchema,

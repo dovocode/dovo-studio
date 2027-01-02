@@ -40,6 +40,7 @@ export function clearTaskSessionInPlace(
     ],
   }))
   s.sessionGrants.revokeTask(taskId)
+  s.captainReceipts.bumpEpoch(taskId)
   s.activity.add('task', taskId, 'Cleared provider session in-place', {
     previousSessionId: previousSessionId ?? null,
     reason: reason?.trim() || null,

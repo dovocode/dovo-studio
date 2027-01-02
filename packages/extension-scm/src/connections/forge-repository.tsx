@@ -3,9 +3,12 @@ import { useApplicationState } from '@dovo/studio-core/state'
 import { useEffect, useId, useRef } from 'react'
 import { BookMarked, RefreshCw } from 'lucide-react'
 import {
+  defaultGithubRepositoryFromIdentity,
   forgeLabels,
   forgeRepositoryPageSchema,
+  isDefaultGithubCliConnectionId,
   responses,
+  selectableForgeConnections,
   useWorkspace,
   type ForgeRepository,
   type ForgeRepositoryPage,
@@ -165,6 +168,7 @@ export function ForgeRepositoryFields({
   disabled = false,
   allowAutomatic = false,
   repositoryId,
+  defaultGithubRepository,
 }: {
   value: Binding
   onChange: (value: Binding) => void
@@ -172,14 +176,20 @@ export function ForgeRepositoryFields({
   disabled?: boolean
   allowAutomatic?: boolean
   repositoryId?: string
+  defaultGithubRepository?: string
 }) {
   const uiText = useInterfaceText()
 
-  const { connected } = useWorkspace()
+  const { connected, snapshot } = useWorkspace()
   const { connections, loading, error, reload } = useForgeConnections()
   const [browse, setBrowse] = useApplicationState(false)
   const repoInputId = useId()
-  const selected = connections.find((c) => c.id === value.connectionId)
+  const defaultGithubSupported = snapshot?.defaultGithubCliBindingSupported === true
+  const selectableConnections = selectableForgeConnections(connections, {
+    includeDefaultGithubCli: defaultGithubSupported,
+    selectedConnectionId: value.connectionId,
+  })
+  const selected = selectableConnections.find((c) => c.id === value.connectionId)
   return (
     <div className="grid gap-3.5">
       <div className="grid gap-1.5">
@@ -214,15 +224,22 @@ export function ForgeRepositoryFields({
           onValueChange={(connectionId) => {
             onChange({
               connectionId,
-              repository: '',
+              repository:
+                isDefaultGithubCliConnectionId(connectionId) && defaultGithubRepository
+                  ? defaultGithubRepository
+                  : '',
             })
             setBrowse(false)
           }}
         >
           <option value="">
-            {allowAutomatic ? 'GitHub CLI · Detect from checkout' : 'Choose a connection…'}
+            {allowAutomatic
+              ? defaultGithubSupported
+                ? 'Automatic · Detect from checkout'
+                : 'GitHub CLI · Detect from checkout'
+              : 'Choose a connection…'}
           </option>
-          {connections.map((c) => (
+          {selectableConnections.map((c) => (
             <option key={c.id} value={c.id}>
               {c.name} · {forgeLabels[c.provider]}
             </option>
@@ -358,6 +375,7 @@ export function ProjectForgeBinding({ repo }: { repo: Repository }) {
       <h3 className="text-sm font-medium">{uiText('Pull requests')}</h3>
       <ForgeRepositoryFields
         repositoryId={repo.id}
+        defaultGithubRepository={defaultGithubRepositoryFromIdentity(repo.gitIdentity)}
         value={value}
         onChange={(next) => {
           setValue(next)

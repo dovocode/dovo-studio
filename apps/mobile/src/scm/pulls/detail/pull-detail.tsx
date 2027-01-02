@@ -16,6 +16,8 @@ import {
   gitRemoteIdentity,
   forgePullTarget,
   forgeConnectionsSchema,
+  isDefaultGithubCliConnectionId,
+  matchingUrlPullConnections,
   type ForgeConnection,
   runtimeComputerName,
   pullChangesRevisionPending,
@@ -113,7 +115,7 @@ export function PullDetail({
     path?: string
     question?: string
   } | null>(null)
-  const [accounts, setAccounts] = useApplicationState<ForgeConnection[]>([])
+  const [connections, setConnections] = useApplicationState<ForgeConnection[]>([])
   const urlTarget = forgePullTarget(repositoryId)
   useEffect(() => {
     if (!urlTarget || !connected) return
@@ -122,14 +124,7 @@ export function PullDetail({
       readEffect('/api/scm/connections/read', {}, forgeConnectionsSchema).pipe(
         Effect.tap((value) =>
           Effect.sync(() => {
-            if (active)
-              setAccounts(
-                value.connections.filter(
-                  (connection) =>
-                    connection.provider === urlTarget.provider &&
-                    new URL(connection.baseUrl).host === new URL(urlTarget.url).host,
-                ),
-              )
+            if (active) setConnections(value.connections)
           }),
         ),
         Effect.catch((error) =>
@@ -336,6 +331,13 @@ export function PullDetail({
     })
     return () => cancelAnimationFrame(frame)
   }, [summaryTarget, tab])
+  const accounts = urlTarget
+    ? matchingUrlPullConnections(urlTarget.url, connections, {
+        provider: urlTarget.provider,
+        includeDefaultGithubCli: snapshot?.defaultGithubCliBindingSupported === true,
+        selectedConnectionId: account ?? detail?.pull.connectionId,
+      })
+    : []
   return (
     <View style={styles.screen}>
       <ScreenHeader
@@ -401,7 +403,12 @@ export function PullDetail({
           row
           value={account ?? detail?.pull.connectionId ?? ''}
           onChange={setAccount}
-          items={accounts.map((account) => ({ id: account.id, name: account.name }))}
+          items={accounts.map((item) => ({
+            id: item.id,
+            name: isDefaultGithubCliConnectionId(item.id)
+              ? uiText('Default GitHub CLI')
+              : item.name,
+          }))}
         />
       )}
       {/different account/.test(error) && (

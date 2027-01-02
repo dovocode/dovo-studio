@@ -7,6 +7,7 @@ const timestamp = Schema.Number.pipe(
 const groupColor = Schema.Literals(['blue', 'green', 'purple', 'orange'])
 export type BrowserTabGroupColor = typeof groupColor.Type
 export const browserTabLifecycleFields = {
+  parentTabId: Schema.optional(Schema.String.check(Schema.isMaxLength(200))),
   groupName: Schema.optional(Schema.String.check(Schema.isMaxLength(60))),
   groupColor: Schema.optional(groupColor),
   keepAwake: Schema.optional(Schema.Boolean),
@@ -15,6 +16,7 @@ export const browserTabLifecycleFields = {
   snoozedUntil: Schema.optional(timestamp),
 }
 export type BrowserTabLifecycle = {
+  parentTabId?: string
   groupName?: string
   groupColor?: BrowserTabGroupColor
   id: string

@@ -7,7 +7,7 @@ import {
   type RefObject,
 } from 'react'
 import { ArrowUpRight, ChevronDown } from 'lucide-react'
-import type { BrowserTabCategory } from '@dovo/protocol'
+import type { BrowserSectionStatusFilter } from '@dovo/protocol'
 import {
   useStudioHost,
   useWorkspaceSelector,
@@ -49,30 +49,29 @@ export function BrowserOwner({
 }
 
 export function BrowserTabGroup({
-  category,
+  sectionId,
+  label,
+  status,
   count,
   open,
   bottom,
   onToggle,
   children,
 }: {
-  category: BrowserTabCategory
+  sectionId: string
+  label: string
+  status: BrowserSectionStatusFilter
   count: number
   open: boolean
   bottom: boolean
   onToggle: () => void
   children: ReactNode
 }) {
-  if (category === 'active')
-    return (
-      <div aria-label="Active browser tabs" className="studio-browser-active-tabs shrink-0 py-1">
-        {children}
-      </div>
-    )
   return (
     <details
       className={`group studio-browser-tab-group studio-list-section mb-1 shrink-0 ${bottom ? 'mt-auto' : ''}`}
-      data-section={category}
+      data-section={sectionId}
+      data-section-status={status}
       open={open}
     >
       <summary
@@ -84,7 +83,7 @@ export function BrowserTabGroup({
       >
         <ChevronDown size={11} className="studio-list-section-chevron" aria-hidden="true" />
         <span className="studio-thread-section-dot" aria-hidden="true" />
-        <span className="min-w-0 truncate">{category === 'snoozed' ? 'Snoozed' : 'Settled'}</span>
+        <span className="min-w-0 truncate">{label}</span>
         <span className="tabular-nums opacity-60">{count}</span>
       </summary>
       {open && <div className="pt-1">{children}</div>}

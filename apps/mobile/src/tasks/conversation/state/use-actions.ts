@@ -10,7 +10,9 @@ import { nativeEffect } from '../../../runtime/state/native-effect'
 import { useCallback, useEffect, useRef } from 'react'
 import { Effect } from 'effect'
 import {
+  captainResultSchema,
   conversationPageSchema,
+  isCaptain,
   type TurnSettings,
   sameTurnSettings,
   applyTurnSettings,
@@ -43,6 +45,7 @@ import * as runtimeProvider from '../../../runtime/connection/provider'
 import type { Runtime } from '../../../runtime/connection/provider'
 import { useRuntimeLiveRef, useSelectedRuntime } from '../../../runtime/connection/selector'
 import { readMobilePreferences } from '../../../runtime/preferences/app-preferences'
+import { clearMobileCaptainDraft, getMobileCaptainDraft } from '../../captains/captain-draft'
 import { useAction } from '../../../ui/controls/use-action'
 import { triggerImpactHaptic, triggerSelectionHaptic } from '../../../ui/haptics'
 import { composerActionHapticKind } from '../../composer/composer-haptics'
@@ -101,6 +104,7 @@ const selectConversationActionRuntime = (runtime: Runtime) => {
     questions: s?.questions,
     approvals: s?.approvals,
     planModeSupported: s?.planModeSupported === true,
+    captainsSupported: s?.captainsSupported === true,
     fullTurnSettingsSupported: s?.fullTurnSettingsSupported === true,
     messageDraftIdentitySupported: s?.messageDraftIdentitySupported === true,
     persistentTurnModelsSupported: s?.persistentTurnModelsSupported === true,
@@ -1031,6 +1035,33 @@ export function useConversationActions(task: Task, visible = true, historyLoaded
       return yield* mobileWorkflow(function* () {
         let messageAcknowledged = false
         if (stop) yield* nativeEffect(() => stop)
+        const captainDraft = firstMessage ? getMobileCaptainDraft(task.id) : null
+        const pendingCaptainStart =
+          firstMessage &&
+          !task.bot &&
+          !isCaptain(task) &&
+          captainDraft?.enabled &&
+          snapshot?.captainsSupported === true
+            ? {
+                enabled: true as const,
+                ...(captainDraft.rules.trim() ? { rules: captainDraft.rules.trim() } : {}),
+                ...(captainDraft.wake !== 'manual' ? { wake: captainDraft.wake } : {}),
+              }
+            : undefined
+        const hosted =
+          runtimeRef.current.snapshot?.workspace.tasks.some((item) => item.id === task.id) === true
+        if (pendingCaptainStart && hosted) {
+          yield* callEffect(
+            '/api/tasks/captain',
+            {
+              taskId: task.id,
+              enabled: true,
+              ...(pendingCaptainStart.rules ? { rules: pendingCaptainStart.rules } : {}),
+              ...(pendingCaptainStart.wake ? { wake: pendingCaptainStart.wake } : {}),
+            },
+            captainResultSchema,
+          )
+        }
         const sharedPayload = {
           id: task.id,
           messageId: attempt.id,
@@ -1046,6 +1077,7 @@ export function useConversationActions(task: Task, visible = true, historyLoaded
                 ...(task.autoProject ? { selectProject: true } : {}),
               }
             : {}),
+          ...(pendingCaptainStart && !hosted ? { captain: pendingCaptainStart } : {}),
           ...(attempt.resumeStoppedChild !== undefined
             ? { resumeStoppedChild: attempt.resumeStoppedChild }
             : {}),
@@ -1161,6 +1193,7 @@ export function useConversationActions(task: Task, visible = true, historyLoaded
           setStageIntents((current) => current.filter((intent) => intent.scope !== pendingScope))
         if (draftSync.enabled) draftSync.stop()
         yield* storedDraft.confirmEffect(attempt, clearDraft)
+        if (firstMessage) clearMobileCaptainDraft(task.id)
         if (firstMessage && !task.bot && messageAcknowledged && !snapshot?.messageSetupSupported)
           void runClientEffect(
             readEffect(

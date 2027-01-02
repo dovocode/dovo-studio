@@ -72,6 +72,9 @@ const queueActionSchema = mutableStruct({
 const mutations = new Set([
   '/api/threads/metadata',
   '/api/tasks/message',
+  '/api/tasks/captain',
+  '/api/tasks/captain/crew',
+  '/api/tasks/captain/wake',
   '/api/bots/create',
   '/api/bots/update',
   '/api/bots/lifecycle',
@@ -139,6 +142,9 @@ export type RuntimeMutationStatus = {
 const actionLabels: Record<string, string> = {
   '/api/threads/metadata': 'Change shared thread metadata',
   '/api/tasks/message': 'Send message',
+  '/api/tasks/captain': 'Update Captain settings',
+  '/api/tasks/captain/crew': 'Update Captain watched threads',
+  '/api/tasks/captain/wake': 'Ask Captain to review',
   '/api/tasks/steer': 'Steer agent',
   '/api/tasks/cancel': 'Stop agent',
   '/api/tasks/lifecycle': 'Change thread state',
@@ -174,9 +180,14 @@ function savedAction(item: MutationOutbox[number]): SavedMutationAction {
       : {}),
     ...(item.path.startsWith('/api/tasks/') &&
     record &&
-    'id' in record &&
-    typeof record.id === 'string'
-      ? { taskId: record.id }
+    (('id' in record && typeof record.id === 'string') ||
+      ('taskId' in record && typeof record.taskId === 'string'))
+      ? {
+          taskId:
+            'id' in record && typeof record.id === 'string'
+              ? record.id
+              : (record as { taskId: string }).taskId,
+        }
       : {}),
     blocked: !!item.blocked,
     reviewRequired: !!item.reviewAfterRenewal,
@@ -377,6 +388,9 @@ const operation = <A>(run: () => Promise<A>) =>
 // authoritative owner is one thread may overlap another thread's sender.
 const threadCommands = new Set([
   '/api/tasks/message',
+  '/api/tasks/captain',
+  '/api/tasks/captain/crew',
+  '/api/tasks/captain/wake',
   '/api/tasks/steer',
   '/api/tasks/queue',
   '/api/tasks/lifecycle',
@@ -385,13 +399,14 @@ const threadCommands = new Set([
   '/api/scm/pulls/link-thread',
 ])
 function mutationThread(path: string, input: unknown, method = 'POST') {
-  if (
-    input === null ||
-    typeof input !== 'object' ||
-    !('id' in input) ||
-    typeof input.id !== 'string'
-  )
-    return undefined
+  if (input === null || typeof input !== 'object') return undefined
+  const threadId =
+    'id' in input && typeof input.id === 'string'
+      ? input.id
+      : 'taskId' in input && typeof input.taskId === 'string'
+        ? input.taskId
+        : undefined
+  if (!threadId) return undefined
   if (
     (method === 'POST' && threadCommands.has(path)) ||
     (method === 'PATCH' &&
@@ -399,7 +414,7 @@ function mutationThread(path: string, input: unknown, method = 'POST') {
       'collection' in input &&
       input.collection === 'tasks')
   )
-    return input.id
+    return threadId
   return undefined
 }
 class SharedMutationBarrier extends Error {}

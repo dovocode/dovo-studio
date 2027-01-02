@@ -34,6 +34,7 @@ import {
   decodeResult,
   SCRATCH_PROJECT_ID,
   type Bot,
+  type CaptainConfig,
   type ConversationPage,
 } from '@dovo/protocol'
 import { migrateJiraSources } from './jira-migration.js'
@@ -1945,9 +1946,9 @@ export class WorkspaceStore {
         'Plain folders and projectless threads do not support Git worktree settings',
       )
   }
-  /** `bot` is runtime-owned identity for a created task. Clients can never send it; the Bot
-   * create route passes it so the thread is a Bot from its first write (never replicated). */
-  patch(patch: WorkspacePatch, created?: { bot?: Bot }) {
+  /** `bot` and `captain` are runtime-owned identities for a created task. Clients can never send
+   * them directly; dedicated creation paths pass them so the identity is stamped from the first write. */
+  patch(patch: WorkspacePatch, created?: { bot?: Bot; captain?: CaptainConfig }) {
     const outcome = { reconciled: false }
     this.transaction(() => this.applyPatch(patch, outcome, created))
     return outcome
@@ -2009,7 +2010,7 @@ export class WorkspaceStore {
   private applyPatch(
     patch: WorkspacePatch,
     outcome: { reconciled: boolean },
-    created?: { bot?: Bot },
+    created?: { bot?: Bot; captain?: CaptainConfig },
   ) {
     patch = decode(patchSchema, {
       ...patch,
@@ -2101,6 +2102,7 @@ export class WorkspaceStore {
           record.forkedFrom !== undefined ||
           record.consumedMessageIds !== undefined ||
           record.bot !== undefined ||
+          record.captain !== undefined ||
           record.threadActions !== undefined ||
           record.workflows !== undefined)
       )
@@ -2140,7 +2142,13 @@ export class WorkspaceStore {
         ...w,
         [patch.collection]: [
           ...list,
-          patch.collection === 'tasks' && created?.bot ? { ...parsed, bot: created.bot } : parsed,
+          patch.collection === 'tasks' && (created?.bot || created?.captain)
+            ? {
+                ...parsed,
+                ...(created.bot ? { bot: created.bot } : {}),
+                ...(created.captain ? { captain: created.captain } : {}),
+              }
+            : parsed,
         ],
       }))
       return

@@ -953,6 +953,10 @@ function SearchBangsSettings({
 }
 const browserDeviceResetKeys: readonly (keyof AppPreferences)[] = [
   'browserSortByActivity',
+  'browserTabGroupsEnabled',
+  'browserNestedTabsEnabled',
+  'collapsedBrowserTabGroupNames',
+  'collapsedBrowserTabIds',
   'browserLinkOpening',
   'browserViewport',
   'browserAutoSettleMinutes',
@@ -978,7 +982,7 @@ export default function BrowserSettings() {
       storageInfo={<span>This device · preferences save automatically; profiles use Save</span>}
     >
       <DefaultBrowser />
-      <SettingsGroup title={uiText('Tab order')}>
+      <SettingsGroup title={uiText('Tab order & organization')}>
         <SettingRow
           label={uiText('Order tabs by activity')}
           description="Pinned tabs always keep their manual order. Turn this off to drag other tabs into order."
@@ -987,6 +991,26 @@ export default function BrowserSettings() {
             label={uiText('Order tabs by activity')}
             checked={preferences.browserSortByActivity}
             onChange={(checked) => updateAppPreferences({ browserSortByActivity: checked })}
+          />
+        </SettingRow>
+        <SettingRow
+          label={uiText('Nested tabs')}
+          description="Show child tabs nested beneath their parent tab and open link tabs underneath their opener."
+        >
+          <Toggle
+            label={uiText('Nested tabs')}
+            checked={preferences.browserNestedTabsEnabled}
+            onChange={(checked) => updateAppPreferences({ browserNestedTabsEnabled: checked })}
+          />
+        </SettingRow>
+        <SettingRow
+          label={uiText('Tab groups')}
+          description="Group regular tabs into collapsible colored folders in Browser and Unified views."
+        >
+          <Toggle
+            label={uiText('Tab groups')}
+            checked={preferences.browserTabGroupsEnabled}
+            onChange={(checked) => updateAppPreferences({ browserTabGroupsEnabled: checked })}
           />
         </SettingRow>
       </SettingsGroup>

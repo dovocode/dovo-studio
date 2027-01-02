@@ -157,6 +157,7 @@ import {
 import type { TaskSearchMode } from './dialogs/task-search-dialog'
 import { collectLocalStartupDraftEntries } from './dialogs/task-search-dialog'
 import { StartupDraft, type StartupLaunch } from './task-creation/startup-draft'
+import { armNextStartupCaptain } from './captains/captain-draft'
 import {
   BringBackButton,
   DiscardSideDraft,
@@ -1195,15 +1196,30 @@ export default function TasksView({
     setDraftVersion((version) => version + 1)
     host.navigate({ viewId: 'tasks' })
   })
-  useEffect(
-    () =>
+  useEffect(() => {
+    const disposers = [
       registerCommand({
         ...threadCommands.newThread,
         title: uiText(threadCommands.newThread.title),
         run: newThread,
       }),
-    [registerCommand, newThread, uiText],
-  )
+      ...(snapshot?.captainsSupported
+        ? [
+            registerCommand({
+              id: 'tasks.new-captain',
+              title: uiText('New Captain'),
+              run: () => {
+                armNextStartupCaptain()
+                newThread()
+              },
+            }),
+          ]
+        : []),
+    ]
+    return () => {
+      for (const dispose of disposers) dispose()
+    }
+  }, [registerCommand, newThread, snapshot?.captainsSupported, uiText])
   useEffect(() => {
     const disposers = [
       registerCommand({

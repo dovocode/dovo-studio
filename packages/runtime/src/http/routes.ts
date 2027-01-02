@@ -201,6 +201,7 @@ import { desktopUpdate } from './desktop-updates.js'
 import { serverUpdateStatus, startServerUpdate } from './server-updates.js'
 import { defaultShell } from '../terminal/shell.js'
 import { agentsRoute } from './endpoints/agents-routes.js'
+import { captainsRoute, isCaptainsRoute } from './endpoints/captains-routes.js'
 import { botPluginCommand, botPluginToolSchema } from '../agents/plugins/bot-plugins.js'
 import { terminalsRoute } from './endpoints/terminals-routes.js'
 import { jobsRoute } from './endpoints/jobs-routes.js'
@@ -4321,6 +4322,7 @@ export function route(
         (path === '/api/usage/resets/read' || path === '/api/usage/resets/consume')
       )
         return yield* usageResets(request, path)
+      if (isCaptainsRoute(path)) return yield* captainsRoute(request, path, agentDeviceAccess)
       if (
         path === '/api/approvals' ||
         path === '/api/notifications/answer' ||

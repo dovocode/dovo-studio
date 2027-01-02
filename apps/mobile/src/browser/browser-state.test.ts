@@ -6,6 +6,10 @@ import {
   addTab,
   adoptNativeTab,
   closeTab,
+  closeTabWithDescendants,
+  nestBrowserTabInState,
+  unnestBrowserTabInState,
+  openNestedTabInState,
   recordPage,
   toggleBookmark,
   toggleDesktopSite,
@@ -29,6 +33,7 @@ import {
   openRemoteTarget,
   remotePreviewTab,
   tabFromSavedPage,
+  type BrowserState,
   type BrowserTab,
 } from './browser-state'
 const remote: BrowserTab = {
@@ -726,4 +731,90 @@ it('gives a page opened by a targeted computer tab its own target', () => {
     pinned: false,
   })
   expect(remotePreviewTab(opener, child)).toMatchObject({ remoteTargetId: undefined })
+})
+
+it('opens, nests, unnests, reparents, and closes nested tabs while keeping group inheritance and boundaries intact', () => {
+  const root: BrowserTab = {
+    id: 'root',
+    kind: 'local',
+    profileId: 'device',
+    url: 'https://docs.example/root',
+    title: 'Root',
+    visitedAt: 100,
+    groupName: 'Research',
+    groupColor: 'purple',
+  }
+  const sibling: BrowserTab = {
+    id: 'sibling',
+    kind: 'local',
+    profileId: 'device',
+    url: 'https://docs.example/sibling',
+    title: 'Sibling',
+    visitedAt: 110,
+  }
+  let state: BrowserState = {
+    ...initialBrowserState('root'),
+    tabs: [root, sibling],
+  }
+
+  // Opening a nested tab inherits the parent profile and tab group.
+  state = openNestedTabInState(state, 'root', 'child-1', 120)
+  expect(state.active).toBe('child-1')
+  expect(state.tabs.find((tab) => tab.id === 'child-1')).toMatchObject({
+    kind: 'local',
+    profileId: 'device',
+    parentTabId: 'root',
+    groupName: 'Research',
+    groupColor: 'purple',
+  })
+
+  // Nesting a sibling moves it under child-1 and persists through parseBrowserState.
+  state = nestBrowserTabInState(state, 'sibling', 'child-1')
+  expect(state.tabs.find((tab) => tab.id === 'sibling')?.parentTabId).toBe('child-1')
+  expect(parseBrowserState(JSON.stringify(state))).toEqual(state)
+
+  // Updating the root tab's group propagates to nested descendants when includeDescendants is on.
+  state = applyTabGroup(state, new Set(['root']), 'Docs', 'green', { includeDescendants: true })
+  expect(state.tabs.map((tab) => [tab.id, tab.groupName, tab.groupColor])).toEqual([
+    ['root', 'Docs', 'green'],
+    ['sibling', 'Docs', 'green'],
+    ['child-1', 'Docs', 'green'],
+  ])
+
+  // Closing an intermediate parent reparents its children to the grandparent and activates parent.
+  const afterCloseMiddle = closeTab(state, 'child-1', 'unused')
+  expect(afterCloseMiddle.active).toBe('root')
+  expect(afterCloseMiddle.tabs.find((tab) => tab.id === 'sibling')?.parentTabId).toBe('root')
+
+  // Pinning a tab detaches it and reparents its children so pinned tabs stay flat.
+  const afterPinMiddle = togglePinnedTab(state, 'child-1')
+  const pinnedMiddle = afterPinMiddle.tabs.find((tab) => tab.id === 'child-1')
+  expect(pinnedMiddle?.pinned).toBe(true)
+  expect(pinnedMiddle?.parentTabId).toBeUndefined()
+  expect(afterPinMiddle.tabs.find((tab) => tab.id === 'sibling')?.parentTabId).toBe('root')
+
+  // Unnesting moves a child back to the top level cleanly.
+  const afterUnnest = unnestBrowserTabInState(state, 'sibling', 'root')
+  expect(afterUnnest.tabs.find((tab) => tab.id === 'sibling')?.parentTabId).toBeUndefined()
+
+  // Closing with descendants removes the entire subtree at once.
+  const withOther = addTab(state, { ...remote, id: 'keep-me' })
+  const afterCloseTree = closeTabWithDescendants(withOther, 'root', 'fallback')
+  expect(afterCloseTree.tabs.map((tab) => tab.id)).toEqual(['keep-me'])
+
+  // Promoting a preview tab with nestUnderOpener attaches it under its opener and inherits group.
+  const withPreview = adoptNativeTab(state, {
+    tabId: 'preview-child',
+    openerTabId: 'root',
+    profileId: 'device',
+    url: 'https://docs.example/preview',
+    title: 'Preview',
+  })
+  const promoted = promoteTab(withPreview, 'preview-child', { nestUnderOpener: true })
+  expect(promoted.tabs.find((tab) => tab.id === 'preview-child')).toMatchObject({
+    previewOf: undefined,
+    parentTabId: 'root',
+    groupName: 'Docs',
+    groupColor: 'green',
+  })
 })

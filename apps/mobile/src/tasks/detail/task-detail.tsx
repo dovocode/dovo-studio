@@ -28,6 +28,7 @@ import { contentColumn } from '../../ui/layout/content-column'
 import {
   createRuntimeClient,
   generatedTitleSchema,
+  isCaptain,
   taskPullLinks,
   nativeFailureKey,
   nativeAgentKey as nativeThreadKey,
@@ -1494,9 +1495,12 @@ function TaskDetailContent({
           {
             id: 'agents',
             group: 'workspace' as const,
-            label: uiText('Agents'),
+            label: isCaptain(task) ? uiText('Crew') : uiText('Agents'),
             icon: 'agents' as const,
-            badge: task.subagents?.length ? String(task.subagents.length) : undefined,
+            badge:
+              (task.subagents?.length ?? 0) + (task.captain?.attached?.length ?? 0) > 0
+                ? String((task.subagents?.length ?? 0) + (task.captain?.attached?.length ?? 0))
+                : undefined,
             selected: pane === 'agents',
             onPress: () => selectWorkspacePane('agents'),
           },
@@ -1754,6 +1758,20 @@ function TaskDetailContent({
                       },
                     },
                     ...(copyStudioId ? [{ ...copyStudioId, group: 'Thread', overflow: true }] : []),
+                    ...(!task.bot && !task.archivedAt && lifecycle.captainsSupported
+                      ? [
+                          {
+                            label: isCaptain(task)
+                              ? uiText('Stop being a Captain')
+                              : uiText('Make Captain'),
+                            group: 'Thread',
+                            icon: 'agents' as const,
+                            overflow: true,
+                            disabled: !lifecycle.enabled || lifecycle.busy,
+                            onPress: lifecycle.toggleCaptain,
+                          },
+                        ]
+                      : []),
                     ...(!task.bot
                       ? [
                           {

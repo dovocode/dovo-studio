@@ -25,7 +25,7 @@ export const SettingsPage=({title,description,children})=><section><h1>{title}</
 export const PageHeader=({title})=><h1>{title}</h1>;
 export const BotAvatar=()=>null;export const ContextMenu={Root:Tooltip,Trigger:Tooltip,Content:Tooltip,Label:({children})=><span>{children}</span>,Item:Tooltip,Sub:Tooltip,SubTrigger:Tooltip,Portal:Tooltip,SubContent:Tooltip};export const DropdownMenu=ContextMenu;
 export const Text=({children,accessibilityLabel})=><span aria-label={accessibilityLabel}>{children}</span>;
-export const Platform={OS:'ios'};
+export const Platform={OS:'ios'};export const AppState={currentState:'active',addEventListener:()=>({remove:()=>{}})};
 export const CodeWell=({children})=><div>{children}</div>;export const CodeText=({children})=><code>{children}</code>;
 export const Keyboard={dismiss:()=>{}};export const Linking={openURL:async()=>{}};
 export const View=({children,accessibilityLabel,ref,onLayout})=>{useImperativeHandle(ref,()=>({measureLayout:(_parent,done)=>done(0,0,20,20),scrollTo:()=>{},scrollToEnd:()=>{}}));useLayoutEffect(()=>{onLayout?.({nativeEvent:{layout:{height:44}}})},[onLayout]);return <div aria-label={accessibilityLabel}>{children}</div>};
@@ -62,7 +62,7 @@ window.store={request:window.request,call:window.request,callEffect:(path,input)
 window.publishTasks=tasks=>{window.workspace={...window.workspace,tasks};const next={...window.store.snapshot,workspace:window.workspace};window.source={...window.source,workspace:window.workspace,snapshot:next};window.overview={...window.overview,snapshot:next};window.store={...window.store,workspace:window.workspace,snapshot:next,overviews:[window.overview],runtimes:[window.overview]};};
 window.preferences={threadDensity:'comfortable',taskSort:'newest',taskGrouping:'none',hideFinishedSubagents:true,collapsedThreadSections:[]};
 window.preferenceListeners=new Set();window.subscribePreferences=listener=>{window.preferenceListeners.add(listener);return ()=>window.preferenceListeners.delete(listener)};
-window.updatePreferences=changes=>{window.preferences={...window.preferences,...changes};window.preferenceListeners.forEach(listener=>listener())};
+window.updatePreferences=changes=>{const next={...window.preferences,...changes};if(changes.threadSectionOrder&&!changes.threadOverviewSections)next.threadOverviewSections=undefined;window.preferences=next;window.preferenceListeners.forEach(listener=>listener())};
 `
 
 async function bundle(contents) {
@@ -73,7 +73,7 @@ async function bundle(contents) {
     '@dovo/studio-ui/workspace-row-layout': 'export const WorkspaceRowLayoutSettings=()=>null;',
     '../workspace/row-layout-settings': 'export const WorkspaceRowLayoutSheet=()=>null;',
     './section-order-dialog': 'export const SectionOrderDialog=()=>null;',
-    '@dovo/studio-core': `export * from '${root}/packages/studio-core/src/needs-you.ts';export {applyQueueOrderOverlay} from '${root}/packages/studio-core/src/composer-queue.ts';export {ToastContext,useToast} from '${root}/packages/studio-core/src/toast.tsx';export {clientScopeKey} from '../client-runtime/src/effects/request-scope';export const useConfirmation=()=>async options=>window.confirmationResponse?.(options)??true;export const reducedMotion=()=>window.matchMedia("(prefers-reduced-motion: reduce)").matches;import {useSyncExternalStore} from 'react';export * from '@dovo/protocol';export const providers={codex:{short:'Codex',name:'Codex'}};export const useWorkspace=()=>window.store;export const useWorkspaceSelector=select=>select(window.store);export const sameWorkspaceFields=()=>false;export const useStudioHost=()=>window.host;export const useAppPreferences=()=>useSyncExternalStore(window.subscribePreferences,()=>window.preferences);export const updateAppPreferences=changes=>window.updatePreferences(changes);export const readAppPreferences=()=>window.preferences;export const useRuntimeSources=()=>[window.overview];export const formatDateTime=x=>String(x);`,
+    '@dovo/studio-core': `export * from '${root}/packages/studio-core/src/needs-you.ts';export {applyQueueOrderOverlay} from '${root}/packages/studio-core/src/composer-queue.ts';export {ToastContext,useToast} from '${root}/packages/studio-core/src/toast.tsx';export {clientScopeKey} from '../client-runtime/src/effects/request-scope';export const createTask=()=>({});export const resolveTaskDefaults=()=>({});export const useConfirmation=()=>async options=>window.confirmationResponse?.(options)??true;export const reducedMotion=()=>window.matchMedia("(prefers-reduced-motion: reduce)").matches;import {useSyncExternalStore} from 'react';export * from '@dovo/protocol';export const providers={codex:{short:'Codex',name:'Codex'}};export const useWorkspace=()=>window.store;export const useWorkspaceSelector=select=>select(window.store);export const sameWorkspaceFields=()=>false;export const useStudioHost=()=>window.host;export const useAppPreferences=()=>useSyncExternalStore(window.subscribePreferences,()=>window.preferences);export const updateAppPreferences=changes=>window.updatePreferences(changes);export const readAppPreferences=()=>window.preferences;export const useRuntimeSources=()=>[window.overview];export const formatDateTime=x=>String(x);`,
     '@dovo/studio-core/state': state,
     '@dovo/studio-ui':
       controls +
@@ -115,6 +115,7 @@ async function bundle(contents) {
     alias: {
       react: root + '/packages/studio-ui/node_modules/react',
       'react-dom': root + '/packages/studio-ui/node_modules/react-dom',
+      '@dovo/protocol/secure-input': root + '/packages/protocol/src/secure-input.ts',
       '@dovo/protocol': root + '/packages/protocol/src/index.ts',
     },
     nodePaths: [root + '/packages/studio-ui/node_modules'],
@@ -204,23 +205,130 @@ try {
       ),
     })
     await page.getByText('Main thread', { exact: true }).waitFor()
-    const assertParentOnly = async () => {
+    const initialActive = [
+      'Independent child title',
+      'Independent nested title',
+      'Configure Play testing',
+    ]
+    const initialHidden = ['Dory', 'Independent ended title', 'Native worker', 'Nested native']
+    const assertActiveOverview = async (
+      expectedActive,
+      expectedHidden,
+      { scrollable = false } = {},
+    ) => {
       assert.equal(await page.getByRole('button', { name: /^Subthreads for/ }).count(), 0)
       assert.equal(await page.getByRole('button', { name: /^Finished threads for/ }).count(), 0)
-      assert.equal(await page.getByRole('button', { name: /^Open child thread/ }).count(), 0)
-      for (const title of [
-        'Dory',
-        'Configure Play testing',
-        'Independent child title',
-        'Independent nested title',
-        'Independent ended title',
-        'Native worker',
-        'Nested native',
-      ]) {
-        assert.equal(await page.getByText(title, { exact: true }).count(), 0)
+      assert.equal(
+        await page.getByRole('button', { name: /^Open child thread/ }).count(),
+        expectedActive.length,
+      )
+      for (const title of expectedActive) {
+        assert.equal(
+          await page
+            .getByRole('button', { name: `Open child thread ${title}`, exact: true })
+            .count(),
+          1,
+          `Expected active nested subagent "${title}" in overview`,
+        )
+      }
+      for (const title of expectedHidden) {
+        assert.equal(
+          await page.getByText(title, { exact: true }).count(),
+          0,
+          `Expected inactive or linked subagent "${title}" to stay hidden in overview`,
+        )
+      }
+      if (scrollable) {
+        await page.getByText(`${expectedActive.length} active`, { exact: true }).waitFor()
+        if (!mobile) {
+          const list = page.locator('[data-active-subagents-list]').first()
+          assert.equal(await list.getAttribute('data-scrollable'), 'true')
+          const metrics = await list.evaluate((element) => ({
+            overflowY: getComputedStyle(element).overflowY,
+            maxHeight: getComputedStyle(element).maxHeight,
+            scrollHeight: element.scrollHeight,
+            clientHeight: element.clientHeight,
+          }))
+          assert.equal(metrics.overflowY, 'auto')
+          assert.equal(metrics.maxHeight, '118px')
+          assert.ok(
+            metrics.scrollHeight > metrics.clientHeight,
+            `Expected scrollable active subagent list (${metrics.scrollHeight} > ${metrics.clientHeight})`,
+          )
+        }
+      } else {
+        assert.equal(await page.getByText(/^\d+ active$/).count(), 0)
+        if (!mobile) {
+          assert.equal(
+            await page.locator('[data-active-subagents-list][data-scrollable="true"]').count(),
+            0,
+          )
+        }
       }
     }
-    await assertParentOnly()
+    await assertActiveOverview(initialActive, initialHidden, { scrollable: false })
+    // Verify >4 active nested subagents render in a 4-row scrollable cap while failed/done stay hidden.
+    await page.evaluate(() => {
+      const original = window.workspace.tasks
+      window.savedInitialTasks = original
+      const base = {
+        ...original[0],
+        subagents: [],
+        threadWatches: [],
+        delegation: undefined,
+      }
+      window.publishTasks([
+        ...original,
+        {
+          ...base,
+          id: 'extra-active-1',
+          title: 'Extra active worker 1',
+          status: 'running',
+          delegation: { parentTaskId: 'parent', parentRunId: 'run', key: 'extra-1' },
+        },
+        {
+          ...base,
+          id: 'extra-active-2',
+          title: 'Extra active worker 2',
+          status: 'running',
+          delegation: { parentTaskId: 'parent', parentRunId: 'run', key: 'extra-2' },
+        },
+        {
+          ...base,
+          id: 'extra-failed',
+          title: 'Extra failed worker',
+          status: 'failed',
+          delegation: { parentTaskId: 'parent', parentRunId: 'run', key: 'extra-failed' },
+        },
+      ])
+      window.renderList(false)
+    })
+    await assertActiveOverview(
+      [...initialActive, 'Extra active worker 1', 'Extra active worker 2'],
+      [...initialHidden, 'Extra failed worker'],
+      { scrollable: true },
+    )
+    await page.evaluate(() => {
+      window.publishTasks(window.savedInitialTasks)
+      delete window.savedInitialTasks
+      window.renderList(false)
+    })
+    await assertActiveOverview(initialActive, initialHidden, { scrollable: false })
+    await page
+      .getByRole('button', { name: 'Open child thread Configure Play testing', exact: true })
+      .click()
+    assert.equal(
+      await page.evaluate(
+        () => window.routes.at(-1)?.params?.taskId ?? window.routes.at(-1)?.threadId,
+      ),
+      'remote-child',
+    )
+    if (!mobile) {
+      assert.equal(await page.evaluate(() => window.opened.length), 0)
+    }
+    await page.evaluate(() => {
+      window.routes = []
+    })
     if (!mobile) {
       const parentRow = page
         .locator('.studio-thread-row')
@@ -242,9 +350,9 @@ try {
       await search.fill(title)
       await page.getByText('Another main thread', { exact: true }).waitFor({ state: 'detached' })
       await page.getByText('Main thread', { exact: true }).waitFor()
-      await assertParentOnly()
+      await assertActiveOverview(initialActive, initialHidden, { scrollable: false })
       await page.keyboard.down('Alt')
-      await assertParentOnly()
+      await assertActiveOverview(initialActive, initialHidden, { scrollable: false })
       await page.keyboard.up('Alt')
     }
     await search.fill('')
@@ -258,7 +366,13 @@ try {
       assert.equal(await selectionCount.count(), 0)
       await menu.getByRole('button', { name: 'Select', exact: true }).click()
       await selectionCount.waitFor()
-      await assertParentOnly()
+      await assertActiveOverview(initialActive, initialHidden, { scrollable: false })
+      assert.equal(
+        await page
+          .getByRole('button', { name: 'Open child thread Configure Play testing', exact: true })
+          .isDisabled(),
+        true,
+      )
       assert.deepEqual(await page.evaluate(() => window.routes), [])
       await row.click({ button: 'right' })
       await menu.getByRole('button', { name: 'Deselect task', exact: true }).click()
@@ -305,7 +419,11 @@ try {
       )
       window.renderList(false)
     })
-    await assertParentOnly()
+    await assertActiveOverview(
+      ['Independent child title', 'Independent nested title', 'Configure Play testing'],
+      ['Dory', 'Independent ended title', 'Native worker', 'Nested native'],
+      { scrollable: false },
+    )
     await page.evaluate(() => window.renderAgents())
     await page
       .getByRole('button', { name: 'Open child thread Configure Play testing', exact: true })
@@ -580,7 +698,11 @@ try {
       window.renderList(false)
     })
     await page.getByText('Main thread', { exact: true }).waitFor()
-    await assertParentOnly()
+    await assertActiveOverview(
+      ['Configure Play testing'],
+      ['Dory', 'Independent child title', 'Independent ended title'],
+      { scrollable: false },
+    )
     await page.getByText('No Project', { exact: true }).first().waitFor()
     assert.equal(
       await page.getByText(/\d+ (pipeline watch|PR watch|failed checks\/runs)/).count(),
@@ -729,8 +851,8 @@ try {
     if (mobile) {
       await page.getByRole('button', { name: 'Filters', exact: true }).click()
       await page.getByRole('button', { name: 'Organize sections', exact: true }).click()
-      await page.getByRole('button', { name: 'Move waiting up', exact: true }).click()
-      await page.getByRole('button', { name: 'Move waiting up', exact: true }).click()
+      await page.getByRole('button', { name: 'Move Waiting up', exact: true }).click()
+      await page.getByRole('button', { name: 'Move Waiting up', exact: true }).click()
       assert.deepEqual(
         await page
           .getByRole('button', { name: /^(Waiting|Open|Working), \d+ tasks$/ })
@@ -743,7 +865,7 @@ try {
       await page.getByText('Waiting order', { exact: true }).waitFor({ state: 'hidden' })
       await waitingHeader.click()
       await page.getByText('Waiting order', { exact: true }).waitFor()
-      await page.getByRole('button', { name: 'Reset section order', exact: true }).click()
+      await page.getByRole('button', { name: 'Reset to defaults', exact: true }).click()
       assert.deepEqual(await page.evaluate(() => window.preferences.threadSectionOrder), [
         'pinned',
         'active',
@@ -752,6 +874,88 @@ try {
         'snoozed',
         'settled',
       ])
+      // Verify Mobile Thread Overview custom sections, Captains separation, Keep pinned items on top, and presets.
+      await page.evaluate(() => {
+        const base = {
+          ...window.workspace.tasks[0],
+          status: 'done',
+          delegation: undefined,
+          subagents: [],
+          threadWatches: [],
+          archived: false,
+          archivedAt: undefined,
+          pinned: false,
+          snoozedUntil: undefined,
+          waitingForFeedback: false,
+        }
+        window.publishTasks([
+          {
+            ...base,
+            id: 'mob-pin-cap',
+            title: 'Pinned Captain',
+            pinned: true,
+            captain: { enabled: true, revision: '1', updatedAt: '2026-11-04T00:00:00Z' },
+          },
+          {
+            ...base,
+            id: 'mob-cap',
+            title: 'Release Captain',
+            captain: { enabled: true, revision: '1', updatedAt: '2026-11-04T00:00:00Z' },
+          },
+          { ...base, id: 'mob-open', title: 'Normal thread' },
+        ])
+        window.renderList(false)
+      })
+      await page.getByRole('button', { name: 'Captains, 1 tasks', exact: true }).waitFor()
+      await page.getByRole('button', { name: 'Pinned, 1 tasks', exact: true }).waitFor()
+      await page.getByRole('switch', { name: 'Keep pinned items on top', exact: true }).click()
+      assert.equal(
+        await page.getByRole('button', { name: 'Pinned, 1 tasks', exact: true }).count(),
+        0,
+      )
+      await page.getByRole('button', { name: 'Captains, 2 tasks', exact: true }).waitFor()
+      await page.getByRole('switch', { name: 'Keep pinned items on top', exact: true }).click()
+      await page.getByRole('button', { name: 'Pinned, 1 tasks', exact: true }).waitFor()
+      await page.getByRole('button', { name: 'By status', exact: true }).click()
+      assert.equal(
+        await page.getByRole('button', { name: 'Captains, 1 tasks', exact: true }).count(),
+        0,
+      )
+      await page.getByRole('button', { name: 'Open, 2 tasks', exact: true }).waitFor()
+      await page.getByRole('button', { name: 'Reset to defaults', exact: true }).click()
+      await page.getByRole('button', { name: 'Captains, 1 tasks', exact: true }).waitFor()
+      await page.getByRole('button', { name: 'Add section', exact: true }).click()
+      await page.getByLabel('New section name', { exact: true }).fill('Lead Captains')
+      await page.getByRole('button', { name: 'New section name: Threads', exact: true }).click()
+      await page.getByRole('button', { name: 'New section name: Captains', exact: true }).click()
+      await page.getByRole('button', { name: 'Add section', exact: true }).click()
+      for (let i = 0; i < 6; i++) {
+        await page.getByRole('button', { name: 'Move Lead Captains up', exact: true }).click()
+      }
+      await page.getByRole('button', { name: 'Lead Captains, 1 tasks', exact: true }).waitFor()
+      await page.getByRole('button', { name: 'Reset to defaults', exact: true }).click()
+      await page.getByRole('button', { name: 'Captains, 1 tasks', exact: true }).waitFor()
+      await page.evaluate(() => {
+        const base = {
+          ...window.workspace.tasks[0],
+          status: 'done',
+          delegation: undefined,
+          subagents: [],
+          threadWatches: [],
+          archived: false,
+          archivedAt: undefined,
+          pinned: false,
+          snoozedUntil: undefined,
+          waitingForFeedback: false,
+          captain: undefined,
+        }
+        window.publishTasks([
+          { ...base, id: 'active-order', title: 'Active order' },
+          { ...base, id: 'working-order', title: 'Working order', status: 'running' },
+          { ...base, id: 'waiting-order', title: 'Waiting order', waitingForFeedback: true },
+        ])
+        window.renderList(false)
+      })
     } else {
       await page.evaluate(() =>
         window.updatePreferences({
@@ -1117,13 +1321,13 @@ try {
     const scopedChild = page.getByRole('button', {
       name: 'Open child thread Scoped background child',
     })
-    assert.equal(await scopedChild.count(), 0)
+    assert.equal(await scopedChild.count(), 1)
     if (!mobile) {
       await page
         .locator('select[aria-label="Filter threads by computer"]')
         .selectOption(JSON.stringify('studio-local'))
       await page.getByText('Out of scope coordinator', { exact: true }).waitFor()
-      assert.equal(await scopedChild.count(), 0)
+      assert.equal(await scopedChild.count(), 1)
     }
     if (!mobile) {
       await page.evaluate(() => {

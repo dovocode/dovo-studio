@@ -235,15 +235,17 @@ try {
   await densityGroup.getByRole('radio', { name: 'Compact', exact: true }).click()
   await page.getByRole('button', { name: 'Organize sections', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'Organize sections', exact: true })
-  const resetOrder = dialog.getByRole('button', { name: 'Reset section order', exact: true })
-  assert.equal(await resetOrder.isDisabled(), true, 'Reset is disabled at the default order')
-  assert.match(
-    await dialog.innerText(),
-    /Needs input appears automatically below it and cannot be moved/,
+  const resetOrder = dialog.getByRole('button', { name: 'Reset to defaults', exact: true })
+  assert.equal(await resetOrder.isDisabled(), true, 'Reset is disabled at the default config')
+  assert.equal(
+    await dialog
+      .getByRole('checkbox', { name: 'Keep pinned items on top', exact: true })
+      .getAttribute('aria-checked'),
+    'true',
   )
-  await dialog.getByRole('button', { name: 'Move waiting up', exact: true }).click()
+  await dialog.getByRole('button', { name: 'Move Waiting up', exact: true }).click()
   assert.equal(await resetOrder.isEnabled(), true, 'Reset is available after reordering')
-  await dialog.getByRole('button', { name: 'Move waiting up', exact: true }).click()
+  await dialog.getByRole('button', { name: 'Move Waiting up', exact: true }).click()
   assert.deepEqual(await names(), ['Waiting', 'Open', 'Working'])
   assert.equal(
     await page
@@ -316,12 +318,12 @@ try {
   if (!(await page.getByRole('button', { name: 'Organize sections', exact: true }).isVisible()))
     await page.getByRole('button', { name: 'Display options', exact: true }).click()
   await page.getByRole('button', { name: 'Organize sections', exact: true }).click()
-  const pinnedOrderRow = dialog.getByRole('listitem').filter({ hasText: 'Pinned' })
-  await pinnedOrderRow.getByText('Fixed first', { exact: true }).waitFor()
-  assert.equal(await pinnedOrderRow.getByRole('button').count(), 0)
-  assert.equal(await pinnedOrderRow.locator('svg.lucide-lock-keyhole').count(), 1)
   assert.equal(
-    await dialog.getByRole('button', { name: 'Move settled down', exact: true }).isDisabled(),
+    await dialog.getByRole('button', { name: 'Move Needs input up', exact: true }).isDisabled(),
+    true,
+  )
+  assert.equal(
+    await dialog.getByRole('button', { name: 'Move Settled down', exact: true }).isDisabled(),
     true,
   )
   const orderBeforeSettings = await page.evaluate(() => window.savedOrder())
@@ -415,8 +417,8 @@ try {
   if (!(await page.getByRole('button', { name: 'Organize sections', exact: true }).isVisible()))
     await page.getByRole('button', { name: 'Display options', exact: true }).click()
   await page.getByRole('button', { name: 'Organize sections', exact: true }).click()
-  await dialog.getByRole('button', { name: 'Move waiting up', exact: true }).click()
-  await dialog.getByRole('button', { name: 'Move waiting up', exact: true }).click()
+  await dialog.getByRole('button', { name: 'Move Waiting up', exact: true }).click()
+  await dialog.getByRole('button', { name: 'Move Waiting up', exact: true }).click()
   await page.keyboard.press('Escape')
   const openSummary = page.locator('summary').filter({ hasText: 'Open' })
   await openSummary.click()
@@ -591,9 +593,149 @@ try {
   await page.getByRole('button', { name: 'Show fewer settled threads', exact: true }).click()
   await page.evaluate(() => window.applySettledPage(25))
   assert.equal(await settledSummary.textContent(), 'Settled41')
+
+  // Verify custom Thread Overview sections, default Captains separation, presets, and Keep pinned items on top.
+  await page.evaluate(async () => {
+    const base = {
+      repositoryId: 'repo',
+      agentId: '',
+      createdAt: '2026-11-03T10:00:00Z',
+      draft: '',
+      files: [],
+      messages: [],
+      turns: [],
+      status: 'done',
+      archived: false,
+    }
+    window.sources = undefined
+    window.source = {
+      runtimeId: 'runtime',
+      name: 'Runtime',
+      online: true,
+      workspace: {
+        tasks: [
+          {
+            ...base,
+            id: 'pin-cap',
+            title: 'Pinned Captain',
+            pinned: true,
+            captain: { enabled: true, revision: '1', updatedAt: '2026-11-03T10:00:00Z' },
+          },
+          { ...base, id: 'pin-thr', title: 'Pinned thread', pinned: true },
+          {
+            ...base,
+            id: 'cap-open',
+            title: 'Release Captain',
+            captain: { enabled: true, revision: '1', updatedAt: '2026-11-03T10:00:00Z' },
+          },
+          {
+            ...base,
+            id: 'cap-work',
+            title: 'Running Captain',
+            status: 'running',
+            captain: { enabled: true, revision: '1', updatedAt: '2026-11-03T10:00:00Z' },
+          },
+          { ...base, id: 'thr-open', title: 'Normal thread' },
+          { ...base, id: 'thr-work', title: 'Working thread', status: 'running' },
+        ],
+        repositories: [{ id: 'repo', name: 'Project', path: '/project' }],
+        agents: [],
+      },
+      snapshot: { runtimeId: 'runtime', questions: [], approvals: [] },
+    }
+    await window.remount()
+  })
+  const sectionIds = () =>
+    page
+      .locator('[data-section]')
+      .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-section')))
+  await page.locator('[data-section="captains"]').waitFor()
+  assert.deepEqual(
+    await sectionIds(),
+    ['pinned', 'captains', 'active', 'working'],
+    'Default Thread Overview preset separates Captains from Open and Working threads with Pinned on top',
+  )
+  assert.deepEqual(await page.locator('[data-section="captains"] button').allTextContents(), [
+    'Release Captain',
+    'Running Captain',
+  ])
+  if (!(await page.getByRole('button', { name: 'Organize sections', exact: true }).isVisible()))
+    await page.getByRole('button', { name: 'Display options', exact: true }).click()
+  await page.getByRole('button', { name: 'Organize sections', exact: true }).click()
+  const pinToggle = dialog.getByRole('checkbox', {
+    name: 'Keep pinned items on top',
+    exact: true,
+  })
+  await pinToggle.click()
+  assert.deepEqual(
+    await sectionIds(),
+    ['captains', 'active', 'working'],
+    'Turning off Keep pinned items on top removes the top Pinned section',
+  )
+  assert.deepEqual(
+    await page.locator('[data-section="captains"] button').allTextContents(),
+    ['Pinned Captain', 'Release Captain', 'Running Captain'],
+    'Pinned Captain sorts first inside Captains when Keep pinned items on top is off',
+  )
+  assert.deepEqual(
+    await page.locator('[data-section="active"] button').allTextContents(),
+    ['Pinned thread', 'Normal thread'],
+    'Pinned thread sorts first inside Open when Keep pinned items on top is off',
+  )
+  await pinToggle.click()
+  assert.equal((await sectionIds())[0], 'pinned')
+
+  // Add a custom section matching working Captains and move it above Captains.
+  await dialog.getByRole('button', { name: 'Add section', exact: true }).click()
+  await dialog.getByLabel('New section name', { exact: true }).fill('Running Captains')
+  await dialog.getByRole('checkbox', { name: 'New section name: Threads', exact: true }).click()
+  await dialog.getByRole('checkbox', { name: 'New section name: Captains', exact: true }).click()
+  await dialog.getByRole('combobox', { name: 'New section name status filter' }).click()
+  await page.getByRole('option', { name: 'Working', exact: true }).click()
+  await dialog.getByRole('button', { name: 'Add section', exact: true }).click()
+  for (let i = 0; i < 6; i++) {
+    await dialog.getByRole('button', { name: 'Move Running Captains up', exact: true }).click()
+  }
+  assert.deepEqual(
+    await sectionIds(),
+    ['pinned', 'custom-running-captains', 'captains', 'active', 'working'],
+    'Custom Running Captains section claims working Captains before Captains',
+  )
+  assert.deepEqual(
+    await page.locator('[data-section="custom-running-captains"] button').allTextContents(),
+    ['Running Captain'],
+  )
+  assert.deepEqual(await page.locator('[data-section="captains"] button').allTextContents(), [
+    'Release Captain',
+  ])
+
+  // Disabling all Captain sections routes unmatched active Captains into Other.
+  await dialog.getByRole('checkbox', { name: 'Show Running Captains section', exact: true }).click()
+  await dialog.getByRole('checkbox', { name: 'Show Captains section', exact: true }).click()
+  assert.deepEqual(
+    await sectionIds(),
+    ['pinned', 'active', 'working', 'other'],
+    'Unmatched active Captains appear in Other instead of disappearing',
+  )
+
+  // By status preset merges Captains and Threads into Open and Working; Reset restores By type.
+  await dialog.getByRole('button', { name: 'By status', exact: true }).click()
+  assert.deepEqual(
+    await sectionIds(),
+    ['pinned', 'active', 'working'],
+    'By status preset groups Captains and Threads together by status',
+  )
+  await dialog.getByRole('button', { name: 'Reset to defaults', exact: true }).click()
+  assert.deepEqual(
+    await sectionIds(),
+    ['pinned', 'captains', 'active', 'working'],
+    'Reset to defaults restores the By type preset',
+  )
+  await page.keyboard.press('Escape')
+
   assert.deepEqual(errors, [])
   console.log(
-    'Thread categories: overview organizer, live reordering, collapse state, keyboard task order, cold-start persistence, hidden/empty sections, boundaries, reset and stable settled counts across paging and replicas verified.',
+    'Thread categories: overview organizer, custom sections, presets, pin toggle, live reordering, collapse state, keyboard task order, cold-start persistence, hidden/empty sections, boundaries, reset and stable settled counts across paging and replicas verified.',
   )
 } finally {
   await browser.close()

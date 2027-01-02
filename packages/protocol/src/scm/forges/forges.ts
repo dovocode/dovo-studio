@@ -90,6 +90,74 @@ export const forgeConnectionSchema = mutableStruct({
   revision: Schema.String,
 })
 export type ForgeConnection = Schema.Schema.Type<typeof forgeConnectionSchema>
+export const DEFAULT_GITHUB_CLI_CONNECTION_ID = 'dovo:github-cli-default'
+export const DEFAULT_GITHUB_CLI_CONNECTION_REVISION = 'default'
+export function isDefaultGithubCliConnectionId(connectionId?: string | null): boolean {
+  return connectionId === DEFAULT_GITHUB_CLI_CONNECTION_ID
+}
+export function defaultGithubCliConnection(): ForgeConnection {
+  return {
+    id: DEFAULT_GITHUB_CLI_CONNECTION_ID,
+    name: 'Default GitHub CLI',
+    provider: 'github',
+    baseUrl: 'https://github.com',
+    credential: 'gh',
+    revision: DEFAULT_GITHUB_CLI_CONNECTION_REVISION,
+  }
+}
+export function selectableForgeConnections(
+  connections: readonly ForgeConnection[],
+  options?: { includeDefaultGithubCli?: boolean; selectedConnectionId?: string | null },
+): ForgeConnection[] {
+  const saved = connections.filter((connection) => !isDefaultGithubCliConnectionId(connection.id))
+  if (
+    options?.includeDefaultGithubCli ||
+    isDefaultGithubCliConnectionId(options?.selectedConnectionId)
+  )
+    return [defaultGithubCliConnection(), ...saved]
+  return saved
+}
+export function defaultGithubRepositoryFromIdentity(identity?: string | null): string {
+  if (!identity) return ''
+  const match = /^github\.com\/([^/\s]+\/[^/\s]+)$/i.exec(identity.trim())
+  return match?.[1] ?? ''
+}
+export function matchingUrlPullConnections(
+  url: string,
+  connections: readonly ForgeConnection[],
+  options?: {
+    provider?: ForgeProvider
+    includeDefaultGithubCli?: boolean
+    selectedConnectionId?: string | null
+  },
+): ForgeConnection[] {
+  let parsed: URL
+  try {
+    parsed = new URL(url)
+  } catch {
+    return []
+  }
+  const targetHost = parsed.host.toLowerCase()
+  const savedMatching = connections.filter((connection) => {
+    if (isDefaultGithubCliConnectionId(connection.id)) return false
+    if (options?.provider && connection.provider !== options.provider) return false
+    try {
+      return new URL(connection.baseUrl).host.toLowerCase() === targetHost
+    } catch {
+      return false
+    }
+  })
+  const isGithubCom = parsed.origin.toLowerCase() === 'https://github.com'
+  const selectedDefault = isDefaultGithubCliConnectionId(options?.selectedConnectionId)
+  if (
+    isGithubCom &&
+    (!options?.provider || options.provider === 'github') &&
+    (options?.includeDefaultGithubCli || selectedDefault) &&
+    (savedMatching.length > 0 || selectedDefault)
+  )
+    return [defaultGithubCliConnection(), ...savedMatching]
+  return savedMatching
+}
 export const forgeConnectionsSchema = mutableStruct({
   connections: mutableArray(forgeConnectionSchema),
 })

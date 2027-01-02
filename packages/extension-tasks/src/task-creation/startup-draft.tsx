@@ -21,6 +21,7 @@ import type { SelectRemoteProject } from '../chat/composer/composer-project'
 import { StartupShelf } from './startup-shelf'
 import { TaskEmptyState } from './task-empty-state'
 import { WorkHomeDesk } from './work-home-desk'
+import { consumeArmedStartupCaptain, setCaptainDraft } from '../captains/captain-draft'
 import { buildWorkHomeStarters } from '@dovo/studio-core/work-home'
 import type { TaskSource } from '../list/task-collection'
 import type { Repository } from '@dovo/studio-core'
@@ -180,6 +181,11 @@ export function StartupDraft({
     committedTask ??
     (selection?.runtimeId === store.activeRuntimeId ? selection.task : undefined) ??
     initialTask
+  useLayoutEffect(() => {
+    if (consumeArmedStartupCaptain()) {
+      setCaptainDraft(task.id, { enabled: true })
+    }
+  }, [task.id])
   const owner = useRef<{ taskId: string; runtimeId: string | null } | null>(null)
   useLayoutEffect(() => {
     const current = { taskId: task.id, runtimeId: store.activeRuntimeId }

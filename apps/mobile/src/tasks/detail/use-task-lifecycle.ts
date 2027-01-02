@@ -6,6 +6,8 @@ import { workspacePatchResultSchema } from '@dovo/protocol'
 import { Alert, Platform } from 'react-native'
 import { Schema, Effect } from 'effect'
 import {
+  captainResultSchema,
+  isCaptain,
   latestCompletedTaskTurn,
   hasUnviewedTaskCompletion,
   responses,
@@ -67,6 +69,7 @@ const lifecycleRuntime =
       activeId,
       ownerProfile: owner?.profile,
       ownerConnected: !!owner?.connected,
+      captainsSupported: owner?.snapshot?.captainsSupported === true,
       readRuntimeEffect,
       refreshRuntimeEffect,
       callEffect,
@@ -81,6 +84,7 @@ export function useTaskLifecycle(task: Task, runtimeId?: string, onDeleted?: () 
     activeId,
     ownerProfile,
     ownerConnected,
+    captainsSupported,
     readRuntimeEffect,
     refreshRuntimeEffect,
     callEffect,
@@ -143,9 +147,53 @@ export function useTaskLifecycle(task: Task, runtimeId?: string, onDeleted?: () 
     busy,
     error,
     enabled,
+    captainsSupported,
     onCurrentRuntime,
     readStateEnabled,
     unread,
+    toggleCaptain: () => {
+      const nextEnabled = !isCaptain(task)
+      return act(() =>
+        ownerCall(
+          '/api/tasks/captain',
+          {
+            taskId: task.id,
+            enabled: nextEnabled,
+            expectedRevision: task.captain?.revision,
+          },
+          captainResultSchema,
+        ).pipe(
+          Effect.tap((updated) =>
+            Effect.sync(() => {
+              Alert.alert(
+                nextEnabled ? uiText('Thread is now a Captain') : uiText('Captain mode turned off'),
+                nextEnabled
+                  ? uiText('Rules and watched threads are ready in the Crew tab.')
+                  : uiText('Rules and watched threads stay saved if you turn it back on.'),
+                [
+                  {
+                    text: uiText('Undo'),
+                    onPress: () =>
+                      act(() =>
+                        ownerCall(
+                          '/api/tasks/captain',
+                          {
+                            taskId: task.id,
+                            enabled: !nextEnabled,
+                            expectedRevision: updated.revision,
+                          },
+                          captainResultSchema,
+                        ),
+                      ),
+                  },
+                  { text: uiText('OK') },
+                ],
+              )
+            }),
+          ),
+        ),
+      )
+    },
     toggleRead: () =>
       act(() =>
         mobileWorkflow(function* () {

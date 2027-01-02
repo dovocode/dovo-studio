@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vite-plus/test'
 import { decodeResult } from '@dovo/protocol'
-import { forgeConnectionInputSchema } from '@dovo/studio-core'
+import {
+  DEFAULT_GITHUB_CLI_CONNECTION_ID,
+  defaultGithubCliConnection,
+  defaultGithubRepositoryFromIdentity,
+  forgeConnectionInputSchema,
+  matchingUrlPullConnections,
+  selectableForgeConnections,
+  type ForgeConnection,
+} from '@dovo/studio-core'
 import { switchBitbucketDeployment } from './bitbucket-deployment'
 import { projectUsage, projectUsageLabel } from './project-usage'
 
@@ -60,5 +68,99 @@ describe('project usage', () => {
   })
   it('says when a project is unused', () => {
     expect(projectUsageLabel(projectUsage('empty', [task('a')]))).toBe('No threads')
+  })
+})
+
+describe('default GitHub CLI provider selection', () => {
+  const workGithub: ForgeConnection = {
+    id: 'conn-work',
+    name: 'Work',
+    provider: 'github',
+    baseUrl: 'https://github.com',
+    credential: 'gh',
+    cliProfile: 'work-user',
+    revision: 'rev-1',
+  }
+  const enterpriseGithub: ForgeConnection = {
+    id: 'conn-ghe',
+    name: 'Enterprise',
+    provider: 'github',
+    baseUrl: 'https://github.enterprise.example',
+    credential: 'token',
+    revision: 'rev-2',
+  }
+  const gitlab: ForgeConnection = {
+    id: 'conn-gitlab',
+    name: 'GitLab',
+    provider: 'gitlab',
+    baseUrl: 'https://gitlab.com',
+    credential: 'token',
+    revision: 'rev-3',
+  }
+
+  it('includes Default GitHub CLI when supported and omits it on older runtimes unless selected', () => {
+    expect(
+      selectableForgeConnections([workGithub], { includeDefaultGithubCli: true }).map((c) => c.id),
+    ).toEqual([DEFAULT_GITHUB_CLI_CONNECTION_ID, 'conn-work'])
+    expect(
+      selectableForgeConnections([workGithub], { includeDefaultGithubCli: false }).map((c) => c.id),
+    ).toEqual(['conn-work'])
+    expect(
+      selectableForgeConnections([workGithub], {
+        includeDefaultGithubCli: false,
+        selectedConnectionId: DEFAULT_GITHUB_CLI_CONNECTION_ID,
+      }).map((c) => c.id),
+    ).toEqual([DEFAULT_GITHUB_CLI_CONNECTION_ID, 'conn-work'])
+    expect(
+      selectableForgeConnections([defaultGithubCliConnection(), workGithub], {
+        includeDefaultGithubCli: true,
+      }).map((c) => c.id),
+    ).toEqual([DEFAULT_GITHUB_CLI_CONNECTION_ID, 'conn-work'])
+  })
+
+  it('extracts owner/repo only for github.com identities', () => {
+    expect(defaultGithubRepositoryFromIdentity('github.com/dovocode/dovo-studio')).toBe(
+      'dovocode/dovo-studio',
+    )
+    expect(defaultGithubRepositoryFromIdentity('GITHUB.COM/Owner/Repo')).toBe('Owner/Repo')
+    expect(defaultGithubRepositoryFromIdentity('gitlab.com/group/project')).toBe('')
+    expect(defaultGithubRepositoryFromIdentity(undefined)).toBe('')
+  })
+
+  it('offers Default GitHub CLI for github.com PR URLs when saved accounts also exist', () => {
+    expect(
+      matchingUrlPullConnections('https://github.com/owner/repo/pull/42', [workGithub], {
+        provider: 'github',
+        includeDefaultGithubCli: true,
+      }).map((c) => c.id),
+    ).toEqual([DEFAULT_GITHUB_CLI_CONNECTION_ID, 'conn-work'])
+    expect(
+      matchingUrlPullConnections('https://github.com/owner/repo/pull/42', [], {
+        provider: 'github',
+        includeDefaultGithubCli: true,
+      }),
+    ).toEqual([])
+    expect(
+      matchingUrlPullConnections('https://github.com/owner/repo/pull/42', [workGithub], {
+        provider: 'github',
+        includeDefaultGithubCli: false,
+      }).map((c) => c.id),
+    ).toEqual(['conn-work'])
+    expect(
+      matchingUrlPullConnections(
+        'https://github.enterprise.example/owner/repo/pull/42',
+        [enterpriseGithub],
+        {
+          provider: 'github',
+          includeDefaultGithubCli: true,
+        },
+      ).map((c) => c.id),
+    ).toEqual(['conn-ghe'])
+    expect(
+      matchingUrlPullConnections('https://gitlab.com/group/project/-/merge_requests/9', [gitlab], {
+        provider: 'gitlab',
+        includeDefaultGithubCli: true,
+      }).map((c) => c.id),
+    ).toEqual(['conn-gitlab'])
   })
 })

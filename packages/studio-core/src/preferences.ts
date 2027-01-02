@@ -11,7 +11,25 @@ import {
   taskSnoozeScheduleSchema,
 } from '@dovo/protocol'
 import { accessibleThemeColors, statusColors } from './accessibility'
-import { defaultThreadSectionOrder, threadSectionOrderSchema } from '@dovo/protocol'
+import {
+  applyLegacyThreadSectionOrder,
+  browserOverviewSectionsSchema,
+  cloneBrowserOverviewSections,
+  clonePullOverviewSections,
+  cloneThreadOverviewSections,
+  cloneUnifiedWorkspaceSections,
+  defaultBrowserOverviewSections,
+  defaultPullOverviewSections,
+  defaultThreadOverviewSections,
+  defaultThreadSectionOrder,
+  defaultUnifiedWorkspaceSections,
+  deriveLegacyThreadSectionOrder,
+  pullOverviewSectionsSchema,
+  threadOverviewSectionsSchema,
+  threadSectionOrderSchema,
+  unifiedWorkspaceSectionsSchema,
+  type ThreadSection,
+} from '@dovo/protocol'
 import {
   workspaceRowLayoutsSchema,
   normalizeWorkspaceRowLayout,
@@ -86,6 +104,12 @@ const schema = mutableStruct({
   threadDensity: Schema.Literals(['minimal', 'compact', 'comfortable']),
   collapsedThreadSections: mutableArray(Schema.String),
   threadSectionOrder: threadSectionOrderSchema,
+  threadOverviewSections: threadOverviewSectionsSchema,
+  browserOverviewSections: browserOverviewSectionsSchema,
+  pullOverviewSections: pullOverviewSectionsSchema,
+  pinnedPullUrls: mutableArray(Schema.String),
+  collapsedPullSections: mutableArray(Schema.String),
+  unifiedWorkspaceSections: unifiedWorkspaceSectionsSchema,
   workspaceRowLayouts: workspaceRowLayoutsSchema,
   taskSnoozeMinutes: taskSnoozeMinutesSchema,
   taskSnoozeSchedule: taskSnoozeScheduleSchema,
@@ -230,6 +254,10 @@ const schema = mutableStruct({
   browserAgentAccess: Schema.Record(Schema.String, Schema.Boolean),
   browserLinkOpening: Schema.Literals(['preview', 'tab']),
   browserSortByActivity: Schema.Boolean,
+  browserTabGroupsEnabled: Schema.Boolean,
+  browserNestedTabsEnabled: Schema.Boolean,
+  collapsedBrowserTabGroupNames: mutableArray(Schema.String),
+  collapsedBrowserTabIds: mutableArray(Schema.String),
   browserViewport: Schema.Literals(['fill', 'phone', 'tablet', 'desktop']),
   hiddenNavSections: mutableArray(Schema.String),
   navSectionOrder: mutableArray(Schema.String),
@@ -281,6 +309,12 @@ export const defaultAppPreferences: AppPreferences = {
   threadDensity: 'compact',
   collapsedThreadSections: ['waiting', 'snoozed', 'settled'],
   threadSectionOrder: [...defaultThreadSectionOrder],
+  threadOverviewSections: cloneThreadOverviewSections(defaultThreadOverviewSections),
+  browserOverviewSections: cloneBrowserOverviewSections(defaultBrowserOverviewSections),
+  pullOverviewSections: clonePullOverviewSections(defaultPullOverviewSections),
+  pinnedPullUrls: [],
+  collapsedPullSections: [],
+  unifiedWorkspaceSections: cloneUnifiedWorkspaceSections(defaultUnifiedWorkspaceSections),
   workspaceRowLayouts: {},
   taskSnoozeMinutes: [...defaultTaskSnoozeMinutes],
   taskSnoozeSchedule: {
@@ -401,6 +435,10 @@ export const defaultAppPreferences: AppPreferences = {
   browserAgentAccess: {},
   browserLinkOpening: 'preview',
   browserSortByActivity: true,
+  browserTabGroupsEnabled: true,
+  browserNestedTabsEnabled: true,
+  collapsedBrowserTabGroupNames: [],
+  collapsedBrowserTabIds: [],
   browserViewport: 'fill',
   notificationQuietHours: { enabled: false, startHour: 22, endHour: 8 },
   mutedProjectIds: [],
@@ -496,6 +534,18 @@ export function readAppPreferences(): AppPreferences {
     const candidate = { ...defaultAppPreferences, [field]: saved[field] }
     if (decodeResult(schema, candidate).success) merged[field] = saved[field]
   }
+  const hasSavedThreadOverviewSections =
+    'threadOverviewSections' in saved &&
+    decodeResult(schema, {
+      ...defaultAppPreferences,
+      threadOverviewSections: saved.threadOverviewSections,
+    }).success
+  if (!hasSavedThreadOverviewSections && 'threadSectionOrder' in saved) {
+    merged.threadOverviewSections = applyLegacyThreadSectionOrder(
+      defaultThreadOverviewSections,
+      merged.threadSectionOrder as ThreadSection[],
+    )
+  }
   const result = decodeResult(schema, merged)
   lastRead = result.success ? result.data : defaultAppPreferences
   cached = { ...lastRead, ...pending }
@@ -516,7 +566,16 @@ export function updateAppPreferences(
   // Read the latest stored document before replacing it, including writes from other windows.
   cached = undefined
   const current = readAppPreferences()
-  const changes = typeof update === 'function' ? update(current) : update
+  const rawChanges = typeof update === 'function' ? update(current) : update
+  const changes: Partial<AppPreferences> = { ...rawChanges }
+  if (changes.threadOverviewSections && !changes.threadSectionOrder) {
+    changes.threadSectionOrder = deriveLegacyThreadSectionOrder(changes.threadOverviewSections)
+  } else if (changes.threadSectionOrder && !changes.threadOverviewSections) {
+    changes.threadOverviewSections = applyLegacyThreadSectionOrder(
+      current.threadOverviewSections,
+      changes.threadSectionOrder,
+    )
+  }
   if (
     !pending &&
     readError === null &&

@@ -8,14 +8,20 @@ import {
   PinOff,
   AlarmClock,
   ExternalLink,
+  ArrowUpLeft,
   ArrowUpRight,
+  ChevronDown,
+  ChevronRight,
   Copy,
   CopyPlus,
+  CornerDownRight,
   Check,
   CircleUser,
+  Layers,
   Link,
   MessagesSquare,
   Undo2,
+  Unlink2,
   Volume2,
   VolumeX,
 } from 'lucide-react'
@@ -37,14 +43,18 @@ import {
   browserTabBadge,
   browserTabCategory,
   browserTabKeepsAwake,
+  isGroupableBrowserTabItem,
+  isNestableBrowserTab,
   runtimeComputerName,
   taskDisplayProject,
+  type BrowserTabGroupColor,
   type BrowserTabState,
 } from '@dovo/protocol'
 import { WorkspaceTypeBadge } from '../unified/workspace-type-badge'
 import { BrowserFavicon } from './browser-favicon'
+import { groupColors } from './browser-groups'
 import { useBrowserProfileDetails } from './browser-profile-label'
-import type { DragEventHandler } from 'react'
+import type { CSSProperties, DragEventHandler } from 'react'
 import type { BrowserTab } from './shared-browser-tabs'
 import { formatBrowserMemoryBadge } from './browser-split-helpers'
 
@@ -77,7 +87,24 @@ export function BrowserTabRow({
   disabled = false,
   singleLine = false,
   workspaceType,
+  pinnedRow = false,
   density: listDensity = 'compact',
+  nestDepth = 0,
+  hasChildren = false,
+  childCount = 0,
+  childrenCollapsed = false,
+  onToggleChildren,
+  nestedTabsEnabled = false,
+  onNewNestedTab,
+  onNestUnder,
+  onUnnest,
+  onCloseWithChildren,
+  nestTargets,
+  tabGroupsEnabled = false,
+  existingGroups,
+  onAssignGroup,
+  onUngroupTab,
+  onManageGroups,
 }: {
   tab: BrowserTab
   active: boolean
@@ -110,7 +137,25 @@ export function BrowserTabRow({
   singleLine?: boolean
   /** Set in the mixed Unified list, where pinned tabs are labelled rows instead of icon tiles. */
   workspaceType?: boolean
+  /** Render a pinned tab as a labelled row inside a regular section when Keep pinned items on top is off. */
+  pinnedRow?: boolean
   density?: 'minimal' | 'compact' | 'comfortable'
+  nestDepth?: number
+  hasChildren?: boolean
+  childCount?: number
+  childrenCollapsed?: boolean
+  onToggleChildren?: () => void
+  nestedTabsEnabled?: boolean
+  onNewNestedTab?: () => void
+  onNestUnder?: (parentTabId: string) => void
+  onUnnest?: () => void
+  onCloseWithChildren?: () => void
+  nestTargets?: readonly { id: string; title: string }[]
+  tabGroupsEnabled?: boolean
+  existingGroups?: readonly { name: string; color: BrowserTabGroupColor }[]
+  onAssignGroup?: (name: string, color: BrowserTabGroupColor) => void
+  onUngroupTab?: () => void
+  onManageGroups?: () => void
   reorder?: {
     dragging: boolean
     edge?: 'before' | 'after'
@@ -159,7 +204,7 @@ export function BrowserTabRow({
       ? uiText('Moves to Settled. Reloads when reopened.')
       : uiText('Moves to Settled.')
   const savedLayout = useWorkspaceRowLayout('website')
-  const pinnedTile = !!tab.pinned && !workspaceType && !singleLine
+  const pinnedTile = !!tab.pinned && !workspaceType && !singleLine && !pinnedRow
   const density = singleLine ? 'minimal' : listDensity
   const layout = pinnedTile || singleLine ? undefined : savedLayout
   const { name: profile, emoji } = useBrowserProfileDetails(tab)
@@ -294,6 +339,12 @@ export function BrowserTabRow({
       </span>
     </span>
   )
+  const nestStyle =
+    !pinnedTile && nestDepth > 0
+      ? ({ '--browser-nest-depth': nestDepth } as CSSProperties)
+      : undefined
+  const canNest = nestedTabsEnabled && isNestableBrowserTab(tab)
+  const canGroup = tabGroupsEnabled && isGroupableBrowserTabItem(tab)
   return (
     <ContextMenu.Root
       onOpenChange={(open) => {
@@ -308,6 +359,9 @@ export function BrowserTabRow({
           data-pinned={tab.pinned && !workspaceType ? (pinnedTile ? 'tile' : 'row') : undefined}
           data-detached={!!tab.detached || undefined}
           data-density={pinnedTile ? undefined : density}
+          data-nested-depth={!pinnedTile && nestDepth > 0 ? nestDepth : undefined}
+          data-has-children={!pinnedTile && hasChildren ? 'true' : undefined}
+          style={nestStyle}
           draggable={!!reorder}
           onDragStart={reorder?.onDragStart}
           onDragOver={reorder?.onDragOver}
@@ -339,6 +393,28 @@ export function BrowserTabRow({
             active ? 'text-foreground' : 'text-muted-foreground hover:text-foreground',
           )}
         >
+          {!pinnedTile && hasChildren && onToggleChildren && (
+            <button
+              type="button"
+              className="studio-browser-tab-twist focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              aria-expanded={!childrenCollapsed}
+              aria-label={
+                childrenCollapsed
+                  ? uiText('Expand nested tabs under {value0}', { value0: title })
+                  : uiText('Collapse nested tabs under {value0}', { value0: title })
+              }
+              onClick={(event) => {
+                event.stopPropagation()
+                onToggleChildren()
+              }}
+            >
+              {childrenCollapsed ? (
+                <ChevronRight size={11} aria-hidden="true" />
+              ) : (
+                <ChevronDown size={11} aria-hidden="true" />
+              )}
+            </button>
+          )}
           <button
             type="button"
             disabled={disabled}
@@ -425,11 +501,22 @@ export function BrowserTabRow({
               <>
                 <span
                   className={cn(
-                    'studio-browser-tab-title min-w-0',
+                    'studio-browser-tab-title inline-flex min-w-0 items-center gap-1',
                     density === 'comfortable' ? 'line-clamp-2' : 'truncate',
                   )}
                 >
-                  {title}
+                  {tab.pinned && pinnedRow && (
+                    <Pin size={11} aria-label="Pinned" className="shrink-0 text-muted-foreground" />
+                  )}
+                  <span className="min-w-0 truncate">{title}</span>
+                  {hasChildren && childrenCollapsed && childCount > 0 && (
+                    <span
+                      aria-label={uiText('{value0} nested tabs', { value0: childCount })}
+                      className="shrink-0 rounded bg-surface-l3 px-1 py-px text-glyph font-medium tabular-nums text-ink-tertiary"
+                    >
+                      +{childCount}
+                    </span>
+                  )}
                 </span>
                 {density !== 'minimal' && identity}
                 {workspaceType && live && (
@@ -544,6 +631,91 @@ export function BrowserTabRow({
             Duplicate tab
           </ContextMenu.Item>
         )}
+        {canNest &&
+          (onNewNestedTab ||
+            (onNestUnder && nestTargets?.length) ||
+            (tab.parentTabId && onUnnest)) && (
+            <>
+              <ContextMenu.Separator className="my-1 h-px bg-border" />
+              {onNewNestedTab && (
+                <ContextMenu.Item className={menuItem} disabled={busy} onSelect={onNewNestedTab}>
+                  <CornerDownRight size={13} />
+                  {uiText('New nested tab')}
+                </ContextMenu.Item>
+              )}
+              {onNestUnder && !!nestTargets?.length && (
+                <ContextMenu.Sub>
+                  <ContextMenu.SubTrigger className={menuItem} disabled={busy}>
+                    <CornerDownRight size={13} />
+                    {uiText('Nest under tab')}
+                    <ArrowUpRight size={13} className="ml-auto" />
+                  </ContextMenu.SubTrigger>
+                  <ContextMenu.SubContent className="studio-menu-surface studio-row-menu studio-browser-tab-menu z-50 max-h-[var(--available-height)] min-w-44 max-w-64 overflow-y-auto overscroll-contain rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1">
+                    {nestTargets.map((target) => (
+                      <ContextMenu.Item
+                        key={target.id}
+                        className={menuItem}
+                        disabled={busy}
+                        onSelect={() => onNestUnder(target.id)}
+                      >
+                        <span className="min-w-0 flex-1 truncate">{target.title}</span>
+                      </ContextMenu.Item>
+                    ))}
+                  </ContextMenu.SubContent>
+                </ContextMenu.Sub>
+              )}
+              {tab.parentTabId && onUnnest && (
+                <ContextMenu.Item className={menuItem} disabled={busy} onSelect={onUnnest}>
+                  <ArrowUpLeft size={13} />
+                  {uiText('Move to top level')}
+                </ContextMenu.Item>
+              )}
+            </>
+          )}
+        {canGroup && (onAssignGroup || onManageGroups || (tab.groupName && onUngroupTab)) && (
+          <>
+            <ContextMenu.Separator className="my-1 h-px bg-border" />
+            <ContextMenu.Sub>
+              <ContextMenu.SubTrigger className={menuItem} disabled={busy}>
+                <Layers size={13} />
+                {uiText('Tab group')}
+                <ArrowUpRight size={13} className="ml-auto" />
+              </ContextMenu.SubTrigger>
+              <ContextMenu.SubContent className="studio-menu-surface studio-row-menu studio-browser-tab-menu z-50 max-h-[var(--available-height)] min-w-44 max-w-64 overflow-y-auto overscroll-contain rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1">
+                {onAssignGroup &&
+                  existingGroups?.map((group) => (
+                    <ContextMenu.Item
+                      key={group.name}
+                      className={menuItem}
+                      disabled={busy}
+                      onSelect={() => onAssignGroup(group.name, group.color)}
+                    >
+                      <span
+                        className={cn('size-2 shrink-0 rounded-full', groupColors[group.color])}
+                      />
+                      <span className="min-w-0 flex-1 truncate">{group.name}</span>
+                      {tab.groupName === group.name && <Check size={12} className="shrink-0" />}
+                    </ContextMenu.Item>
+                  ))}
+                {!!existingGroups?.length && onManageGroups && (
+                  <ContextMenu.Separator className="my-1 h-px bg-border" />
+                )}
+                {onManageGroups && (
+                  <ContextMenu.Item className={menuItem} disabled={busy} onSelect={onManageGroups}>
+                    <Layers size={13} />
+                    {uiText('Organize tab groups…')}
+                  </ContextMenu.Item>
+                )}
+                {tab.groupName && onUngroupTab && (
+                  <ContextMenu.Item className={menuItem} disabled={busy} onSelect={onUngroupTab}>
+                    <Unlink2 size={13} />
+                    {uiText('Remove from group')}
+                  </ContextMenu.Item>
+                )}
+              </ContextMenu.SubContent>
+            </ContextMenu.Sub>
+          </>
+        )}
         {tab.pinned && (
           <>
             {onHome && (
@@ -653,6 +825,16 @@ export function BrowserTabRow({
           <ContextMenu.Item className={menuItem} disabled={busy} onSelect={onCloseToRight}>
             <X size={13} />
             Close tabs to the right
+          </ContextMenu.Item>
+        )}
+        {hasChildren && onCloseWithChildren && (
+          <ContextMenu.Item
+            className={menuItem}
+            disabled={busy || tab.pinned}
+            onSelect={onCloseWithChildren}
+          >
+            <X size={13} />
+            {uiText('Close with nested tabs ({value0})', { value0: childCount + 1 })}
           </ContextMenu.Item>
         )}
         <ContextMenu.Item className={menuItem} disabled={busy || tab.pinned} onSelect={onClose}>

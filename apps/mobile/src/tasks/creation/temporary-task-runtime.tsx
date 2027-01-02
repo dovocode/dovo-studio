@@ -11,12 +11,14 @@ import {
 import { Effect, Schema } from 'effect'
 import { runClientEffect } from '@dovo/client-runtime'
 import {
+  captainResultSchema,
   confirmedThreadStart,
   decode,
   runtimeComputerName,
   sameRuntimeConnection,
   taskSchema,
   threadStartMessage,
+  type CaptainStartIntent,
   type Task,
 } from '@dovo/protocol'
 import * as runtimeProvider from '../../runtime/connection/provider'
@@ -194,10 +196,45 @@ export function TemporaryTaskRuntime({
             committed.current = true
             if (mounted.current) setTemporary(false)
           }
+          let requestInput: unknown = input
+          if (
+            path === '/api/tasks/message' &&
+            input !== null &&
+            typeof input === 'object' &&
+            'captain' in input &&
+            input.captain
+          ) {
+            // Early-committed drafts (for example after attachment upload) no longer carry
+            // `createTask` on `/api/tasks/message`, so apply Captain mode before sending.
+            const { captain, ...messageInput } = input as Record<string, unknown> & {
+              captain?: CaptainStartIntent
+            }
+            requestInput = messageInput
+            if (captain?.enabled && !current.current.captain?.enabled) {
+              await runClientEffect(
+                rootCall(
+                  '/api/tasks/captain',
+                  {
+                    taskId: task.id,
+                    enabled: true,
+                    ...(captain.rules ? { rules: captain.rules } : {}),
+                    ...(captain.wake ? { wake: captain.wake } : {}),
+                    ...(captain.briefId ? { briefId: captain.briefId } : {}),
+                    ...(captain.missionProgramId
+                      ? { missionProgramId: captain.missionProgramId }
+                      : {}),
+                  },
+                  captainResultSchema,
+                  undefined,
+                  options,
+                ),
+              )
+            }
+          }
           const result = await runClientEffect(
             (needsTask || committed.current ? rootCall : rootRead)(
               path,
-              input,
+              requestInput,
               schema,
               method,
               options,

@@ -30,13 +30,12 @@ export function threadFamily(
     return ids
   }
   const ids = familyIds()
-  const deletingBot = action === 'delete' && !!s.store.taskSummary(id).bot
   const requireIdle = () => {
     for (const taskId of ids) {
       const task = s.store.taskSummary(taskId)
       const handoff = task.machineHandoff
       if (
-        deletingBot &&
+        action === 'delete' &&
         s.threadWatch
           .list(taskId)
           .some(
@@ -48,7 +47,7 @@ export function threadFamily(
       )
         throw new HttpError(
           409,
-          'Stop or unlink delegated work on other computers before deleting this Bot. Reconnect offline workers if their state is unknown.',
+          'Stop or unlink delegated work on other computers before deleting this thread. Reconnect offline workers if their state is unknown.',
         )
       if (
         handoff &&
@@ -141,11 +140,13 @@ export function deleteThreadRecords(
         .prepare('DELETE FROM documents WHERE id IN (?,?)')
         .run('race-comparison:' + task.raceId, 'race-pending:' + task.raceId)
   }
+  s.captainReceipts.forgetTasks([...ids])
   for (const taskId of ids) {
     s.store.forgetWorktreeHead(taskId)
     s.projectTransfers.discardStagedThread(taskId)
     s.activity.deleteScope(taskId)
     s.agentThread.deleteTask(taskId)
+    s.captainWake.clear(taskId)
     s.memory.removeBot(taskId)
     s.memoryReaddGuard.deleteByBot(taskId)
     s.botItems.deleteByBot(taskId)

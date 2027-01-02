@@ -18,6 +18,7 @@ import {
 } from 'react'
 import {
   ChevronDown,
+  ChevronRight,
   Globe2,
   House,
   Monitor,
@@ -25,10 +26,15 @@ import {
   ScrollText,
   SquarePen,
   Terminal,
+  Unlink2,
   X,
 } from 'lucide-react'
 import {
+  applyBrowserTabGroup,
+  isGroupableBrowserTabItem,
   omittedSettledCount,
+  normalizeUnifiedWorkspaceSections,
+  partitionBrowserTabGroups,
   settledThreadPreviewLimit,
   templateTaskFields,
   watchRuntimeSettled,
@@ -45,9 +51,11 @@ import {
   taskFamilyInputIds,
   previewUrl,
   wakeBrowserTab,
+  type BrowserTabTreeRow,
   type Repository,
   type RuntimeSnapshot,
   type TerminalInfo,
+  type UnifiedSectionStatusFilter,
   type UpdateTerminal,
 } from '@dovo/protocol'
 import {
@@ -55,6 +63,7 @@ import {
   createTask,
   resolveTaskDefaults,
   StudioHostProvider,
+  updateAppPreferences,
   useAppPreferences,
   useStudioHost,
   useWorkspace,
@@ -88,6 +97,7 @@ import {
   type BrowserOpenLink,
   type BrowserTabTarget,
 } from '../browser/browser-pane'
+import { groupColors } from '../browser/browser-groups'
 import type { BrowserTab } from '../browser/shared-browser-tabs'
 import { taskActionClient, useTaskActionStore } from '../list/task-row-actions'
 import { ThreadDisplayOptions } from '../list/thread-display-options'
@@ -139,13 +149,13 @@ import {
   pageStatus,
   terminalSectionStatus,
   threadStatus,
+  unifiedWorkspaceSections,
   workspaceSectionTotal,
-  workspaceSections,
   type LaterSectionId,
-  type MainSectionId,
   type WorkspaceSection,
   type WorkspaceStatus,
 } from './workspace-sections'
+import { UnifiedSectionsDialog } from './unified-sections-dialog'
 import { ThreadRenameHost } from '../detail/rename-thread'
 import { MiniPlayerHost } from '../detail/mini-player'
 import {
@@ -218,7 +228,7 @@ function readStoredWorkspaceTypeFilter(): TypeFilter {
   }
   return 'all'
 }
-type SectionId = MainSectionId | LaterSectionId | 'later'
+type SectionId = string
 /** Bots have their own strip above the sections. */
 const isBot = (resource: WorkspaceResource) =>
   resource.row.kind === 'thread' && !!resource.row.task.bot
@@ -265,6 +275,7 @@ export default function UnifiedWorkspace({
 
 const workspaceContentPreferenceKeys = [
   'threadSectionOrder',
+  'unifiedWorkspaceSections',
   'workingSection',
   'threadDensity',
   'projectGrouping',
@@ -462,6 +473,7 @@ function WorkspaceNavigation({
 function SidebarSection({
   id,
   name,
+  status,
   count,
   breakdown,
   expanded,
@@ -471,6 +483,7 @@ function SidebarSection({
 }: {
   id: SectionId
   name: string
+  status?: UnifiedSectionStatusFilter
   count: number
   breakdown?: string
   expanded: boolean
@@ -479,10 +492,18 @@ function SidebarSection({
   children: ReactNode
 }) {
   const uiText = useInterfaceText()
+  const showStatusDot =
+    id === 'needs-input' ||
+    id === 'working' ||
+    id === 'snoozed' ||
+    id === 'settled' ||
+    status === 'needs-input' ||
+    status === 'working'
   return (
     <section aria-label={`${name} workspace items`}>
       <details
         data-section={id}
+        data-section-status={status && status !== 'all' ? status : undefined}
         open={expanded || revealMatches}
         className="group studio-list-section mb-1 shrink-0"
       >
@@ -495,9 +516,7 @@ function SidebarSection({
           }}
         >
           <ChevronDown size={11} className="studio-list-section-chevron" aria-hidden="true" />
-          {id !== 'pinned' && id !== 'active' && id !== 'later' && (
-            <span className="studio-thread-section-dot" aria-hidden="true" />
-          )}
+          {showStatusDot && <span className="studio-thread-section-dot" aria-hidden="true" />}
           <span className="min-w-0 flex-1 truncate">{uiText(name)}</span>
           {breakdown && <span className="truncate text-micro font-normal">{breakdown}</span>}
           <span>{count}</span>
@@ -1493,7 +1512,64 @@ function WorkspaceContent({
     [],
   )
   /** One row per item, in its kind's established design. */
-  const renderResource = (resource: WorkspaceResource, pinnedPage = false) => {
+  const sectionConfig = useMemo(
+    () => normalizeUnifiedWorkspaceSections(preferences.unifiedWorkspaceSections),
+    [preferences.unifiedWorkspaceSections],
+  )
+  const browserTabGroupsEnabled = preferences.browserTabGroupsEnabled !== false
+  const browserNestedTabsEnabled = preferences.browserNestedTabsEnabled !== false
+  const collapsedBrowserTabGroups = useMemo(
+    () => new Set(preferences.collapsedBrowserTabGroupNames ?? []),
+    [preferences.collapsedBrowserTabGroupNames],
+  )
+  const collapsedBrowserTabs = useMemo(
+    () => new Set(preferences.collapsedBrowserTabIds ?? []),
+    [preferences.collapsedBrowserTabIds],
+  )
+  const toggleBrowserTabGroup = useCallback(
+    (name: string) => {
+      const current = preferences.collapsedBrowserTabGroupNames ?? []
+      updateAppPreferences({
+        collapsedBrowserTabGroupNames: current.includes(name)
+          ? current.filter((entry) => entry !== name)
+          : [...current, name],
+      })
+    },
+    [preferences.collapsedBrowserTabGroupNames],
+  )
+  const toggleBrowserTabChildren = useCallback(
+    (tabId: string) => {
+      const current = preferences.collapsedBrowserTabIds ?? []
+      updateAppPreferences({
+        collapsedBrowserTabIds: current.includes(tabId)
+          ? current.filter((entry) => entry !== tabId)
+          : [...current, tabId],
+      })
+    },
+    [preferences.collapsedBrowserTabIds],
+  )
+  const ungroupBrowserTabGroup = useCallback(
+    (name: string) => {
+      setBrowserTabs((previous) => {
+        if (!previous) return previous
+        const ids = new Set(
+          previous
+            .filter((item) => isGroupableBrowserTabItem(item) && item.groupName?.trim() === name)
+            .map((item) => item.id),
+        )
+        if (!ids.size) return previous
+        return applyBrowserTabGroup(previous, ids, '', 'blue', {
+          includeDescendants: browserNestedTabsEnabled,
+        })
+      })
+    },
+    [browserNestedTabsEnabled],
+  )
+  const renderResource = (
+    resource: WorkspaceResource,
+    pinnedPage = false,
+    browserRow?: BrowserTabTreeRow<BrowserTab>,
+  ) => {
     const key = workspaceTabKey(resource.tab)
     const status: WorkspaceRowStatus =
       resource.status === 'settled' || resource.status === 'snoozed' ? resource.status : 'active'
@@ -1542,12 +1618,14 @@ function WorkspaceContent({
         selected={shell.selected}
         disabled={shell.disabled}
         pinned={resource.pinned}
+        showPinBadge={!sectionConfig.pinAllOnTop && resource.pinned}
         settled={resource.status === 'settled'}
         snoozedUntil={resource.snoozedUntil}
         actionDisabled={shell.actions.disabled}
         settleDisabled={resource.settleDisabled}
         {...row}
         thread={threadTree.nodes.get(threadKey(resource))}
+        selectedThreadKey={threadKey(resource) === selectedRootKey ? selectedThreadKey : undefined}
       />
     ) : row.kind === 'browser' ? (
       <WorkspacePageRow
@@ -1555,6 +1633,13 @@ function WorkspaceContent({
         {...shell}
         {...row}
         pinnedPage={pinnedPage}
+        nestDepth={browserRow?.depth ?? 0}
+        hasChildren={browserRow?.hasChildren ?? false}
+        childCount={browserRow?.childCount ?? 0}
+        childrenCollapsed={browserRow?.collapsed ?? false}
+        onToggleChildren={
+          browserRow?.hasChildren ? () => toggleBrowserTabChildren(row.page.id) : undefined
+        }
         registerTabTarget={registerTabTarget}
       />
     ) : (
@@ -1567,6 +1652,7 @@ function WorkspaceContent({
         {...shell}
         {...row}
         pinned={resource.pinned}
+        showPinBadge={!sectionConfig.pinAllOnTop && resource.pinned}
         offline={resource.offline}
         menu={{
           owner: row.owner,
@@ -1598,15 +1684,17 @@ function WorkspaceContent({
     setProjectFilter('')
     setFocus('all')
   }
-  const { main: mainSections, later: laterSections } = workspaceSections(
+  const { main: mainSections, later: laterSections } = unifiedWorkspaceSections(
     matchingResources,
+    sectionConfig,
     preferences.threadSectionOrder,
     preferences.workingSection,
   )
   const later = laterSummary(laterSections, omittedSettled)
-  const renderItems = (
-    section: WorkspaceSection<MainSectionId | LaterSectionId, WorkspaceResource>,
-  ) => {
+  const isSectionExpanded = (id: SectionId, collapsedByDefault = false) =>
+    openSections[id] ?? !collapsedByDefault
+  const revealMatches = searching || focus !== 'all'
+  const renderItems = (section: WorkspaceSection<string, WorkspaceResource>) => {
     const total = workspaceSectionTotal(section, omittedSettled)
     const previewed = section.id === 'settled' && !searching && total > settledThreadPreviewLimit
     const items =
@@ -1614,7 +1702,127 @@ function WorkspaceContent({
         ? section.items.slice(0, settledThreadPreviewLimit)
         : section.items
     const pinnedPages =
-      section.id === 'pinned' ? items.filter((item) => item.tab.kind === 'browser') : []
+      section.id === 'pinned' || !sectionConfig.pinAllOnTop
+        ? items.filter((item) => item.tab.kind === 'browser' && item.pinned)
+        : []
+    const nonPinned = items.filter((item) => !pinnedPages.includes(item))
+    const sectionBrowserItems = nonPinned.filter(
+      (item): item is WorkspaceResource & { row: { kind: 'browser'; page: BrowserTab } } =>
+        item.row.kind === 'browser',
+    )
+    const allowBrowserGroups =
+      browserTabGroupsEnabled && section.id !== 'settled' && section.id !== 'snoozed'
+    const renderedBody: ReactNode[] = []
+    if (!sectionBrowserItems.length || (!allowBrowserGroups && !browserNestedTabsEnabled)) {
+      for (const item of nonPinned) renderedBody.push(renderResource(item))
+    } else {
+      const resourceByTabId = new Map(sectionBrowserItems.map((item) => [item.row.page.id, item]))
+      const partition = partitionBrowserTabGroups(
+        sectionBrowserItems.map((item) => item.row.page),
+        {
+          tabGroupsEnabled: allowBrowserGroups,
+          nestedTabsEnabled: browserNestedTabsEnabled,
+          collapsedTabIds: collapsedBrowserTabs,
+          expandAll: revealMatches,
+          revealTabId: active?.kind === 'browser' ? active.id : undefined,
+        },
+      )
+      const groupByTabId = new Map<string, (typeof partition.namedGroups)[number]>()
+      for (const group of partition.namedGroups) {
+        for (const tab of group.tabs) groupByTabId.set(tab.id, group)
+      }
+      const ungroupedRootSlices = new Map<string, BrowserTabTreeRow<BrowserTab>[]>()
+      let currentSlice: BrowserTabTreeRow<BrowserTab>[] | undefined
+      for (const row of partition.ungroupedRows) {
+        if (row.depth === 0) {
+          currentSlice = [row]
+          ungroupedRootSlices.set(row.tab.id, currentSlice)
+        } else if (currentSlice) {
+          currentSlice.push(row)
+        }
+      }
+      const emittedGroups = new Set<string>()
+      const emittedTabIds = new Set<string>()
+      for (const item of nonPinned) {
+        if (item.row.kind !== 'browser') {
+          renderedBody.push(renderResource(item))
+          continue
+        }
+        const tabId = item.row.page.id
+        if (emittedTabIds.has(tabId)) continue
+        const group = groupByTabId.get(tabId)
+        if (group) {
+          if (emittedGroups.has(group.name)) continue
+          emittedGroups.add(group.name)
+          for (const tab of group.tabs) emittedTabIds.add(tab.id)
+          const collapsed = !revealMatches && collapsedBrowserTabGroups.has(group.name)
+          renderedBody.push(
+            <div
+              key={`${section.id}:tab-group:${group.name}`}
+              data-browser-tab-group={group.name}
+              className="studio-browser-tab-group-folder mb-1"
+            >
+              <div className="studio-browser-tab-group-header group/tabgroup flex items-center gap-1 rounded-[var(--radius-control)] px-1.5 py-1 text-xs font-medium text-ink-secondary hover:bg-control-hover">
+                <button
+                  type="button"
+                  aria-expanded={!collapsed}
+                  aria-label={
+                    collapsed
+                      ? uiText('Expand tab group {value0}', { value0: group.name })
+                      : uiText('Collapse tab group {value0}', { value0: group.name })
+                  }
+                  onClick={() => toggleBrowserTabGroup(group.name)}
+                  className="flex min-w-0 flex-1 items-center gap-1.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {collapsed ? (
+                    <ChevronRight size={12} className="shrink-0 text-ink-tertiary" aria-hidden />
+                  ) : (
+                    <ChevronDown size={12} className="shrink-0 text-ink-tertiary" aria-hidden />
+                  )}
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      'inline-block size-2 shrink-0 rounded-full',
+                      groupColors[group.color],
+                    )}
+                  />
+                  <span className="min-w-0 flex-1 truncate text-ink-primary">{group.name}</span>
+                  <span className="shrink-0 text-micro tabular-nums text-ink-tertiary">
+                    {group.tabs.length}
+                  </span>
+                </button>
+                <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover/tabgroup:opacity-100 group-focus-within/tabgroup:opacity-100 [@media(hover:none)]:opacity-100">
+                  <IconButton
+                    type="button"
+                    label={uiText('Ungroup {value0}', { value0: group.name })}
+                    className="size-5"
+                    onClick={() => ungroupBrowserTabGroup(group.name)}
+                  >
+                    <Unlink2 size={11} />
+                  </IconButton>
+                </div>
+              </div>
+              {!collapsed && (
+                <div className="studio-browser-tab-group-body mt-0.5 flex flex-col gap-0.5">
+                  {group.rows.map((row) => {
+                    const member = resourceByTabId.get(row.tab.id)
+                    return member ? renderResource(member, false, row) : null
+                  })}
+                </div>
+              )}
+            </div>,
+          )
+        } else {
+          const slice = ungroupedRootSlices.get(tabId)
+          if (!slice) continue
+          for (const row of slice) {
+            emittedTabIds.add(row.tab.id)
+            const member = resourceByTabId.get(row.tab.id)
+            if (member) renderedBody.push(renderResource(member, false, row))
+          }
+        }
+      }
+    }
     return (
       <>
         {!!pinnedPages.length && (
@@ -1626,7 +1834,7 @@ function WorkspaceContent({
             {pinnedPages.map((item) => renderResource(item, true))}
           </div>
         )}
-        {items.filter((item) => !pinnedPages.includes(item)).map((item) => renderResource(item))}
+        {renderedBody}
         {previewed && (
           <Button
             variant="ghost"
@@ -1640,20 +1848,26 @@ function WorkspaceContent({
       </>
     )
   }
-  const toggleSection = (id: SectionId) =>
-    setOpenSections((previous) => ({ ...previous, [id]: !previous[id] }))
-  const revealMatches = searching || focus !== 'all'
+  const toggleSection = (id: SectionId, collapsedByDefault = false) =>
+    setOpenSections((previous) => ({
+      ...previous,
+      [id]: !(previous[id] ?? !collapsedByDefault),
+    }))
   const renderSection = (
-    section: WorkspaceSection<MainSectionId | LaterSectionId, WorkspaceResource>,
+    section: WorkspaceSection<string, WorkspaceResource> & {
+      status?: UnifiedSectionStatusFilter
+      collapsedByDefault?: boolean
+    },
   ) => (
     <SidebarSection
       key={section.id}
       id={section.id}
       name={section.name}
+      status={section.status}
       count={workspaceSectionTotal(section, omittedSettled)}
-      expanded={openSections[section.id]}
+      expanded={isSectionExpanded(section.id, section.collapsedByDefault)}
       revealMatches={revealMatches}
-      onToggle={() => toggleSection(section.id)}
+      onToggle={() => toggleSection(section.id, section.collapsedByDefault)}
     >
       {renderItems(section)}
     </SidebarSection>
@@ -1725,7 +1939,9 @@ function WorkspaceContent({
               )
             }}
           />
-          <ThreadDisplayOptions />
+          <ThreadDisplayOptions
+            sectionsTrigger={(closeMenu) => <UnifiedSectionsDialog menuItem onOpen={closeMenu} />}
+          />
         </div>
       )}
     </WorkspaceNavigation>

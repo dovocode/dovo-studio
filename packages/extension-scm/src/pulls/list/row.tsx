@@ -20,6 +20,7 @@ import {
   Layers,
   MessageSquare,
   MoreHorizontal,
+  Pin,
 } from 'lucide-react'
 import { Signal } from '../detail/status'
 import { AuthorAvatar } from '../author-avatar'
@@ -37,6 +38,8 @@ export function PullRow({
   onFailedChecks,
   onOpenAgentReview,
   onIntent,
+  pinned = false,
+  onTogglePin,
   selectionCount = 1,
 }: {
   pull: PullSummary
@@ -53,6 +56,8 @@ export function PullRow({
   onOpenAgentReview?: (intent: 'open' | 'configure' | 'run') => void
   /** True while the pointer or focus rests on the row; false when both leave it. */
   onIntent?: (resting: boolean) => void
+  pinned?: boolean
+  onTogglePin?: () => void
   selectionCount?: number
 }) {
   const uiText = useInterfaceText()
@@ -76,6 +81,11 @@ export function PullRow({
       <Menu.Item className={menuItem} onSelect={onSelect}>
         Open PR details
       </Menu.Item>
+      {onTogglePin && (
+        <Menu.Item className={menuItem} onSelect={onTogglePin}>
+          {pinned ? uiText('Unpin PR') : uiText('Pin PR')}
+        </Menu.Item>
+      )}
       {onFailedChecks && (
         <Menu.Item className={menuItem} onSelect={onFailedChecks}>
           {uiText('View failed checks')}
@@ -192,6 +202,9 @@ export function PullRow({
                       <Icon aria-hidden className="size-3.5" />
                       {pullState(pull).label}
                     </span>
+                    {pinned && (
+                      <Pin aria-label={uiText('Pinned')} className="size-3 shrink-0 text-primary" />
+                    )}
                     <span className="shrink-0 font-mono tabular-nums">#{pull.number}</span>
                     <span className="min-w-0 flex-1 truncate">{repository}</span>
                   </div>

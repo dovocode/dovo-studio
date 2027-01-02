@@ -839,6 +839,10 @@ export const snapshotSchema = mutableStruct({
   botOrchestratorSupported: Schema.optional(Schema.Literal(true)),
   /** Preflight compatibility check and cross-computer thread supervision for Bot Orchestrator. */
   orchestratorPreflightSupported: Schema.optional(Schema.Literal(true)),
+  /** Thread-native Captains (`task.captain`, `/api/tasks/captain`, Crew Rules, Crew cockpit). */
+  captainsSupported: Schema.optional(Schema.Literal(true)),
+  /** Captain Watching subscriptions, remote secure input relay, and headless peer grants (`/api/tasks/captain/crew`, `/api/tasks/captain/peer-grant`). */
+  captainAttachSupported: Schema.optional(Schema.Literal(true)),
   /** Live Wait Barrier summaries streamed inside workspace snapshots. */
   threadBarrierSnapshotsSupported: Schema.optional(Schema.Literal(true)),
   activeBarriers: Schema.optional(mutableArray(threadWaitBarrierSchema)),
@@ -1257,6 +1261,8 @@ export const snapshotSchema = mutableStruct({
   lanDiscoverySupported: Schema.optional(Schema.Literal(true)),
   /** `/api/tasks/commit` accepts `amend: true` for unpushed HEAD commits. */
   commitAmendSupported: Schema.optional(Schema.Literal(true)),
+  /** Projects and PR URLs can explicitly bind to the built-in default GitHub CLI connection. */
+  defaultGithubCliBindingSupported: Schema.optional(Schema.Literal(true)),
   /** Pinned Sovereign Apps exposed directly in the Desktop rail, Launcher, and Mobile More/Quick Open. */
   pinnedSovereignApps: Schema.optional(mutableArray(pinnedSovereignAppLinkSchema)),
   /** Count of unresolved items currently waiting in this computer's Decision Deck. */
@@ -1553,6 +1559,16 @@ export const RUNTIME_CAPABILITY_CATALOG: readonly RuntimeCapabilityEntry[] = [
     flag: 'commitAmendSupported',
     label: 'Safe local commit amend',
     category: 'review',
+  },
+  {
+    flag: 'captainsSupported',
+    label: 'Captains thread coordination',
+    category: 'threads',
+  },
+  {
+    flag: 'captainAttachSupported',
+    label: 'Captain Watching and headless peer grants',
+    category: 'threads',
   },
 ]
 

@@ -632,3 +632,30 @@ it('maps legacy Azure URLs and removes Forgejo settings and packages links', asy
       'team/app',
     )
 })
+
+it('exposes a built-in default GitHub CLI connection that stays out of saved lists and cannot be mutated', async () => {
+  const { DEFAULT_GITHUB_CLI_CONNECTION_ID, DEFAULT_GITHUB_CLI_CONNECTION_REVISION } =
+    await import('@dovo/protocol')
+  expect(store.list()).toEqual([])
+  expect(store.get(DEFAULT_GITHUB_CLI_CONNECTION_ID)).toEqual({
+    id: DEFAULT_GITHUB_CLI_CONNECTION_ID,
+    name: 'Default GitHub CLI',
+    provider: 'github',
+    baseUrl: 'https://github.com',
+    credential: 'gh',
+    revision: DEFAULT_GITHUB_CLI_CONNECTION_REVISION,
+  })
+  expect(await store.githubCredential(DEFAULT_GITHUB_CLI_CONNECTION_ID)).toMatchObject({
+    token: undefined,
+  })
+  expect(() =>
+    store.save({
+      id: DEFAULT_GITHUB_CLI_CONNECTION_ID,
+      name: 'Edited',
+      provider: 'github',
+      baseUrl: 'https://github.com',
+      credential: 'gh',
+    }),
+  ).toThrow('cannot be edited')
+  expect(() => store.remove(DEFAULT_GITHUB_CLI_CONNECTION_ID)).toThrow('cannot be removed')
+})

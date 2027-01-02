@@ -89,7 +89,7 @@ const stubs = [
   { path: 'react-native', contents: controls },
   {
     path: 'lucide-react-native',
-    contents: `const Icon=({color,accessibilityLabel,size=12,style})=><svg width={size} height={size} aria-label={accessibilityLabel} style={{color,flexShrink:0,transform:style?.transform?.map(value=>'translateY('+value.translateY+'px)').join(' ')}}/>;export {Icon as Pause,Icon as GitMerge,Icon as GitPullRequest,Icon as GitPullRequestClosed,Icon as GitPullRequestDraft,Icon as Archive,Icon as CircleCheck,Icon as CircleDashed,Icon as CircleStop,Icon as CircleX,Icon as AlarmClock,Icon as Hourglass,Icon as CloudOff,Icon as FilePenLine,Icon as GitBranch,Icon as GitFork,Icon as MessageCircleQuestion,Icon as MessageCircle,Icon as MessageCircleDashed,Icon as Pin,Icon as Save,Icon as SquareTerminal,Icon as Network};`,
+    contents: `const Icon=({color,accessibilityLabel,size=12,style})=><svg width={size} height={size} aria-label={accessibilityLabel} style={{color,flexShrink:0,transform:style?.transform?.map(value=>'translateY('+value.translateY+'px)').join(' ')}}/>;export {Icon as Compass,Icon as Pause,Icon as GitMerge,Icon as GitPullRequest,Icon as GitPullRequestClosed,Icon as GitPullRequestDraft,Icon as Archive,Icon as CircleCheck,Icon as CircleDashed,Icon as CircleStop,Icon as CircleX,Icon as AlarmClock,Icon as Hourglass,Icon as CloudOff,Icon as FilePenLine,Icon as GitBranch,Icon as GitFork,Icon as MessageCircleQuestion,Icon as MessageCircle,Icon as MessageCircleDashed,Icon as Pin,Icon as Save,Icon as SquareTerminal,Icon as Network};`,
   },
   {
     path: '@dovo/protocol',
@@ -265,6 +265,7 @@ for (const [path, contents] of [
   ['../shell/more-actions', 'export const useMoreActions=()=>[];'],
   ['../widgets/agent-widgets-panel', 'export const AgentWidgetsPanel=()=>null;'],
   ['./workspace-starter', 'export const WorkspaceStarter=()=>null;'],
+  ['./unified-sections-sheet', 'export const UnifiedSectionsSheet=()=>null;'],
   ['./standalone-row', 'export const StandaloneRow=()=>null;'],
   ['./resource-actions', 'export const ResourceActions=()=>null;'],
   [
@@ -1230,7 +1231,10 @@ try {
   const search = page.getByRole('textbox', { name: 'Search threads', exact: true })
   await search.fill('Child task')
   await page.getByTestId('Task parent').waitFor()
-  assert.equal(await page.getByRole('button', { name: /^Open child thread/ }).count(), 0)
+  assert.equal(
+    await page.getByRole('button', { name: 'Open child thread Child task', exact: true }).count(),
+    1,
+  )
   await search.fill('')
   await page.evaluate(() => {
     window.snapshot.approvals = ['a', 'b'].map((id) => ({
@@ -1290,7 +1294,16 @@ try {
   await page.getByTestId('Task parent').getByLabel('Needs input', { exact: true }).waitFor()
   await page.getByTestId('Needs input marker').waitFor({ state: 'attached' })
   assert.equal(await subthreadCount.innerText(), '5')
-  assert.equal(await page.getByText('Remote child', { exact: true }).count(), 0)
+  assert.equal(
+    await page.getByRole('button', { name: 'Open child thread Remote child', exact: true }).count(),
+    1,
+  )
+  assert.equal(
+    await page
+      .getByRole('button', { name: 'Open child thread Remote worker', exact: true })
+      .count(),
+    1,
+  )
   await page.evaluate(() => {
     const now = Date.now()
     window.publish({
@@ -1333,6 +1346,7 @@ try {
   const parentStatus = page.getByTestId('Task parent').getByTestId('Thread status')
   await parentStatus.getByText('now', { exact: true }).waitFor()
   assert.equal(await parentStatus.locator('svg').count(), 0)
+  assert.equal(await page.getByRole('button', { name: /^Open child thread/ }).count(), 0)
   const rowActions = await openThreadMenu('Task task-2')
   assert.equal(await page.getByText('1 selected', { exact: true }).count(), 0)
   await rowActions.getByRole('button', { name: 'Select', exact: true }).click()

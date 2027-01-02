@@ -37,6 +37,64 @@ export class RetrievalPeers {
     db.exec(
       'CREATE TABLE IF NOT EXISTS studio_remote_peer_grants (device TEXT PRIMARY KEY, value TEXT NOT NULL)',
     )
+    // Revocable per-peer durable control grants for headless LAN/VPN HTTP Captains.
+    db.exec(
+      'CREATE TABLE IF NOT EXISTS captain_durable_peers (runtime_id TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL)',
+    )
+  }
+
+  setCaptainDurablePeer(runtimeId: string, peer: Registration['peers'][number]) {
+    const [validated] = decode(studioPeerRegistrationSchema.fields.peers, [peer])
+    if (!validated) throw new HttpError(400, 'Invalid peer connection details.')
+    const now = new Date().toISOString()
+    this.db
+      .prepare(
+        `INSERT INTO captain_durable_peers (runtime_id, value, updated_at)
+         VALUES (?, ?, ?)
+         ON CONFLICT(runtime_id) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+      )
+      .run(runtimeId, JSON.stringify(validated), now)
+  }
+
+  revokeCaptainDurablePeer(runtimeId: string) {
+    this.db.prepare('DELETE FROM captain_durable_peers WHERE runtime_id = ?').run(runtimeId)
+  }
+
+  listCaptainDurablePeers(): Array<{
+    runtimeId: string
+    name: string
+    address: string
+    updatedAt: string
+    peer: Registration['peers'][number]
+  }> {
+    const rows = this.db
+      .prepare(
+        'SELECT runtime_id, value, updated_at FROM captain_durable_peers ORDER BY updated_at DESC',
+      )
+      .all() as Array<{ runtime_id: string; value: string; updated_at: string }>
+    const results: Array<{
+      runtimeId: string
+      name: string
+      address: string
+      updatedAt: string
+      peer: Registration['peers'][number]
+    }> = []
+    for (const row of rows) {
+      try {
+        const [peer] = decode(studioPeerRegistrationSchema.fields.peers, [JSON.parse(row.value)])
+        if (!peer) continue
+        results.push({
+          runtimeId: row.runtime_id,
+          name: peer.name,
+          address: peer.connection.address,
+          updatedAt: row.updated_at,
+          peer,
+        })
+      } catch {
+        // Ignore malformed legacy entry.
+      }
+    }
+    return results
   }
   revokeRemoteStudio() {
     if (this.db.prepare('SELECT 1 FROM studio_remote_peer_grants LIMIT 1').get())
@@ -205,6 +263,13 @@ export class RetrievalPeers {
       for (const peer of registration.peers)
         if (!grant || grant.has(peerKey(peer)))
           peers.set(peer.connection.runtimeId ?? peer.id, peer)
+    }
+    // Headless durable Captain peers stay available after Desktop/iPhone sleep until revoked.
+    for (const durable of this.listCaptainDurablePeers()) {
+      const ownerId = durable.peer.connection.runtimeId ?? durable.runtimeId
+      if (!peers.has(ownerId)) {
+        peers.set(ownerId, durable.peer)
+      }
     }
     return [...peers.values()]
   }

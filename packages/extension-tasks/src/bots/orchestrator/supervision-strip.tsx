@@ -1,14 +1,14 @@
-import { ChevronDown, ChevronRight, Network } from 'lucide-react'
+import { ChevronDown, ChevronRight, Compass } from 'lucide-react'
 import { useState } from 'react'
 import type { Task } from '@dovo/studio-core'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Button } from '@dovo/studio-ui'
 import { OrchestratorPanel } from './orchestrator-panel'
-import { orchestratorSupported, useFleetSources } from './use-orchestrator'
+import { useFleetSources } from './use-orchestrator'
 import { WorkerDot } from './worker-list'
 import { followedWorkers, workerCounts, type WorkerState } from './workers'
 
-/** Stays above an Orchestrator's conversation, so worker states are visible while chatting. */
+/** Legacy Bot Orchestrator strip. Shown only when a Bot still has legacy followedThreadIds. */
 export function SupervisionStrip({
   bot,
   onOpenTask,
@@ -18,7 +18,7 @@ export function SupervisionStrip({
   onOpenTask: (taskId: string) => void
   onChangeHarness?: () => void
 }) {
-  return bot.bot?.followedThreadIds ? (
+  return bot.bot?.followedThreadIds !== undefined ? (
     <ActiveSupervisionStrip bot={bot} onOpenTask={onOpenTask} onChangeHarness={onChangeHarness} />
   ) : null
 }
@@ -30,8 +30,7 @@ function ActiveSupervisionStrip({
 }: Parameters<typeof SupervisionStrip>[0]) {
   const uiText = useInterfaceText()
   const [expanded, setExpanded] = useState(false)
-  const { sources, activeRuntimeId, snapshot } = useFleetSources()
-  if (!orchestratorSupported(snapshot)) return null
+  const { sources, activeRuntimeId } = useFleetSources()
   const workers = followedWorkers(bot, sources, activeRuntimeId)
   const counts = workerCounts(workers)
   const pills: readonly [WorkerState, string, number][] = [
@@ -43,13 +42,14 @@ function ActiveSupervisionStrip({
   ]
   return (
     <section
-      aria-label={uiText('Orchestrator supervision')}
+      aria-label={uiText('Legacy Orchestrator supervision')}
       data-supervision-strip
       className="shrink-0 border-b bg-card/60 text-xs"
     >
       <div className="mx-auto flex w-full max-w-[var(--chat-max)] flex-wrap items-center gap-x-3 gap-y-1 px-5 py-1.5">
         <span className="inline-flex items-center gap-1.5 font-medium">
-          <Network aria-hidden="true" className="size-3.5 text-muted-foreground" />
+          <Compass aria-hidden="true" className="size-3.5 text-primary" />
+          {uiText('Legacy Orchestrator')} ·{' '}
           {uiText('Following {value0}', { value0: workers.length })}
         </span>
         <span role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -75,7 +75,7 @@ function ActiveSupervisionStrip({
           ) : (
             <ChevronRight aria-hidden="true" className="size-3" />
           )}
-          {expanded ? uiText('Hide workers') : uiText('Manage workers')}
+          {expanded ? uiText('Hide migration options') : uiText('Migrate to Captain')}
         </Button>
       </div>
       {expanded && (

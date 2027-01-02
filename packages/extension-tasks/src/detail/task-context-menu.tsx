@@ -71,7 +71,9 @@ import {
   Sparkles,
   Undo2,
 } from 'lucide-react'
-import { AttachToOrchestratorMenu } from '../bots/orchestrator/attach-menu'
+import { CaptainContextMenuItems } from '../captains/captain-context-menu-items'
+import { useToggleCaptainMode } from '../captains/captain-actions'
+import { isCaptain } from '@dovo/protocol'
 import type { TaskOwner } from '../list/task-collection'
 import { archiveTerminalWarning } from '../list/running-terminals'
 import { threadArchiveExportSchema, threadArchiveName } from '../list/thread-archive'
@@ -366,9 +368,13 @@ export function TaskContextMenu({
       if (selected && !task.archivedAt) onDeselect()
       await client.refresh()
     })
-  const commands = useRef({ pin, settle, snooze, archive, promoteSubthread })
+  const { toggle: toggleCaptain } = useToggleCaptainMode(task, client, onError)
+  const canCaptain =
+    canEdit && source.captainsSupported === true && !task.bot && !task.replica && !task.archivedAt
+  const captainActive = isCaptain(task)
+  const commands = useRef({ pin, settle, snooze, archive, promoteSubthread, toggleCaptain })
   useLayoutEffect(() => {
-    commands.current = { pin, settle, snooze, archive, promoteSubthread }
+    commands.current = { pin, settle, snooze, archive, promoteSubthread, toggleCaptain }
   })
   const { registerCommand } = host
   const pinned = !!task.pinned
@@ -407,6 +413,14 @@ export function TaskContextMenu({
           run: () => commands.current.promoteSubthread(),
         }),
       )
+    if (canCaptain)
+      dispose.push(
+        registerCommand({
+          id: 'tasks.toggle-captain-current',
+          title: uiText(captainActive ? 'Stop being a Captain' : 'Make Captain'),
+          run: () => void commands.current.toggleCaptain(),
+        }),
+      )
     if (canSnooze) {
       for (const choice of taskSnoozeMenuChoices(taskSnoozeMinutes, taskSnoozeSchedule))
         dispose.push(
@@ -437,6 +451,8 @@ export function TaskContextMenu({
     canArchive,
     archived,
     canPromoteSubthread,
+    canCaptain,
+    captainActive,
     canSnooze,
     snoozed,
     taskSnoozeMinutes,
@@ -675,7 +691,7 @@ export function TaskContextMenu({
             </Menu.Item>
           )}
           {!task.bot && (
-            <AttachToOrchestratorMenu
+            <CaptainContextMenuItems
               task={task}
               owner={source}
               dropdown={dropdown}
@@ -683,6 +699,7 @@ export function TaskContextMenu({
               menuClass={menuClass}
               disabled={!canEdit}
               run={(action) => void run(action)}
+              onError={onError}
             />
           )}
           {!task.bot && source.threadHandoffsSupported && task.status !== 'draft' && (

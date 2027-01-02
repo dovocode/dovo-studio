@@ -26,6 +26,7 @@ import {
   type WorkspaceSummary,
   type ViewerPresenceLease,
 } from '@dovo/protocol'
+import { captainHasActiveDelegatedCrew } from '../agents/tasks/captain-wake.js'
 import type { WorkspaceChange, WorkspaceStore } from '../storage/workspace.js'
 import type { Devices } from '../auth/devices.js'
 import { RecentTimings } from '../diagnostics/timings.js'
@@ -567,6 +568,12 @@ export class PushNotifications {
           else if (task.raceId && task.history.turns === 1 && this.deferredRaces.has(task.raceId))
             held.set(task.id, current.turn)
           else if (
+            task.captain?.enabled &&
+            (captainHasActiveDelegatedCrew(workspace.tasks, task, new Set()) ||
+              task.history.latestTurn?.settled === false)
+          ) {
+            // Suppress intermediate Captain wakeup "Finished" pushes while delegated crew are still working.
+          } else if (
             (!compared || target === task.id) &&
             !routineQuietNow(
               task.origin ? automationsById.get(task.origin)?.policy?.quietHours : undefined,

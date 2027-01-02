@@ -20,6 +20,8 @@ export const fleetFeatures = [
   'proof-carrying-protocols',
   'sovereign-app-runner',
   'peer-sync',
+  'captains',
+  'captain-attach',
 ] as const
 export type FleetFeature = (typeof fleetFeatures)[number]
 
@@ -126,6 +128,16 @@ export function fleetFeatureAccess(
       if (!snapshot.peerSyncSupported)
         return update(
           uiText('Update this computer to use background peer sync and active protocol probing.'),
+        )
+      return available
+    case 'captains':
+      if (!snapshot.captainsSupported)
+        return update(uiText('Update this computer to use Captains and crew coordination.'))
+      return available
+    case 'captain-attach':
+      if (!snapshot.captainAttachSupported)
+        return update(
+          uiText('Update this computer to use Captain watching and headless peer grants.'),
         )
       return available
   }

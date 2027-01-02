@@ -75,6 +75,7 @@ import {
   resolveLocalBrowserProfileCapability,
 } from './browser-profiles-support'
 import { BrowserGroupsSheet } from './browser-groups-sheet'
+import { BrowserSectionsSheet } from './browser-sections-sheet'
 import {
   browserProfilesResultSchema,
   browserSelectionSchema,
@@ -87,7 +88,14 @@ import {
   studioReference,
   deviceSyncKeySchema,
   isPrivateBrowserProfile,
+  browserOverviewItemKind,
   browserTabCategory,
+  canNestBrowserTabUnder,
+  collectBrowserTabDescendantIds,
+  groupBrowserOverviewItems,
+  isNestableBrowserTab,
+  normalizeBrowserOverviewSections,
+  partitionBrowserTabGroups,
   runtimeComputerName,
   tomorrowBrowserTabWake,
   cleanBrowserTabs,
@@ -95,6 +103,7 @@ import {
   remoteBrowserCloseResultSchema,
   type BrowserTabCategory,
   type BrowserTabGroupColor,
+  type BrowserTabTreeRow,
   type BrowserProfile,
   type BrowserSearchEngine,
   type BrowserWebsiteCustomization,
@@ -163,6 +172,10 @@ import {
   addTab,
   adoptNativeTab,
   closeTab,
+  closeTabWithDescendants,
+  nestBrowserTabInState,
+  openNestedTabInState,
+  unnestBrowserTabInState,
   toggleBookmark,
   toggleDesktopSite,
   togglePinnedTab,
@@ -174,7 +187,6 @@ import {
   ungroupBrowserTabs,
   removeTabGroup,
   restoreRemovedTabGroup,
-  partitionGroupedTabs,
   moveBookmarkFolder,
   sameBrowserProfileSource,
   saveProfileTabsAsBookmarks,
@@ -282,7 +294,7 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
   const [navigation, setNavigation] = useState({ back: false, forward: false })
   const [source, setSource] = useState('device')
   const [clock, setClock] = useState(() => Date.now())
-  const [tabCategory, setTabCategory] = useState<BrowserTabCategory>('active')
+  const [tabCategory, setTabCategory] = useState<BrowserTabCategory | 'all'>('active')
   const [snoozingTab, setSnoozingTab] = useState<BrowserTab | null>(null)
   const [profiles, setProfiles] = useState<BrowserProfile[]>([
     { id: 'default', name: uiText('Default') },
@@ -298,7 +310,18 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
   const [websiteReload, setWebsiteReload] = useState(0)
   const [rowLayoutOpen, setRowLayoutOpen] = useState(false)
   const [groupsOpen, setGroupsOpen] = useState(false)
-  const [collapsedGroups, setCollapsedGroups] = useState<ReadonlySet<string>>(() => new Set())
+  const [sectionsOpen, setSectionsOpen] = useState(false)
+  const [nestingTabId, setNestingTabId] = useState<string | null>(null)
+  const tabGroupsEnabled = preferences.browserTabGroupsEnabled !== false
+  const nestedTabsEnabled = preferences.browserNestedTabsEnabled !== false
+  const collapsedGroups = useMemo(
+    () => new Set(preferences.collapsedBrowserTabGroupNames ?? []),
+    [preferences.collapsedBrowserTabGroupNames],
+  )
+  const collapsedTabs = useMemo(
+    () => new Set(preferences.collapsedBrowserTabIds ?? []),
+    [preferences.collapsedBrowserTabIds],
+  )
   const [removedGroupUndo, setRemovedGroupUndo] = useState<RemovedTabGroupSnapshot | null>(null)
   const [historyRangeHours, setHistoryRangeHours] = useState<BrowserHistoryRangeHours>(0)
   const [historyClearNotice, setHistoryClearNotice] = useState('')
@@ -344,7 +367,13 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
   } | null>(null)
   const active = state.tabs.find((tab) => tab.id === state.active) ?? state.tabs[0]
   const hasSnoozedTabs = state.tabs.some((tab) => browserTabCategory(tab, clock) === 'snoozed')
-  const visibleTabCategory = tabCategory === 'snoozed' && !hasSnoozedTabs ? 'active' : tabCategory
+  const hasSettledTabs = state.tabs.some((tab) => browserTabCategory(tab, clock) === 'settled')
+  const visibleTabCategory =
+    tabCategory === 'snoozed' && !hasSnoozedTabs
+      ? 'active'
+      : tabCategory === 'all' && !hasSnoozedTabs && !hasSettledTabs
+        ? 'active'
+        : tabCategory
   const nativeOpening =
     nativeAvailable && active.kind === 'local' && nativeReady !== `${active.id}:${active.profileId}`
   const owner =
@@ -619,6 +648,7 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
       pageActionsOpen ||
       rowLayoutOpen ||
       groupsOpen ||
+      sectionsOpen ||
       threadOpen ||
       selection ||
       snoozingTab ||
@@ -1098,6 +1128,16 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
     await disposeTab(tab)
     change((state) => closeTab(state, tab.id, randomUUID()))
   }
+  const closeWithChildren = async (tab: BrowserTab) => {
+    if (tab.pinned) return
+    const descendantIds = collectBrowserTabDescendantIds(state.tabs, tab.id)
+    for (let index = descendantIds.length - 1; index >= 0; index -= 1) {
+      const child = state.tabs.find((item) => item.id === descendantIds[index])
+      if (child && !child.pinned) await disposeTab(child)
+    }
+    await disposeTab(tab)
+    change((state) => closeTabWithDescendants(state, tab.id, randomUUID()))
+  }
   const protectedTabIds = async (candidates: readonly BrowserTab[]) => {
     const ids = new Set<string>()
     const local = candidates.filter((tab) => tab.kind === 'local')
@@ -1392,6 +1432,7 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
     snoozingTab,
     selection,
     groupsOpen,
+    sectionsOpen,
     rowLayoutOpen,
     threadOpen,
     pageActionsOpen,
@@ -1415,6 +1456,7 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
     snoozingTab,
     selection,
     groupsOpen,
+    sectionsOpen,
     rowLayoutOpen,
     threadOpen,
     pageActionsOpen,
@@ -1454,6 +1496,10 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
       }
       if (state.groupsOpen) {
         setGroupsOpen(false)
+        return true
+      }
+      if (state.sectionsOpen) {
+        setSectionsOpen(false)
         return true
       }
       if (state.rowLayoutOpen) {
@@ -1660,26 +1706,44 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
     `${tab.title} ${tab.url} ${describe(tab)} ${tab.groupName ?? ''} ${tab.folder ?? ''}`
       .toLowerCase()
       .includes(query.trim().toLowerCase())
-  const toggleGroupCollapsed = (name: string) =>
-    setCollapsedGroups((previous) => {
-      const next = new Set(previous)
-      if (next.has(name)) next.delete(name)
-      else next.add(name)
-      return next
+  const toggleGroupCollapsed = (name: string) => {
+    const current = preferences.collapsedBrowserTabGroupNames ?? []
+    updateMobilePreferences({
+      collapsedBrowserTabGroupNames: current.includes(name)
+        ? current.filter((entry) => entry !== name)
+        : [...current, name],
     })
+  }
+  const toggleTabChildrenCollapsed = (tabId: string) => {
+    const current = preferences.collapsedBrowserTabIds ?? []
+    updateMobilePreferences({
+      collapsedBrowserTabIds: current.includes(tabId)
+        ? current.filter((entry) => entry !== tabId)
+        : [...current, tabId],
+    })
+  }
+  const expandTabParent = (tabId: string) => {
+    const current = preferences.collapsedBrowserTabIds ?? []
+    if (!current.includes(tabId)) return
+    updateMobilePreferences({
+      collapsedBrowserTabIds: current.filter((entry) => entry !== tabId),
+    })
+  }
   const handleApplyGroup = (
     ids: ReadonlySet<string>,
     name: string,
     color: BrowserTabGroupColor,
   ) => {
-    change((state) => applyTabGroup(state, ids, name, color))
+    change((state) =>
+      applyTabGroup(state, ids, name, color, { includeDescendants: nestedTabsEnabled }),
+    )
     setRemovedGroupUndo(null)
-    setCollapsedGroups((previous) => {
-      if (!previous.has(name)) return previous
-      const next = new Set(previous)
-      next.delete(name)
-      return next
-    })
+    const current = preferences.collapsedBrowserTabGroupNames ?? []
+    if (current.includes(name)) {
+      updateMobilePreferences({
+        collapsedBrowserTabGroupNames: current.filter((entry) => entry !== name),
+      })
+    }
   }
   const handleUngroupIds = (ids: ReadonlySet<string>) => {
     let snapshot: RemovedTabGroupSnapshot | null = null
@@ -1699,12 +1763,12 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
     })
     if (snapshot) {
       setRemovedGroupUndo(snapshot)
-      setCollapsedGroups((previous) => {
-        if (!previous.has(name)) return previous
-        const next = new Set(previous)
-        next.delete(name)
-        return next
-      })
+      const current = preferences.collapsedBrowserTabGroupNames ?? []
+      if (current.includes(name)) {
+        updateMobilePreferences({
+          collapsedBrowserTabGroupNames: current.filter((entry) => entry !== name),
+        })
+      }
     }
   }
   const tabMetadata = (tab: BrowserTab) =>
@@ -2209,7 +2273,11 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
           />
           <Action
             label={uiText('Keep as tab')}
-            onPress={() => change((state) => promoteTab(state, active.id))}
+            onPress={() =>
+              change((state) =>
+                promoteTab(state, active.id, { nestUnderOpener: nestedTabsEnabled }),
+              )
+            }
           />
         </View>
       )}
@@ -2931,11 +2999,34 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
             label={active.pinned ? uiText('Unpin tab') : uiText('Pin tab')}
             onPress={() => change((state) => togglePinnedTab(state, active.id))}
           />
-          <Action
-            secondary
-            label={browserCopy.organizeTabs}
-            onPress={() => optionsSheet.current?.dismiss(() => setGroupsOpen(true))}
-          />
+          {nestedTabsEnabled && isNestableBrowserTab(active) && (
+            <Action
+              secondary
+              label={uiText('New nested tab')}
+              onPress={() => {
+                expandTabParent(active.id)
+                change((state) => openNestedTabInState(state, active.id, randomUUID()))
+                optionsSheet.current?.dismiss()
+              }}
+            />
+          )}
+          {nestedTabsEnabled && active.parentTabId && (
+            <Action
+              secondary
+              label={uiText('Move to top level')}
+              onPress={() => {
+                change((state) => unnestBrowserTabInState(state, active.id))
+                optionsSheet.current?.dismiss()
+              }}
+            />
+          )}
+          {tabGroupsEnabled && (
+            <Action
+              secondary
+              label={browserCopy.organizeTabs}
+              onPress={() => optionsSheet.current?.dismiss(() => setGroupsOpen(true))}
+            />
+          )}
           <Action
             secondary
             label={uiText('History')}
@@ -3095,6 +3186,49 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
           onClose={() => setGroupsOpen(false)}
         />
       )}
+      {sectionsOpen && <BrowserSectionsSheet onClose={() => setSectionsOpen(false)} />}
+      {nestingTabId &&
+        (() => {
+          const sourceTab = state.tabs.find((item) => item.id === nestingTabId)
+          const targets = sourceTab
+            ? state.tabs.filter(
+                (candidate) =>
+                  candidate.id !== sourceTab.id &&
+                  candidate.id !== sourceTab.parentTabId &&
+                  canNestBrowserTabUnder(state.tabs, sourceTab.id, candidate.id),
+              )
+            : []
+          return (
+            <Sheet
+              size="half"
+              title={uiText('Nest under tab')}
+              onClose={() => setNestingTabId(null)}
+            >
+              <View style={{ gap: 8 }}>
+                {targets.length === 0 ? (
+                  <Text style={styles.muted}>{uiText('No eligible parent tabs available.')}</Text>
+                ) : (
+                  targets.map((target) => (
+                    <Action
+                      key={target.id}
+                      secondary
+                      label={target.title || browserTabSite(target) || uiText('New tab')}
+                      onPress={() => {
+                        if (sourceTab) {
+                          expandTabParent(target.id)
+                          change((previous) =>
+                            nestBrowserTabInState(previous, sourceTab.id, target.id),
+                          )
+                        }
+                        setNestingTabId(null)
+                      }}
+                    />
+                  ))
+                )}
+              </View>
+            </Sheet>
+          )
+        })()}
       {library && (
         <Sheet
           ref={librarySheet}
@@ -3217,10 +3351,18 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
             )}
           {library === 'tabs' && (
             <>
+              {tabGroupsEnabled && (
+                <Action
+                  secondary
+                  label={browserCopy.organizeTabs}
+                  onPress={() => librarySheet.current?.dismiss(() => setGroupsOpen(true))}
+                />
+              )}
               <Action
                 secondary
-                label={browserCopy.organizeTabs}
-                onPress={() => librarySheet.current?.dismiss(() => setGroupsOpen(true))}
+                label={uiText('Organize sections')}
+                disabled={!preferences.ready}
+                onPress={() => librarySheet.current?.dismiss(() => setSectionsOpen(true))}
               />
               <Action
                 secondary
@@ -3273,14 +3415,24 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
               <Choice
                 label={uiText('Tab category')}
                 value={visibleTabCategory}
-                items={(['active', 'snoozed', 'settled'] as const)
-                  .filter((id) => id !== 'snoozed' || hasSnoozedTabs)
-                  .map((id) => ({
-                    id,
-                    name: `${id === 'active' ? 'Active' : id === 'snoozed' ? 'Snoozed' : 'Settled'} (${recentTabs(state.tabs).filter((tab) => browserTabCategory(tab, clock) === id).length})`,
-                  }))}
+                items={[
+                  ...(['active', 'snoozed', 'settled'] as const)
+                    .filter((id) => id !== 'snoozed' || hasSnoozedTabs)
+                    .map((id) => ({
+                      id,
+                      name: `${id === 'active' ? 'Active' : id === 'snoozed' ? 'Snoozed' : 'Settled'} (${recentTabs(state.tabs).filter((tab) => browserTabCategory(tab, clock) === id).length})`,
+                    })),
+                  ...(hasSnoozedTabs || hasSettledTabs
+                    ? [{ id: 'all', name: `All (${recentTabs(state.tabs).length})` }]
+                    : []),
+                ]}
                 onChange={(value) => {
-                  if (value === 'active' || value === 'snoozed' || value === 'settled')
+                  if (
+                    value === 'active' ||
+                    value === 'snoozed' ||
+                    value === 'settled' ||
+                    value === 'all'
+                  )
                     setTabCategory(value)
                 }}
               />
@@ -3301,68 +3453,366 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
                 const density = preferences.threadDensity ?? 'compact'
                 const minimal = density === 'minimal'
                 const comfortable = density === 'comfortable'
+                const browserSectionsConfig = normalizeBrowserOverviewSections(
+                  preferences.browserOverviewSections,
+                )
                 const filteredTabs = recentTabs(state.tabs)
-                  .filter((tab) => browserTabCategory(tab, clock) === visibleTabCategory)
+                  .filter(
+                    (tab) =>
+                      visibleTabCategory === 'all' ||
+                      browserTabCategory(tab, clock) === visibleTabCategory,
+                  )
                   .filter(matches)
-                const pinnedList =
-                  visibleTabCategory === 'active' ? filteredTabs.filter((tab) => tab.pinned) : []
-                const regularList =
-                  visibleTabCategory === 'active'
-                    ? filteredTabs.filter((tab) => !tab.pinned)
-                    : filteredTabs
-                const { namedGroups, ungrouped } = partitionGroupedTabs(regularList)
-                const groups: Array<{
-                  key: string
-                  label: string
-                  dot: string
-                  items: BrowserTab[]
-                  groupName?: string
-                }> = [
-                  ...(pinnedList.length
-                    ? [
-                        {
-                          key: 'pinned',
-                          label: uiText('Pinned'),
-                          dot: colors.accent,
-                          items: pinnedList,
-                        },
-                      ]
-                    : []),
-                  ...namedGroups.map((named) => ({
-                    key: `group:${named.name}`,
-                    label: named.name,
-                    dot: BROWSER_TAB_GROUP_COLOR_HEX[named.color],
-                    items: named.items,
-                    groupName: named.name,
-                  })),
-                  ...(ungrouped.length
-                    ? [
-                        {
-                          key: visibleTabCategory,
-                          label:
-                            visibleTabCategory === 'active'
-                              ? uiText('Open tabs')
-                              : visibleTabCategory === 'snoozed'
-                                ? uiText('Snoozed')
-                                : uiText('Settled'),
-                          dot:
-                            visibleTabCategory === 'snoozed'
-                              ? colors.warning
-                              : visibleTabCategory === 'settled'
-                                ? colors.success
-                                : colors.muted,
-                          items: ungrouped,
-                        },
-                      ]
-                    : []),
-                ]
+                const sectionGroups = groupBrowserOverviewItems(
+                  filteredTabs,
+                  browserSectionsConfig,
+                  (tab) => ({
+                    kind: browserOverviewItemKind(tab),
+                    status: browserTabCategory(tab, clock),
+                    pinned: !!tab.pinned,
+                  }),
+                )
+                const sectionDot = (section: (typeof sectionGroups)[number]) => {
+                  if (section.isPinnedSection) return colors.accent
+                  if (section.status === 'snoozed') return colors.warning
+                  if (section.status === 'settled') return colors.success
+                  if (section.id === 'remote') return colors.accent
+                  if (section.id === 'thread') return colors.done
+                  return colors.muted
+                }
                 const badgeSize = minimal ? 20 : comfortable ? 28 : 26
+                const renderTabRowsCard = (rows: BrowserTabTreeRow<BrowserTab>[]) => (
+                  <View
+                    style={{
+                      borderRadius: designTokens.radius.card,
+                      borderWidth: highContrast ? 1 : 0,
+                      borderColor: colors.border,
+                      backgroundColor: colors.surface,
+                      overflow: 'hidden',
+                    }}
+                  >
+                    {rows.map((row, index) => {
+                      const tab = row.tab
+                      const selected = tab.id === active.id
+                      const meta = tabMetadata(tab) || uiText('Search or enter address')
+                      const page =
+                        tab.kind === 'local' && nativeAvailable ? nativePageFor(tab) : undefined
+                      const remote =
+                        tab.kind === 'remote' && selected && owner?.connected
+                          ? remoteActivity
+                          : undefined
+                      const loading = page
+                        ? page.loadState === 'loading'
+                        : selected && (tab.kind === 'local' ? webLoad.loading : remote?.loading)
+                      const openTabActions = () => {
+                        if (busy) return
+                        const buttons: Array<{
+                          text: string
+                          style?: 'cancel' | 'destructive'
+                          onPress?: () => void
+                        }> = []
+                        if (nestedTabsEnabled && isNestableBrowserTab(tab)) {
+                          buttons.push({
+                            text: uiText('New nested tab'),
+                            onPress: () => {
+                              expandTabParent(tab.id)
+                              change((previous) =>
+                                openNestedTabInState(previous, tab.id, randomUUID()),
+                              )
+                              librarySheet.current?.dismiss()
+                            },
+                          })
+                          if (
+                            state.tabs.some(
+                              (candidate) =>
+                                candidate.id !== tab.id &&
+                                candidate.id !== tab.parentTabId &&
+                                canNestBrowserTabUnder(state.tabs, tab.id, candidate.id),
+                            )
+                          ) {
+                            buttons.push({
+                              text: uiText('Nest under tab'),
+                              onPress: () =>
+                                librarySheet.current?.dismiss(() => setNestingTabId(tab.id)),
+                            })
+                          }
+                          if (tab.parentTabId) {
+                            buttons.push({
+                              text: uiText('Move to top level'),
+                              onPress: () =>
+                                change((previous) => unnestBrowserTabInState(previous, tab.id)),
+                            })
+                          }
+                        }
+                        if (tabGroupsEnabled && tab.groupName) {
+                          buttons.push({
+                            text: uiText('Remove from group'),
+                            onPress: () => handleUngroupIds(new Set([tab.id])),
+                          })
+                        }
+                        if (row.hasChildren && !tab.pinned) {
+                          buttons.push({
+                            text: uiText('Close with nested tabs ({value0})', {
+                              value0: row.childCount + 1,
+                            }),
+                            style: 'destructive',
+                            onPress: () => void act(() => closeWithChildren(tab)),
+                          })
+                        }
+                        if (!buttons.length) return
+                        buttons.push({ text: uiText('Cancel'), style: 'cancel' })
+                        Alert.alert(tab.title || uiText('New tab'), meta, buttons)
+                      }
+                      return (
+                        <View
+                          key={tab.id}
+                          style={{
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            marginLeft: row.depth > 0 ? row.depth * 16 : 0,
+                            borderLeftWidth: row.depth > 0 ? 2 : 0,
+                            borderLeftColor: colors.border,
+                            borderTopWidth: index > 0 ? (highContrast ? 1 : 0.5) : 0,
+                            borderTopColor: colors.border,
+                            backgroundColor: selected ? colors.selection : colors.surface,
+                          }}
+                        >
+                          {loading && (
+                            <BrowserLoadProgress
+                              loading
+                              loadProgress={
+                                page?.progress ?? remote?.loadProgress ?? webLoad.loadProgress
+                              }
+                              color={colors.accent}
+                              reducedMotion={reduceMotion}
+                              inset={12}
+                            />
+                          )}
+                          {row.hasChildren && (
+                            <Pressable
+                              accessibilityRole="button"
+                              accessibilityLabel={
+                                row.collapsed
+                                  ? uiText('Expand nested tabs under {value0}', {
+                                      value0: tab.title || uiText('New tab'),
+                                    })
+                                  : uiText('Collapse nested tabs under {value0}', {
+                                      value0: tab.title || uiText('New tab'),
+                                    })
+                              }
+                              accessibilityState={{ expanded: !row.collapsed }}
+                              onPress={() => toggleTabChildrenCollapsed(tab.id)}
+                              style={({ pressed }) => ({
+                                width: 32,
+                                minHeight: minimal ? 44 : comfortable ? 62 : 52,
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                backgroundColor: pressed ? colors.selection : 'transparent',
+                              })}
+                            >
+                              <Icon
+                                name={row.collapsed ? 'next' : 'down'}
+                                size={13}
+                                color={colors.muted}
+                              />
+                            </Pressable>
+                          )}
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel={uiText('Open {value0}', {
+                              value0: tab.title || tab.url || 'New tab',
+                            })}
+                            accessibilityHint={[describe(tab), tab.url].filter(Boolean).join(' · ')}
+                            accessibilityState={{ selected }}
+                            onPress={() => open(tab)}
+                            onLongPress={openTabActions}
+                            style={({ pressed }) => ({
+                              backgroundColor: pressed ? colors.selection : 'transparent',
+                              flex: 1,
+                              minWidth: 0,
+                              minHeight: minimal ? 44 : comfortable ? 62 : 52,
+                              flexDirection: 'row',
+                              gap: minimal ? 9 : comfortable ? 11 : 10,
+                              alignItems: comfortable ? 'flex-start' : 'center',
+                              paddingLeft: row.hasChildren ? 2 : comfortable ? 13 : 12,
+                              paddingRight: 12,
+                              paddingVertical: minimal ? 7 : comfortable ? 10 : 8,
+                            })}
+                          >
+                            {rowLayout ? (
+                              customTabRow(tab)
+                            ) : (
+                              <>
+                                <View
+                                  style={{
+                                    width: badgeSize,
+                                    height: badgeSize,
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    marginTop: comfortable ? 1 : 0,
+                                  }}
+                                >
+                                  <Icon
+                                    name={tab.pinned ? 'pin' : 'web'}
+                                    size={minimal ? 14 : 16}
+                                    color={tab.pinned || selected ? colors.accent : colors.muted}
+                                  />
+                                </View>
+                                {minimal ? (
+                                  <View
+                                    style={{
+                                      flex: 1,
+                                      minWidth: 0,
+                                      flexDirection: 'row',
+                                      alignItems: 'center',
+                                      gap: 6,
+                                    }}
+                                  >
+                                    <Text
+                                      numberOfLines={1}
+                                      style={{
+                                        flex: 1,
+                                        fontSize: 14,
+                                        lineHeight: 18,
+                                        fontWeight: selected ? '600' : '500',
+                                        color: selected ? colors.text : colors.text,
+                                      }}
+                                    >
+                                      {tab.title || uiText('New tab')}
+                                    </Text>
+                                    {row.hasChildren && row.collapsed && row.childCount > 0 && (
+                                      <Text
+                                        style={{
+                                          fontSize: 12,
+                                          fontWeight: '600',
+                                          color: colors.muted,
+                                          paddingHorizontal: 5,
+                                          paddingVertical: 1,
+                                          borderRadius: 6,
+                                          backgroundColor: colors.elevated,
+                                        }}
+                                      >
+                                        +{row.childCount}
+                                      </Text>
+                                    )}
+                                    {tab.kind === 'remote' && (
+                                      <Icon name="device" size={12} color={colors.muted} />
+                                    )}
+                                  </View>
+                                ) : (
+                                  <View
+                                    style={{
+                                      flex: 1,
+                                      minWidth: 0,
+                                      gap: comfortable ? 4 : 2,
+                                    }}
+                                  >
+                                    <View
+                                      style={{
+                                        flexDirection: 'row',
+                                        alignItems: 'center',
+                                        gap: 6,
+                                      }}
+                                    >
+                                      <Text
+                                        numberOfLines={comfortable ? 2 : 1}
+                                        style={{
+                                          flex: 1,
+                                          fontSize: comfortable ? 16 : 15,
+                                          lineHeight: comfortable ? 20 : 18,
+                                          letterSpacing: comfortable ? -0.2 : 0,
+                                          fontWeight: selected ? '600' : '500',
+                                          color: colors.text,
+                                        }}
+                                      >
+                                        {tab.title || uiText('New tab')}
+                                      </Text>
+                                      {row.hasChildren && row.collapsed && row.childCount > 0 && (
+                                        <Text
+                                          style={{
+                                            fontSize: 12,
+                                            fontWeight: '600',
+                                            color: colors.muted,
+                                            paddingHorizontal: 5,
+                                            paddingVertical: 1,
+                                            borderRadius: 6,
+                                            backgroundColor: colors.elevated,
+                                          }}
+                                        >
+                                          +{row.childCount}
+                                        </Text>
+                                      )}
+                                    </View>
+                                    <View
+                                      style={{
+                                        flexDirection: 'row',
+                                        alignItems: 'center',
+                                        gap: 5,
+                                      }}
+                                    >
+                                      <Text
+                                        numberOfLines={1}
+                                        style={[
+                                          styles.muted,
+                                          {
+                                            fontSize: 12,
+                                            lineHeight: comfortable ? 16 : 14,
+                                            flex: 1,
+                                          },
+                                        ]}
+                                      >
+                                        {meta}
+                                      </Text>
+                                      {tab.kind === 'remote' && (
+                                        <Icon name="device" size={12} color={colors.muted} />
+                                      )}
+                                    </View>
+                                  </View>
+                                )}
+                              </>
+                            )}
+                          </Pressable>
+                          {remote && (
+                            <BrowserActivityPill
+                              agentActive={agentActive}
+                              audible={remote.audible}
+                            />
+                          )}
+                          <IconButton
+                            label={`${tab.pinned ? uiText('Unpin') : uiText('Close')} ${tab.title || uiText('tab')}`}
+                            icon={tab.pinned ? 'unpin' : 'close'}
+                            disabled={busy}
+                            onPress={() =>
+                              tab.pinned
+                                ? change((state) => togglePinnedTab(state, tab.id))
+                                : void act(() => close(tab))
+                            }
+                          />
+                        </View>
+                      )
+                    })}
+                  </View>
+                )
                 return (
                   <View style={{ gap: 12 }}>
-                    {groups.map((group) => {
-                      const collapsed = !!(group.groupName && collapsedGroups.has(group.groupName))
+                    {sectionGroups.map((section) => {
+                      const sectionLabel = section.isPinnedSection
+                        ? uiText('Pinned')
+                        : uiText(section.name)
+                      const partition = section.isPinnedSection
+                        ? { namedGroups: [], ungrouped: section.items, ungroupedRows: [] }
+                        : partitionBrowserTabGroups(section.items, {
+                            tabGroupsEnabled:
+                              tabGroupsEnabled &&
+                              (section.status === 'active' || section.status === 'all'),
+                            nestedTabsEnabled,
+                            collapsedTabIds: collapsedTabs,
+                            expandAll: query.trim().length > 0,
+                            revealTabId: active.id,
+                          })
+                      const { namedGroups, ungroupedRows } = partition
                       return (
-                        <View key={group.key} style={{ gap: 6 }}>
+                        <View key={section.id} style={{ gap: 6 }}>
                           <View
                             style={{
                               flexDirection: 'row',
@@ -3371,130 +3821,41 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
                               paddingHorizontal: 4,
                             }}
                           >
-                            {group.groupName ? (
-                              <>
-                                <Pressable
-                                  accessibilityRole="button"
-                                  accessibilityLabel={browserCopy.toggleGroupLabel(
-                                    group.groupName,
-                                    collapsed,
-                                  )}
-                                  accessibilityState={{ expanded: !collapsed }}
-                                  onPress={() => toggleGroupCollapsed(group.groupName!)}
-                                  style={({ pressed }) => ({
-                                    flex: 1,
-                                    flexDirection: 'row',
-                                    alignItems: 'center',
-                                    gap: 6,
-                                    minHeight: designTokens.touchTarget,
-                                    borderRadius: designTokens.radius.control,
-                                    backgroundColor: pressed ? colors.selection : 'transparent',
-                                  })}
-                                >
-                                  <Icon
-                                    name={collapsed ? 'next' : 'down'}
-                                    size={13}
-                                    color={colors.muted}
-                                  />
-                                  <View
-                                    style={{
-                                      width: 8,
-                                      height: 8,
-                                      borderRadius: 4,
-                                      backgroundColor: group.dot,
-                                    }}
-                                  />
-                                  <Text
-                                    style={[
-                                      styles.muted,
-                                      {
-                                        flex: 1,
-                                        fontSize: 12,
-                                        fontWeight: '600',
-                                      },
-                                    ]}
-                                  >
-                                    {group.label}
-                                  </Text>
-                                  <Text
-                                    style={[
-                                      styles.muted,
-                                      {
-                                        fontSize: 12,
-                                        fontWeight: '600',
-                                        fontVariant: ['tabular-nums'],
-                                      },
-                                    ]}
-                                  >
-                                    {group.items.length}
-                                  </Text>
-                                </Pressable>
-                                <Pressable
-                                  accessibilityRole="button"
-                                  accessibilityLabel={browserCopy.ungroupGroupLabel(
-                                    group.groupName,
-                                  )}
-                                  onPress={() => handleRemoveGroup(group.groupName!)}
-                                  style={({ pressed }) => ({
-                                    minWidth: designTokens.touchTarget,
-                                    minHeight: designTokens.touchTarget,
-                                    paddingHorizontal: 6,
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    borderRadius: designTokens.radius.control,
-                                    backgroundColor: pressed ? colors.selection : 'transparent',
-                                  })}
-                                >
-                                  <Text
-                                    style={{
-                                      color: colors.accent,
-                                      fontSize: 12,
-                                      fontWeight: '600',
-                                    }}
-                                  >
-                                    {browserCopy.ungroup}
-                                  </Text>
-                                </Pressable>
-                              </>
-                            ) : (
-                              <>
-                                <View
-                                  style={{
-                                    width: 6,
-                                    height: 6,
-                                    borderRadius: 3,
-                                    backgroundColor: group.dot,
-                                  }}
-                                />
-                                <Text
-                                  style={[
-                                    styles.muted,
-                                    {
-                                      flex: 1,
-                                      fontSize: 12,
-                                      lineHeight: 16,
-                                      fontWeight: '600',
-                                    },
-                                  ]}
-                                >
-                                  {group.label}
-                                </Text>
-                                <Text
-                                  style={[
-                                    styles.muted,
-                                    {
-                                      fontSize: 12,
-                                      fontWeight: '600',
-                                      fontVariant: ['tabular-nums'],
-                                    },
-                                  ]}
-                                >
-                                  {group.items.length}
-                                </Text>
-                              </>
-                            )}
+                            <View
+                              style={{
+                                width: 6,
+                                height: 6,
+                                borderRadius: 3,
+                                backgroundColor: sectionDot(section),
+                              }}
+                            />
+                            <Text
+                              style={[
+                                styles.muted,
+                                {
+                                  flex: 1,
+                                  fontSize: 12,
+                                  lineHeight: 16,
+                                  fontWeight: '600',
+                                },
+                              ]}
+                            >
+                              {sectionLabel}
+                            </Text>
+                            <Text
+                              style={[
+                                styles.muted,
+                                {
+                                  fontSize: 12,
+                                  fontWeight: '600',
+                                  fontVariant: ['tabular-nums'],
+                                },
+                              ]}
+                            >
+                              {section.items.length}
+                            </Text>
                           </View>
-                          {!collapsed && group.key === 'pinned' ? (
+                          {section.isPinnedSection ? (
                             <AppScrollView
                               horizontal
                               testID="Browser pinned tabs strip"
@@ -3508,7 +3869,7 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
                                 paddingBottom: 6,
                               }}
                             >
-                              {group.items.map((tab) => {
+                              {section.items.map((tab) => {
                                 const selected = tab.id === active.id
                                 const site = browserTabSite(tab)
                                 const label = tab.title || site || uiText('New tab')
@@ -3628,205 +3989,118 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
                                 )
                               })}
                             </AppScrollView>
-                          ) : !collapsed ? (
-                            <View
-                              style={{
-                                borderRadius: designTokens.radius.card,
-                                borderWidth: highContrast ? 1 : 0,
-                                borderColor: colors.border,
-                                backgroundColor: colors.surface,
-                                overflow: 'hidden',
-                              }}
-                            >
-                              {group.items.map((tab, index) => {
-                                const selected = tab.id === active.id
-                                const meta = tabMetadata(tab) || uiText('Search or enter address')
-                                const page =
-                                  tab.kind === 'local' && nativeAvailable
-                                    ? nativePageFor(tab)
-                                    : undefined
-                                const remote =
-                                  tab.kind === 'remote' && selected && owner?.connected
-                                    ? remoteActivity
-                                    : undefined
-                                const loading = page
-                                  ? page.loadState === 'loading'
-                                  : selected &&
-                                    (tab.kind === 'local' ? webLoad.loading : remote?.loading)
+                          ) : (
+                            <View style={{ gap: 8 }}>
+                              {namedGroups.map((named) => {
+                                const collapsed = !query.trim() && collapsedGroups.has(named.name)
                                 return (
                                   <View
-                                    key={tab.id}
-                                    style={{
-                                      flexDirection: 'row',
-                                      alignItems: 'center',
-                                      borderTopWidth: index > 0 ? (highContrast ? 1 : 0.5) : 0,
-                                      borderTopColor: colors.border,
-                                      backgroundColor: selected ? colors.selection : colors.surface,
-                                    }}
+                                    key={`${section.id}:group:${named.name}`}
+                                    style={{ gap: 6 }}
                                   >
-                                    {loading && (
-                                      <BrowserLoadProgress
-                                        loading
-                                        loadProgress={
-                                          page?.progress ??
-                                          remote?.loadProgress ??
-                                          webLoad.loadProgress
-                                        }
-                                        color={colors.accent}
-                                        reducedMotion={reduceMotion}
-                                        inset={12}
-                                      />
-                                    )}
-                                    <Pressable
-                                      accessibilityRole="button"
-                                      accessibilityLabel={uiText('Open {value0}', {
-                                        value0: tab.title || tab.url || 'New tab',
-                                      })}
-                                      accessibilityHint={[describe(tab), tab.url]
-                                        .filter(Boolean)
-                                        .join(' · ')}
-                                      accessibilityState={{ selected }}
-                                      onPress={() => open(tab)}
-                                      style={({ pressed }) => ({
-                                        backgroundColor: pressed ? colors.selection : 'transparent',
-                                        flex: 1,
-                                        minWidth: 0,
-                                        minHeight: minimal ? 44 : comfortable ? 62 : 52,
+                                    <View
+                                      style={{
                                         flexDirection: 'row',
-                                        gap: minimal ? 9 : comfortable ? 11 : 10,
-                                        alignItems: comfortable ? 'flex-start' : 'center',
-                                        paddingLeft: comfortable ? 13 : 12,
-                                        paddingRight: 12,
-                                        paddingVertical: minimal ? 7 : comfortable ? 10 : 8,
-                                      })}
+                                        alignItems: 'center',
+                                        gap: 6,
+                                        paddingHorizontal: 4,
+                                      }}
                                     >
-                                      {rowLayout ? (
-                                        customTabRow(tab)
-                                      ) : (
-                                        <>
-                                          <View
-                                            style={{
-                                              width: badgeSize,
-                                              height: badgeSize,
-                                              alignItems: 'center',
-                                              justifyContent: 'center',
-                                              marginTop: comfortable ? 1 : 0,
-                                            }}
-                                          >
-                                            <Icon
-                                              name={tab.pinned ? 'pin' : 'web'}
-                                              size={minimal ? 14 : 16}
-                                              color={
-                                                tab.pinned || selected
-                                                  ? colors.accent
-                                                  : colors.muted
-                                              }
-                                            />
-                                          </View>
-                                          {minimal ? (
-                                            <View
-                                              style={{
-                                                flex: 1,
-                                                minWidth: 0,
-                                                flexDirection: 'row',
-                                                alignItems: 'center',
-                                                gap: 6,
-                                              }}
-                                            >
-                                              <Text
-                                                numberOfLines={1}
-                                                style={{
-                                                  flex: 1,
-                                                  fontSize: 14,
-                                                  lineHeight: 18,
-                                                  fontWeight: selected ? '600' : '500',
-                                                  color: selected ? colors.text : colors.text,
-                                                }}
-                                              >
-                                                {tab.title || uiText('New tab')}
-                                              </Text>
-                                              {tab.kind === 'remote' && (
-                                                <Icon
-                                                  name="device"
-                                                  size={12}
-                                                  color={colors.muted}
-                                                />
-                                              )}
-                                            </View>
-                                          ) : (
-                                            <View
-                                              style={{
-                                                flex: 1,
-                                                minWidth: 0,
-                                                gap: comfortable ? 4 : 2,
-                                              }}
-                                            >
-                                              <Text
-                                                numberOfLines={comfortable ? 2 : 1}
-                                                style={{
-                                                  fontSize: comfortable ? 16 : 15,
-                                                  lineHeight: comfortable ? 20 : 18,
-                                                  letterSpacing: comfortable ? -0.2 : 0,
-                                                  fontWeight: selected ? '600' : '500',
-                                                  color: colors.text,
-                                                }}
-                                              >
-                                                {tab.title || uiText('New tab')}
-                                              </Text>
-                                              <View
-                                                style={{
-                                                  flexDirection: 'row',
-                                                  alignItems: 'center',
-                                                  gap: 5,
-                                                }}
-                                              >
-                                                <Text
-                                                  numberOfLines={1}
-                                                  style={[
-                                                    styles.muted,
-                                                    {
-                                                      fontSize: 12,
-                                                      lineHeight: comfortable ? 16 : 14,
-                                                      flex: 1,
-                                                    },
-                                                  ]}
-                                                >
-                                                  {meta}
-                                                </Text>
-                                                {tab.kind === 'remote' && (
-                                                  <Icon
-                                                    name="device"
-                                                    size={12}
-                                                    color={colors.muted}
-                                                  />
-                                                )}
-                                              </View>
-                                            </View>
-                                          )}
-                                        </>
-                                      )}
-                                    </Pressable>
-                                    {remote && (
-                                      <BrowserActivityPill
-                                        agentActive={agentActive}
-                                        audible={remote.audible}
-                                      />
-                                    )}
-                                    <IconButton
-                                      label={`${tab.pinned ? uiText('Unpin') : uiText('Close')} ${tab.title || uiText('tab')}`}
-                                      icon={tab.pinned ? 'unpin' : 'close'}
-                                      disabled={busy}
-                                      onPress={() =>
-                                        tab.pinned
-                                          ? change((state) => togglePinnedTab(state, tab.id))
-                                          : void act(() => close(tab))
-                                      }
-                                    />
+                                      <Pressable
+                                        accessibilityRole="button"
+                                        accessibilityLabel={browserCopy.toggleGroupLabel(
+                                          named.name,
+                                          collapsed,
+                                        )}
+                                        accessibilityState={{ expanded: !collapsed }}
+                                        onPress={() => toggleGroupCollapsed(named.name)}
+                                        style={({ pressed }) => ({
+                                          flex: 1,
+                                          flexDirection: 'row',
+                                          alignItems: 'center',
+                                          gap: 6,
+                                          minHeight: designTokens.touchTarget,
+                                          borderRadius: designTokens.radius.control,
+                                          backgroundColor: pressed
+                                            ? colors.selection
+                                            : 'transparent',
+                                        })}
+                                      >
+                                        <Icon
+                                          name={collapsed ? 'next' : 'down'}
+                                          size={13}
+                                          color={colors.muted}
+                                        />
+                                        <View
+                                          style={{
+                                            width: 8,
+                                            height: 8,
+                                            borderRadius: 4,
+                                            backgroundColor:
+                                              BROWSER_TAB_GROUP_COLOR_HEX[named.color],
+                                          }}
+                                        />
+                                        <Text
+                                          style={[
+                                            styles.muted,
+                                            {
+                                              flex: 1,
+                                              fontSize: 12,
+                                              fontWeight: '600',
+                                            },
+                                          ]}
+                                        >
+                                          {named.name}
+                                        </Text>
+                                        <Text
+                                          style={[
+                                            styles.muted,
+                                            {
+                                              fontSize: 12,
+                                              fontWeight: '600',
+                                              fontVariant: ['tabular-nums'],
+                                            },
+                                          ]}
+                                        >
+                                          {named.tabs.length}
+                                        </Text>
+                                      </Pressable>
+                                      <Pressable
+                                        accessibilityRole="button"
+                                        accessibilityLabel={browserCopy.ungroupGroupLabel(
+                                          named.name,
+                                        )}
+                                        onPress={() => handleRemoveGroup(named.name)}
+                                        style={({ pressed }) => ({
+                                          minWidth: designTokens.touchTarget,
+                                          minHeight: designTokens.touchTarget,
+                                          paddingHorizontal: 6,
+                                          alignItems: 'center',
+                                          justifyContent: 'center',
+                                          borderRadius: designTokens.radius.control,
+                                          backgroundColor: pressed
+                                            ? colors.selection
+                                            : 'transparent',
+                                        })}
+                                      >
+                                        <Text
+                                          style={{
+                                            color: colors.accent,
+                                            fontSize: 12,
+                                            fontWeight: '600',
+                                          }}
+                                        >
+                                          {browserCopy.ungroup}
+                                        </Text>
+                                      </Pressable>
+                                    </View>
+                                    {!collapsed && renderTabRowsCard(named.rows)}
                                   </View>
                                 )
                               })}
+                              {ungroupedRows.length > 0 && renderTabRowsCard(ungroupedRows)}
                             </View>
-                          ) : null}
+                          )}
                         </View>
                       )
                     })}

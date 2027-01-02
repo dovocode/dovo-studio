@@ -1,8 +1,159 @@
-import { ArrowDown, ArrowUp, ArrowUpDown, LockKeyhole } from 'lucide-react'
 import { useState } from 'react'
-import { defaultThreadSectionOrder, moveThreadSection, threadSections } from '@dovo/protocol'
+import { ArrowDown, ArrowUp, ArrowUpDown, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react'
+import {
+  addThreadOverviewSection,
+  applyThreadOverviewPreset,
+  cloneThreadOverviewSections,
+  defaultThreadOverviewSections,
+  deriveLegacyThreadSectionOrder,
+  moveThreadOverviewSection,
+  removeThreadOverviewSection,
+  resolveThreadOverviewSections,
+  sameThreadOverviewSections,
+  statusThreadOverviewSections,
+  threadSectionItemKindLabels,
+  threadSectionItemKinds,
+  threadSectionStatusFilterLabels,
+  threadSectionStatusFilters,
+  updateThreadOverviewSection,
+  type ThreadOverviewSection,
+  type ThreadOverviewSectionsConfig,
+  type ThreadSectionItemKind,
+  type ThreadSectionStatusFilter,
+} from '@dovo/protocol'
 import { updateAppPreferences, useAppPreferences, useStudioHost } from '@dovo/studio-core'
-import { Button, Dialog, DialogContent, DialogDescription, DialogTitle } from '@dovo/studio-ui'
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
+import {
+  Button,
+  Checkbox,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+  Input,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  cn,
+} from '@dovo/studio-ui'
+
+type SectionDraft = {
+  name: string
+  kinds: ThreadSectionItemKind[]
+  status: ThreadSectionStatusFilter
+}
+
+const emptyDraft = (): SectionDraft => ({
+  name: '',
+  kinds: ['thread'],
+  status: 'all',
+})
+
+function toggleKind(
+  kinds: readonly ThreadSectionItemKind[],
+  kind: ThreadSectionItemKind,
+  checked: boolean,
+): ThreadSectionItemKind[] {
+  if (checked) return kinds.includes(kind) ? [...kinds] : [...kinds, kind]
+  return kinds.filter((entry) => entry !== kind)
+}
+
+function SectionDraftForm({
+  draft,
+  submitLabel,
+  nameLabel,
+  onChange,
+  onSubmit,
+  onCancel,
+}: {
+  draft: SectionDraft
+  submitLabel: string
+  nameLabel: string
+  onChange: (next: SectionDraft) => void
+  onSubmit: () => void
+  onCancel: () => void
+}) {
+  const uiText = useInterfaceText()
+  const valid = draft.name.trim().length > 0 && draft.kinds.length > 0
+  return (
+    <div className="space-y-2.5 rounded-md border border-border-default bg-surface-inset/50 p-3">
+      <div className="space-y-1">
+        <label className="block text-xs font-medium text-ink-secondary">{uiText('Name')}</label>
+        <Input
+          aria-label={nameLabel}
+          placeholder={uiText('e.g. Active Captains')}
+          className="h-8 text-xs"
+          value={draft.name}
+          onChange={(event) => onChange({ ...draft, name: event.target.value })}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && valid) {
+              event.preventDefault()
+              onSubmit()
+            }
+          }}
+        />
+      </div>
+      <div className="space-y-1.5">
+        <span className="block text-xs font-medium text-ink-secondary">
+          {uiText('Included item types')}
+        </span>
+        <div className="grid grid-cols-2 gap-1.5">
+          {threadSectionItemKinds.map((kind) => {
+            const checked = draft.kinds.includes(kind)
+            const label = uiText(threadSectionItemKindLabels[kind])
+            return (
+              <label
+                key={kind}
+                className="flex cursor-pointer items-center gap-2 rounded-md border border-border-hairline px-2.5 py-1.5 text-xs hover:bg-control-active/40"
+              >
+                <Checkbox
+                  aria-label={`${nameLabel}: ${label}`}
+                  checked={checked}
+                  onCheckedChange={(value) =>
+                    onChange({ ...draft, kinds: toggleKind(draft.kinds, kind, value === true) })
+                  }
+                />
+                <span>{label}</span>
+              </label>
+            )
+          })}
+        </div>
+      </div>
+      <div className="space-y-1">
+        <span className="block text-xs font-medium text-ink-secondary">
+          {uiText('Status filter')}
+        </span>
+        <Select
+          value={draft.status}
+          onValueChange={(value) =>
+            onChange({ ...draft, status: value as ThreadSectionStatusFilter })
+          }
+        >
+          <SelectTrigger aria-label={`${nameLabel} status filter`} className="h-8 text-xs">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {threadSectionStatusFilters.map((status) => (
+              <SelectItem key={status} value={status}>
+                {uiText(threadSectionStatusFilterLabels[status])}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      <div className="flex justify-end gap-2 pt-1">
+        <Button type="button" size="sm" variant="ghost" onClick={onCancel}>
+          {uiText('Cancel')}
+        </Button>
+        <Button type="button" size="sm" disabled={!valid} onClick={onSubmit}>
+          {submitLabel}
+        </Button>
+      </div>
+    </div>
+  )
+}
 
 export function SectionOrderDialog({
   menuItem = false,
@@ -11,119 +162,316 @@ export function SectionOrderDialog({
   menuItem?: boolean
   onOpen?: () => void
 } = {}) {
+  const uiText = useInterfaceText()
   const [open, setOpen] = useState(false)
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [editDraft, setEditDraft] = useState<SectionDraft>(emptyDraft)
+  const [adding, setAdding] = useState(false)
+  const [addDraft, setAddDraft] = useState<SectionDraft>(emptyDraft)
   const preferences = useAppPreferences()
   const host = useStudioHost()
-  const order = [
-    'pinned' as const,
-    ...(preferences.threadSectionOrder ?? defaultThreadSectionOrder).filter(
-      (id) => id !== 'pinned',
-    ),
-  ]
-  const isDefaultOrder = order.every((id, index) => id === defaultThreadSectionOrder[index])
+
+  const config = resolveThreadOverviewSections(
+    preferences.threadOverviewSections,
+    preferences.threadSectionOrder,
+  )
+  const save = (next: ThreadOverviewSectionsConfig) => {
+    updateAppPreferences({
+      threadOverviewSections: next,
+      threadSectionOrder: deriveLegacyThreadSectionOrder(next),
+    })
+  }
+  const isDefault = sameThreadOverviewSections(config, defaultThreadOverviewSections)
+  const isByTypePreset = sameThreadOverviewSections(
+    { ...config, pinAllOnTop: defaultThreadOverviewSections.pinAllOnTop },
+    defaultThreadOverviewSections,
+  )
+  const isByStatusPreset = sameThreadOverviewSections(
+    { ...config, pinAllOnTop: statusThreadOverviewSections.pinAllOnTop },
+    statusThreadOverviewSections,
+  )
+
   const openDialog = () => {
     onOpen?.()
+    setEditingId(null)
+    setAdding(false)
     setOpen(true)
   }
+
+  const startEdit = (section: ThreadOverviewSection) => {
+    setAdding(false)
+    setEditingId(section.id)
+    setEditDraft({
+      name: section.name,
+      kinds: [...section.kinds],
+      status: section.status,
+    })
+  }
+
+  const commitEdit = () => {
+    if (!editingId) return
+    save(
+      updateThreadOverviewSection(config, editingId, {
+        name: editDraft.name,
+        kinds: editDraft.kinds,
+        status: editDraft.status,
+      }),
+    )
+    setEditingId(null)
+  }
+
+  const commitAdd = () => {
+    const next = addThreadOverviewSection(config, {
+      name: addDraft.name,
+      kinds: addDraft.kinds,
+      status: addDraft.status,
+    })
+    if (next !== config) {
+      save(next)
+      setAddDraft(emptyDraft())
+      setAdding(false)
+    }
+  }
+
+  const describeSection = (section: ThreadOverviewSection) => {
+    const kindsText =
+      section.kinds.length === threadSectionItemKinds.length
+        ? uiText('All types')
+        : section.kinds.map((kind) => uiText(threadSectionItemKindLabels[kind])).join(', ')
+    if (section.status === 'all') return kindsText
+    return `${kindsText} · ${uiText(threadSectionStatusFilterLabels[section.status])}`
+  }
+
   return (
     <>
       {menuItem ? (
         <button
           type="button"
-          aria-label="Organize sections"
+          aria-label={uiText('Organize sections')}
           className="flex h-8 w-full cursor-default select-none items-center gap-2 rounded-[var(--radius-inner)] px-2.5 text-left text-xs text-ink-primary outline-none transition-colors duration-[var(--motion-instant)] hover:bg-control-active/65 focus-visible:bg-control-active/65"
           onClick={openDialog}
         >
           <ArrowUpDown size={14} className="shrink-0 text-ink-secondary" aria-hidden="true" />
-          <span className="min-w-0 flex-1 truncate">Organize sections</span>
+          <span className="min-w-0 flex-1 truncate">{uiText('Organize sections')}</span>
         </button>
       ) : (
         <Button
           size="icon"
           variant="ghost"
           className="size-8 shrink-0"
-          aria-label="Organize sections"
-          title="Organize sections"
+          aria-label={uiText('Organize sections')}
+          title={uiText('Organize sections')}
           onClick={openDialog}
         >
           <ArrowUpDown size={15} />
         </Button>
       )}
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="flex max-h-[85dvh] max-w-sm flex-col overflow-hidden">
-          <DialogTitle className="shrink-0">Organize sections</DialogTitle>
+        <DialogContent className="flex max-h-[85dvh] max-w-lg flex-col overflow-hidden">
+          <DialogTitle className="shrink-0">{uiText('Organize sections')}</DialogTitle>
           <DialogDescription className="shrink-0">
-            Pinned stays first. Needs input appears automatically below it and cannot be moved.
-            Reorder the other categories. Empty sections stay hidden. Project and ungrouped threads
-            use Open’s position.
+            {uiText(
+              'Choose how Captains and Threads are grouped in the thread overview. Items appear in the first matching section, empty sections stay hidden, and project grouping uses Open’s position.',
+            )}
           </DialogDescription>
-          <ol
-            className="min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain pr-1"
-            aria-label="Thread section order"
-          >
-            {order.map((id, index) => (
-              <li key={id} className="flex items-center gap-2 rounded-md border px-3 py-1">
-                <span className="flex-1 text-sm">
-                  {threadSections.find((section) => section.id === id)?.name}
+
+          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain pr-1">
+            <label className="flex cursor-pointer items-start gap-2.5 rounded-md border border-border-default bg-surface-inset/40 p-3">
+              <Checkbox
+                aria-label={uiText('Keep pinned items on top')}
+                className="mt-0.5"
+                checked={config.pinAllOnTop}
+                onCheckedChange={(value) => save({ ...config, pinAllOnTop: value === true })}
+              />
+              <span className="min-w-0 flex-1 space-y-0.5">
+                <span className="block text-sm font-medium text-ink-primary">
+                  {uiText('Keep pinned items on top')}
                 </span>
-                {id === 'pinned' ? (
-                  <span className="flex h-8 items-center gap-1.5 text-xs text-muted-foreground">
-                    <LockKeyhole size={13} aria-hidden="true" />
-                    Fixed first
-                  </span>
-                ) : (
-                  <>
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      className="size-8"
-                      aria-label={`Move ${id === 'active' ? 'open' : id} up`}
-                      disabled={index <= 1}
-                      onClick={() =>
-                        updateAppPreferences({
-                          threadSectionOrder: moveThreadSection(order, id, -1),
-                        })
-                      }
-                    >
-                      <ArrowUp size={14} />
-                    </Button>
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      className="size-8"
-                      aria-label={`Move ${id === 'active' ? 'open' : id} down`}
-                      disabled={index === order.length - 1}
-                      onClick={() =>
-                        updateAppPreferences({
-                          threadSectionOrder: moveThreadSection(order, id, 1),
-                        })
-                      }
-                    >
-                      <ArrowDown size={14} />
-                    </Button>
-                  </>
-                )}
-              </li>
-            ))}
-          </ol>
-          <div className="flex shrink-0 flex-col gap-2">
+                <span className="block text-xs text-muted-foreground">
+                  {uiText(
+                    'Group all pinned items in one Pinned section at the top. Turn off to keep pinned items at the top of their own section.',
+                  )}
+                </span>
+              </span>
+            </label>
+
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-ink-secondary">{uiText('Presets')}</span>
+              <div className="flex items-center gap-1.5">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={isByTypePreset ? 'secondary' : 'outline'}
+                  aria-pressed={isByTypePreset}
+                  className="h-7 text-xs"
+                  onClick={() => {
+                    setEditingId(null)
+                    save(applyThreadOverviewPreset(config, 'by-type'))
+                  }}
+                >
+                  {uiText('By type')}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={isByStatusPreset ? 'secondary' : 'outline'}
+                  aria-pressed={isByStatusPreset}
+                  className="h-7 text-xs"
+                  onClick={() => {
+                    setEditingId(null)
+                    save(applyThreadOverviewPreset(config, 'by-status'))
+                  }}
+                >
+                  {uiText('By status')}
+                </Button>
+              </div>
+            </div>
+
+            <ol className="space-y-1.5" aria-label={uiText('Thread section order')}>
+              {config.sections.map((section, index) => (
+                <li
+                  key={section.id}
+                  data-section-config={section.id}
+                  className={cn(
+                    'rounded-md border border-border-default px-2.5 py-2',
+                    !section.enabled && 'opacity-65',
+                  )}
+                >
+                  {editingId === section.id ? (
+                    <SectionDraftForm
+                      draft={editDraft}
+                      nameLabel={uiText('Edit section name')}
+                      submitLabel={uiText('Save')}
+                      onChange={setEditDraft}
+                      onSubmit={commitEdit}
+                      onCancel={() => setEditingId(null)}
+                    />
+                  ) : (
+                    <div className="flex items-center gap-2">
+                      <Checkbox
+                        aria-label={uiText('Show {name} section', { name: section.name })}
+                        checked={section.enabled}
+                        onCheckedChange={(value) =>
+                          save(
+                            updateThreadOverviewSection(config, section.id, {
+                              enabled: value === true,
+                            }),
+                          )
+                        }
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-sm font-medium text-ink-primary">
+                          {uiText(section.name)}
+                        </div>
+                        <div className="truncate text-xs text-muted-foreground">
+                          {describeSection(section)}
+                        </div>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-0.5">
+                        <Button
+                          type="button"
+                          size="icon"
+                          variant="ghost"
+                          className="size-7"
+                          aria-label={uiText('Move {name} up', { name: section.name })}
+                          disabled={index === 0}
+                          onClick={() => save(moveThreadOverviewSection(config, section.id, -1))}
+                        >
+                          <ArrowUp size={13} />
+                        </Button>
+                        <Button
+                          type="button"
+                          size="icon"
+                          variant="ghost"
+                          className="size-7"
+                          aria-label={uiText('Move {name} down', { name: section.name })}
+                          disabled={index === config.sections.length - 1}
+                          onClick={() => save(moveThreadOverviewSection(config, section.id, 1))}
+                        >
+                          <ArrowDown size={13} />
+                        </Button>
+                        <Button
+                          type="button"
+                          size="icon"
+                          variant="ghost"
+                          className="size-7"
+                          aria-label={uiText('Edit {name} section', { name: section.name })}
+                          onClick={() => startEdit(section)}
+                        >
+                          <Pencil size={13} />
+                        </Button>
+                        <Button
+                          type="button"
+                          size="icon"
+                          variant="ghost"
+                          className="size-7"
+                          aria-label={uiText('Remove {name} section', { name: section.name })}
+                          disabled={config.sections.length <= 1}
+                          onClick={() => save(removeThreadOverviewSection(config, section.id))}
+                        >
+                          <Trash2 size={13} />
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+                </li>
+              ))}
+            </ol>
+
+            {adding ? (
+              <SectionDraftForm
+                draft={addDraft}
+                nameLabel={uiText('New section name')}
+                submitLabel={uiText('Add section')}
+                onChange={setAddDraft}
+                onSubmit={commitAdd}
+                onCancel={() => {
+                  setAdding(false)
+                  setAddDraft(emptyDraft())
+                }}
+              />
+            ) : (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="w-full gap-1.5"
+                onClick={() => {
+                  setEditingId(null)
+                  setAddDraft(emptyDraft())
+                  setAdding(true)
+                }}
+              >
+                <Plus size={14} aria-hidden="true" />
+                {uiText('Add section')}
+              </Button>
+            )}
+          </div>
+
+          <div className="flex shrink-0 flex-col gap-2 border-t border-border-hairline pt-2">
             <Button
+              type="button"
               variant="outline"
-              disabled={isDefaultOrder}
-              onClick={() =>
-                updateAppPreferences({ threadSectionOrder: [...defaultThreadSectionOrder] })
-              }
+              disabled={isDefault}
+              className="gap-1.5"
+              onClick={() => {
+                setEditingId(null)
+                setAdding(false)
+                save(cloneThreadOverviewSections(defaultThreadOverviewSections))
+              }}
             >
-              Reset section order
+              <RotateCcw size={13} aria-hidden="true" />
+              {uiText('Reset to defaults')}
             </Button>
             <Button
+              type="button"
               variant="ghost"
               onClick={() => {
                 setOpen(false)
                 host.navigate({ viewId: 'task-list-settings' })
               }}
             >
-              Grouping and sorting…
+              {uiText('Grouping and sorting…')}
             </Button>
           </div>
         </DialogContent>

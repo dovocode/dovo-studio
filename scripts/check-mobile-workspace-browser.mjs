@@ -13,6 +13,11 @@ const stubs = [
     importer: workspace,
     contents: 'export const WorkspaceRowLayoutSheet=()=>null;',
   },
+  {
+    path: './unified-sections-sheet',
+    importer: workspace,
+    contents: 'export const UnifiedSectionsSheet=()=>null;',
+  },
   // Real Bot strip and creation controls are covered by check-mobile-task-list-rendering-browser.mjs.
   { path: '../bots/bot-strip', importer: workspace, contents: 'export const BotStrip=()=>null;' },
   { path: '../bots/bot-create', importer: workspace, contents: 'export const CreateBot=()=>null;' },

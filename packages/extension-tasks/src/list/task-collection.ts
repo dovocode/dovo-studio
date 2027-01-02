@@ -32,6 +32,7 @@ export type TaskOwner = Pick<
   threadParentLinkingSupported?: boolean
   subthreadPromotionSupported?: boolean
   compressedThreadArchiveSupported?: boolean
+  captainsSupported?: boolean
 }
 export type TaskEntry = {
   key: string
@@ -211,6 +212,7 @@ export function retainTaskOwner(previous: TaskOwner | undefined, source: TaskSou
     threadParentLinkingSupported: source.snapshot?.threadParentLinkingSupported === true,
     subthreadPromotionSupported: source.snapshot?.subthreadPromotionSupported === true,
     compressedThreadArchiveSupported: source.snapshot?.compressedThreadArchiveSupported === true,
+    captainsSupported: source.snapshot?.captainsSupported === true,
   }
   return previous &&
     (Object.keys(next) as (keyof TaskOwner)[]).every((key) => Object.is(previous[key], next[key]))

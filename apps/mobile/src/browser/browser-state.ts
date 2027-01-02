@@ -1,6 +1,14 @@
 import {
+  applyBrowserTabGroup,
   browserSearchUrl,
+  collectBrowserTabDescendantIds,
+  detachBrowserTabFromHierarchy,
+  isGroupableBrowserTabItem,
+  isNestableBrowserTab,
+  nestBrowserTab,
   parseBrowserSearchBang,
+  reparentBrowserTabsOnClose,
+  unnestBrowserTab,
   type BrowserSearchEngine,
   type BrowserTabGroupColor,
   type CustomBrowserSearchBang,
@@ -157,10 +165,33 @@ export function inactivePreviews(state: BrowserState): BrowserTab[] {
   }
   return state.tabs.filter((tab) => tab.previewOf && !retained.has(tab.id))
 }
-export function promoteTab(state: BrowserState, id: string): BrowserState {
+export function promoteTab(
+  state: BrowserState,
+  id: string,
+  options?: { nestUnderOpener?: boolean },
+): BrowserState {
   const tab = state.tabs.find((tab) => tab.id === id)
   if (!tab?.previewOf) return state
-  const next = { ...tab, previewOf: undefined }
+  const opener = options?.nestUnderOpener
+    ? state.tabs.find((item) => item.id === tab.previewOf)
+    : undefined
+  const canNest =
+    !!opener &&
+    isNestableBrowserTab(opener) &&
+    isPrivateBrowserProfile(opener.profileId) === isPrivateBrowserProfile(tab.profileId)
+  const inheritGroup =
+    canNest &&
+    isGroupableBrowserTabItem(opener) &&
+    isGroupableBrowserTabItem({ ...tab, previewOf: undefined }) &&
+    opener.groupName?.trim()
+  const next: BrowserTab = {
+    ...tab,
+    previewOf: undefined,
+    ...(canNest ? { parentTabId: opener.id } : {}),
+    ...(inheritGroup
+      ? { groupName: opener.groupName!.trim(), groupColor: opener.groupColor ?? 'blue' }
+      : {}),
+  }
   return {
     ...state,
     tabs: state.tabs.map((tab) => (tab.id === id ? next : tab)),
@@ -171,9 +202,12 @@ export function promoteTab(state: BrowserState, id: string): BrowserState {
   }
 }
 export function togglePinnedTab(state: BrowserState, id: string): BrowserState {
+  const target = state.tabs.find((tab) => tab.id === id)
+  if (!target) return state
+  const baseTabs = target.pinned ? state.tabs : detachBrowserTabFromHierarchy(state.tabs, id)
   return {
     ...state,
-    tabs: state.tabs.map((tab) =>
+    tabs: baseTabs.map((tab) =>
       tab.id === id
         ? {
             ...(tab.pinned ? tab : wakeBrowserTab(tab)),
@@ -279,6 +313,7 @@ export function tabFromSavedPage(saved: BrowserTab, id: string, now = Date.now()
     ...saved,
     id,
     folder: undefined,
+    parentTabId: undefined,
     pinned: undefined,
     homeUrl: undefined,
     settledAt: undefined,
@@ -328,6 +363,7 @@ export function moveBrowserTab(
     url: '',
     title: '',
     folder: undefined,
+    parentTabId: undefined,
     groupName: undefined,
     groupColor: undefined,
     pinned: false,
@@ -346,7 +382,7 @@ export function moveBrowserTab(
 export function closeTab(state: BrowserState, id: string, replacementId: string): BrowserState {
   const closed = state.tabs.find((tab) => tab.id === id)
   if (!closed || closed.pinned) return state
-  const tabs = state.tabs.filter((tab) => tab.id !== id)
+  const tabs = reparentBrowserTabsOnClose(state.tabs, id).filter((tab) => tab.id !== id)
   const fallback = initialBrowserState(replacementId).tabs[0]
   const next = {
     ...state,
@@ -354,6 +390,7 @@ export function closeTab(state: BrowserState, id: string, replacementId: string)
     active:
       state.active === id
         ? (tabs.find((tab) => tab.id === closed.previewOf)?.id ??
+          tabs.find((tab) => tab.id === closed.parentTabId)?.id ??
           recentTabs(tabs)[0]?.id ??
           fallback.id)
         : state.active,
@@ -364,12 +401,91 @@ export function closeTab(state: BrowserState, id: string, replacementId: string)
   }
   return next.active === state.active ? next : visitTab(next, next.active)
 }
+
+export function closeTabWithDescendants(
+  state: BrowserState,
+  id: string,
+  replacementId: string,
+): BrowserState {
+  const root = state.tabs.find((tab) => tab.id === id)
+  if (!root || root.pinned) return state
+  const descendants = collectBrowserTabDescendantIds(state.tabs, id)
+  let next = state
+  for (let index = descendants.length - 1; index >= 0; index -= 1) {
+    next = closeTab(next, descendants[index]!, replacementId)
+  }
+  return closeTab(next, id, replacementId)
+}
+
+export function nestBrowserTabInState(
+  state: BrowserState,
+  tabId: string,
+  parentTabId: string,
+): BrowserState {
+  const tabs = nestBrowserTab(state.tabs, tabId, parentTabId)
+  if (tabs.every((tab, index) => tab === state.tabs[index])) return state
+  return { ...state, tabs }
+}
+
+export function unnestBrowserTabInState(
+  state: BrowserState,
+  tabId: string,
+  mode: 'root' | 'parent' = 'root',
+): BrowserState {
+  const tabs = unnestBrowserTab(state.tabs, tabId, mode)
+  if (tabs.every((tab, index) => tab === state.tabs[index])) return state
+  return { ...state, tabs }
+}
+
+export function openNestedTabInState(
+  state: BrowserState,
+  parentTabId: string,
+  id: string,
+  now = Date.now(),
+): BrowserState {
+  const parent = state.tabs.find((tab) => tab.id === parentTabId)
+  if (!parent || !isNestableBrowserTab(parent)) return state
+  const inheritGroup = isGroupableBrowserTabItem(parent) && parent.groupName?.trim()
+  const child: BrowserTab =
+    parent.kind === 'remote'
+      ? {
+          id,
+          kind: 'remote',
+          runtimeId: parent.runtimeId,
+          profileId: parent.profileId,
+          url: '',
+          title: '',
+          visitedAt: now,
+          parentTabId: parent.id,
+          ...(inheritGroup
+            ? { groupName: parent.groupName!.trim(), groupColor: parent.groupColor ?? 'blue' }
+            : {}),
+        }
+      : {
+          id,
+          kind: 'local',
+          profileId: parent.profileId,
+          url: '',
+          title: '',
+          visitedAt: now,
+          parentTabId: parent.id,
+          ...(inheritGroup
+            ? { groupName: parent.groupName!.trim(), groupColor: parent.groupColor ?? 'blue' }
+            : {}),
+        }
+  return addTab(state, child)
+}
 export function toggleBookmark(state: BrowserState, tab: BrowserTab): BrowserState {
   if (tab.previewOf || isPrivateBrowserProfile(tab.profileId)) return state
   const exists = state.bookmarks.some((item) => pageKey(item) === pageKey(tab))
   if (!exists && state.bookmarks.length >= 100)
     throw new Error('Remove a bookmark before saving more than 100 pages.')
-  const { groupName: _groupName, groupColor: _groupColor, ...bookmark } = tab
+  const {
+    groupName: _groupName,
+    groupColor: _groupColor,
+    parentTabId: _parentTabId,
+    ...bookmark
+  } = tab
   const existingIds = new Set(state.bookmarks.map((item) => item.id))
   let bookmarkId = bookmark.id
   if (!exists && existingIds.has(bookmarkId)) {
@@ -407,12 +523,6 @@ export function normalizeBookmarkFolder(folder: string): string {
   return folder.trim().slice(0, 256)
 }
 
-function withoutTabGroup(tab: BrowserTab): BrowserTab {
-  if (tab.groupName === undefined && tab.groupColor === undefined) return tab
-  const { groupName: _groupName, groupColor: _groupColor, ...rest } = tab
-  return rest
-}
-
 function withoutBookmarkFolder(tab: BrowserTab): BrowserTab {
   if (tab.folder === undefined) return tab
   const { folder: _folder, ...rest } = tab
@@ -425,27 +535,11 @@ export function applyTabGroup(
   ids: ReadonlySet<string>,
   name: string,
   color: BrowserTabGroupColor,
+  options?: { includeDescendants?: boolean },
 ): BrowserState {
-  const groupName = normalizeTabGroupName(name)
-  let changed = false
-  const tabs = state.tabs.map((tab) => {
-    if (ids.has(tab.id) && isGroupableBrowserTab(tab)) {
-      const next = groupName ? { ...tab, groupName, groupColor: color } : withoutTabGroup(tab)
-      if (next.groupName !== tab.groupName || next.groupColor !== tab.groupColor) {
-        changed = true
-        return next
-      }
-      return tab
-    }
-    if (groupName && isGroupableBrowserTab(tab) && tab.groupName === groupName) {
-      if (tab.groupColor !== color) {
-        changed = true
-        return { ...tab, groupColor: color }
-      }
-    }
-    return tab
-  })
-  return changed ? { ...state, tabs } : state
+  const tabs = applyBrowserTabGroup(state.tabs, ids, name, color, options)
+  if (tabs.every((tab, index) => tab === state.tabs[index])) return state
+  return { ...state, tabs }
 }
 
 export type RemovedTabGroupSnapshot = {
@@ -606,6 +700,7 @@ export function saveProfileTabsAsBookmarks(
     const {
       groupName: _groupName,
       groupColor: _groupColor,
+      parentTabId: _parentTabId,
       settledAt: _settledAt,
       snoozedUntil: _snoozedUntil,
       pinned: _pinned,

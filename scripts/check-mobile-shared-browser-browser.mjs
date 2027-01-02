@@ -421,8 +421,11 @@ try {
   const remoteState = await state()
   assert.equal(remoteState.tabs.find((t) => t.id === remoteState.active).runtimeId, 'mac')
   await button('Tabs (3)').click()
-  const opens = page.getByRole('button', { name: /^Open / })
-  assert.match(await opens.first().getAttribute('aria-label'), /Remote page/)
+  const tabsSheet = page.getByRole('dialog', { name: 'Browser tabs', exact: true })
+  await tabsSheet.getByText('Local', { exact: true }).waitFor()
+  await tabsSheet.getByText('Remote', { exact: true }).waitFor()
+  const remoteOpen = page.getByRole('button', { name: 'Open Remote page', exact: true }).first()
+  await remoteOpen.waitFor()
   await page.evaluate(() =>
     window.setCleanup({
       workspaceRowLayouts: {
@@ -440,12 +443,11 @@ try {
       },
     }),
   )
-  await opens
-    .first()
+  await remoteOpen
     .getByTestId('Workspace row line middle')
     .getByText('http://localhost:5000/', { exact: true })
     .waitFor()
-  assert.equal(await opens.first().getByTestId('Workspace row field site').count(), 0)
+  assert.equal(await remoteOpen.getByTestId('Workspace row field site').count(), 0)
   await page.evaluate(() => window.setCleanup({ workspaceRowLayouts: {} }))
   assert.equal(
     remoteState.tabs.toSorted((a, b) => b.visitedAt - a.visitedAt)[0].id,
@@ -1695,17 +1697,21 @@ try {
     // Collapse, expand, reversibly remove group, and undo removal.
     await orgButton('Tabs (6)').click()
     const tabsDialog = organizePage.getByRole('dialog', { name: 'Browser tabs', exact: true })
-    const collapseSprint = tabsDialog.getByRole('button', {
-      name: 'Collapse group Sprint',
-      exact: true,
-    })
+    const collapseSprint = tabsDialog
+      .getByRole('button', {
+        name: 'Collapse group Sprint',
+        exact: true,
+      })
+      .first()
     assert.equal(await collapseSprint.getAttribute('aria-expanded'), 'true')
     await tabsDialog.getByRole('button', { name: 'Open Docs A', exact: true }).waitFor()
     await collapseSprint.click()
-    const expandSprint = tabsDialog.getByRole('button', {
-      name: 'Expand group Sprint',
-      exact: true,
-    })
+    const expandSprint = tabsDialog
+      .getByRole('button', {
+        name: 'Expand group Sprint',
+        exact: true,
+      })
+      .first()
     assert.equal(await expandSprint.getAttribute('aria-expanded'), 'false')
     assert.equal(
       await tabsDialog.getByRole('button', { name: 'Open Docs A', exact: true }).count(),
@@ -1713,13 +1719,70 @@ try {
     )
     await expandSprint.click()
     await tabsDialog.getByRole('button', { name: 'Open Docs A', exact: true }).waitFor()
-    await tabsDialog.getByRole('button', { name: 'Ungroup Sprint', exact: true }).click()
+    await tabsDialog.getByRole('button', { name: 'Ungroup Sprint', exact: true }).first().click()
     await tabsDialog.getByText('Removed group Sprint. Tabs stay open.', { exact: true }).waitFor()
     await tabsDialog.getByRole('button', { name: 'Open Docs A', exact: true }).waitFor()
     assert.equal((await orgState()).tabs.find((t) => t.id === 'local-a').groupName, undefined)
     await tabsDialog.getByRole('button', { name: 'Undo ungroup', exact: true }).click()
-    await tabsDialog.getByRole('button', { name: 'Collapse group Sprint', exact: true }).waitFor()
+    await tabsDialog
+      .getByRole('button', { name: 'Collapse group Sprint', exact: true })
+      .first()
+      .waitFor()
     assert.equal((await orgState()).tabs.find((t) => t.id === 'local-a').groupName, 'Sprint')
+
+    // Mobile Browser Overview custom sections: default By type, pinAllOnTop, By status, custom section, fallback, reset.
+    await tabsDialog.getByText('Pinned', { exact: true }).waitFor()
+    await tabsDialog.getByText('Local', { exact: true }).waitFor()
+    await tabsDialog.getByText('Remote', { exact: true }).waitFor()
+    await tabsDialog.getByText('Private', { exact: true }).waitFor()
+    await tabsDialog.getByRole('button', { name: 'Organize sections', exact: true }).click()
+    const sectionsDialog = organizePage.getByRole('dialog', {
+      name: 'Organize sections',
+      exact: true,
+    })
+    await sectionsDialog.waitFor()
+    await sectionsDialog
+      .getByRole('checkbox', { name: 'Keep pinned items on top', exact: true })
+      .click()
+    await sectionsDialog.getByRole('button', { name: 'Dismiss sheet', exact: true }).click()
+    await orgButton('Tabs (6)').click()
+    assert.equal(await tabsDialog.getByText('Pinned', { exact: true }).count(), 0)
+    await tabsDialog.getByRole('button', { name: 'Open Pinned Page', exact: true }).waitFor()
+    await tabsDialog.getByRole('button', { name: 'Organize sections', exact: true }).click()
+    await sectionsDialog.waitFor()
+    await sectionsDialog
+      .getByRole('checkbox', { name: 'Keep pinned items on top', exact: true })
+      .click()
+    await sectionsDialog.getByRole('button', { name: 'By status', exact: true }).click()
+    await sectionsDialog.getByRole('button', { name: 'Add custom section', exact: true }).click()
+    await sectionsDialog.getByLabel('New section name', { exact: true }).fill('Work Remote')
+    await sectionsDialog
+      .getByRole('button', { name: 'New section name: Local', exact: true })
+      .click()
+    await sectionsDialog
+      .getByRole('button', { name: 'New section name: Thread tabs', exact: true })
+      .click()
+    await sectionsDialog
+      .getByRole('button', { name: 'New section name: Private', exact: true })
+      .click()
+    await sectionsDialog.getByRole('button', { name: 'Add section', exact: true }).click()
+    await sectionsDialog.getByRole('checkbox', { name: 'Show Tabs', exact: true }).click()
+    await sectionsDialog.getByRole('button', { name: 'Dismiss sheet', exact: true }).click()
+    await orgButton('Tabs (6)').click()
+    await tabsDialog.getByText('Work Remote', { exact: true }).waitFor()
+    await tabsDialog.getByText('Other', { exact: true }).waitFor()
+    await tabsDialog.getByRole('button', { name: 'Open LAN API', exact: true }).waitFor()
+    await tabsDialog.getByRole('button', { name: 'Open Docs A', exact: true }).waitFor()
+    await tabsDialog.getByRole('button', { name: 'Organize sections', exact: true }).click()
+    await sectionsDialog.waitFor()
+    await sectionsDialog.getByRole('button', { name: 'Reset to defaults', exact: true }).click()
+    await sectionsDialog.getByRole('button', { name: 'Dismiss sheet', exact: true }).click()
+    await orgButton('Tabs (6)').click()
+    await tabsDialog.getByText('Pinned', { exact: true }).waitFor()
+    await tabsDialog.getByText('Local', { exact: true }).waitFor()
+    await tabsDialog.getByText('Remote', { exact: true }).waitFor()
+    assert.equal(await tabsDialog.getByText('Work Remote', { exact: true }).count(), 0)
+
     // Switch back to regular local-a tab for bookmark organization checks.
     await tabsDialog.getByRole('button', { name: 'Open Docs A', exact: true }).click()
     await tabsDialog.waitFor({ state: 'hidden' })

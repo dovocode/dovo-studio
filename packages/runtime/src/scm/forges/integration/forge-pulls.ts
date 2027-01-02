@@ -13,6 +13,7 @@ import { dirname } from 'node:path'
 import { homedir } from 'node:os'
 import { Schema } from 'effect'
 import {
+  defaultGithubCliConnection,
   forgeRepositorySchema,
   gitRemoteIdentity,
   forgePullTarget,
@@ -303,14 +304,20 @@ export class ForgePullRequests {
     const repositoryPath = new URL(target.url).pathname
       .replace(/\/(?:-\/)?(?:merge_requests|pull|pulls|pull-requests|pullrequest)\/\d+$/i, '')
       .replace(/^\//, '')
-    const candidates = this.connections
+    const targetOrigin = new URL(target.url).origin
+    const savedCandidates = this.connections
       .list()
       .filter(
-        (c) =>
-          c.provider === target.provider &&
-          new URL(forgeWebBase(c)).origin === new URL(target.url).origin,
+        (c) => c.provider === target.provider && new URL(forgeWebBase(c)).origin === targetOrigin,
       )
-    const repositoryFor = (connection: (typeof candidates)[number]) => {
+    const defaultGithubConnection =
+      target.provider === 'github' && targetOrigin === 'https://github.com'
+        ? defaultGithubCliConnection()
+        : undefined
+    const selectableCandidates = defaultGithubConnection
+      ? [...savedCandidates, defaultGithubConnection]
+      : savedCandidates
+    const repositoryFor = (connection: (typeof selectableCandidates)[number]) => {
       const base = new URL(forgeWebBase(connection)).pathname.replace(/^\/|\/$/g, '')
       const path =
         base && repositoryPath.startsWith(`${base}/`)
@@ -323,7 +330,7 @@ export class ForgePullRequests {
       .repositories.filter(
         (repo) =>
           repo.forge &&
-          candidates.some(
+          selectableCandidates.some(
             (c) =>
               c.id === repo.forge?.connectionId &&
               repo.forge.repository.toLowerCase() === repositoryFor(c).toLowerCase(),
@@ -355,7 +362,7 @@ export class ForgePullRequests {
       throw new HttpError(404, 'The source account project is no longer available')
     if (
       requestedOrigin?.forge &&
-      !candidates.some((c) => c.id === requestedOrigin.forge?.connectionId)
+      !selectableCandidates.some((c) => c.id === requestedOrigin.forge?.connectionId)
     )
       throw new HttpError(
         409,
@@ -366,15 +373,17 @@ export class ForgePullRequests {
     const origin =
       linkedOrigin &&
       (!linkedOrigin.forge ||
-        candidates.some((candidate) => candidate.id === linkedOrigin.forge?.connectionId))
+        selectableCandidates.some((candidate) => candidate.id === linkedOrigin.forge?.connectionId))
         ? linkedOrigin
         : undefined
     const bound = origin
       ? [origin.forge?.connectionId]
       : [...new Set(projects.map((repo) => repo.forge!.connectionId))]
     const choices = connectionId
-      ? candidates.filter((c) => c.id === connectionId)
-      : candidates.filter((c) => (bound.length ? bound.includes(c.id) : true))
+      ? selectableCandidates.filter((c) => c.id === connectionId)
+      : bound.length
+        ? selectableCandidates.filter((c) => bound.includes(c.id))
+        : savedCandidates
     if (connectionId && !choices.length)
       throw new HttpError(400, `Choose a ${label} account configured for this host.`)
     if (requestedOrigin && !requestedOrigin.forge && target.provider !== 'github' && !connectionId)

@@ -26,9 +26,8 @@ export function workspacePatches(before: Workspace, after: Workspace): Workspace
       const changes: WorkspacePatch['changes'] = {}
       for (const key of new Set([...Object.keys(record), ...Object.keys(old)]))
         if (
-          // Project selection responses include this runtime-owned notice. Adopting
-          // the response must not echo it back as a user edit before sync arrives.
-          !(collection === 'tasks' && key === 'autoProjectFallback') &&
+          // Runtime-owned fields must not be echoed back as client workspace edits.
+          !(collection === 'tasks' && (key === 'autoProjectFallback' || key === 'captain')) &&
           record[key] !== old[key] &&
           JSON.stringify(record[key]) !== JSON.stringify(old[key])
         )
