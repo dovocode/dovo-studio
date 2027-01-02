@@ -87,11 +87,8 @@ import { ThreadGroupMenu } from './thread-group-menu'
 import { useThreadJump } from './use-thread-jump'
 import { buildThreadTree, threadDescendants } from './thread-tree'
 import { useCommittedCallback } from '../detail/use-committed-callback'
-import {
-  captainAttachSupported,
-  captainsSupported,
-  startCaptainWatchingThreads,
-} from '../captains/captain-actions'
+import { captainAttachSupported, captainsSupported } from '../captains/captain-actions'
+import { startCaptainWatchingThreads } from '../captains/start-captain-watching'
 // Below this, every open row renders; above it, rows mount near the viewport.
 const windowedRowCount = 80
 const selectionActions = [

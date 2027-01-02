@@ -72,7 +72,7 @@ import {
   Undo2,
 } from 'lucide-react'
 import { CaptainContextMenuItems } from '../captains/captain-context-menu-items'
-import { useToggleCaptainMode } from '../captains/captain-actions'
+import { useToggleCaptainMode } from '../captains/use-toggle-captain-mode'
 import { isCaptain } from '@dovo/protocol'
 import type { TaskOwner } from '../list/task-collection'
 import { archiveTerminalWarning } from '../list/running-terminals'

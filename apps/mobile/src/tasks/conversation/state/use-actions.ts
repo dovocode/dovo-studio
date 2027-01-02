@@ -1049,7 +1049,9 @@ export function useConversationActions(task: Task, visible = true, historyLoaded
               }
             : undefined
         const hosted =
-          runtimeRef.current.snapshot?.workspace.tasks.some((item) => item.id === task.id) === true
+          pendingCaptainStart !== undefined &&
+          runtimeRef.current.snapshot?.workspace?.tasks?.some((item) => item.id === task.id) ===
+            true
         if (pendingCaptainStart && hosted) {
           yield* callEffect(
             '/api/tasks/captain',

@@ -54,10 +54,10 @@ import {
   setCaptainPeerGrant,
   toCaptainCrewSources,
   updateCaptainCrew,
-  useToggleCaptainMode,
   wakeCaptain,
   type CaptainPeerInfo,
 } from './captain-actions'
+import { useToggleCaptainMode } from './use-toggle-captain-mode'
 import { CaptainDecisionList } from './captain-decision-list'
 
 const NONE_VALUE = '__none__'

@@ -59,7 +59,7 @@ export function CaptainHeaderBadges({
     }
     const items: Array<{ key: string; captain: Task; source: TaskSource }> = []
     for (const source of sources) {
-      for (const candidate of source.workspace.tasks) {
+      for (const candidate of source.workspace?.tasks ?? []) {
         if (!isCaptain(candidate) || candidate.archivedAt) continue
         if ((candidate.captain?.attached ?? []).some((item) => sameCaptainCrewRef(item, ref))) {
           items.push({

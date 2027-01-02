@@ -224,10 +224,14 @@ export const GestureDetector=({gesture,children})=>{const state=useRef(null);if(
     ['../conversation/components/plan-approval', 'PlanApproval'],
     ['../detail/approvals', 'TaskApprovals'],
     ['../detail/task-questions', 'TaskQuestions'],
-    ['../detail/task-secure-inputs', 'TaskSecureInputs'],
     ['../detail/harness-settings', 'HarnessSettings'],
     ['./car-composer', 'CarComposer'],
   ].map(([path, name]) => ({ path, importer: mobile, contents: `export const ${name}=()=>null;` })),
+  {
+    path: '../detail/task-secure-inputs',
+    importer: mobile,
+    contents: 'export const TaskSecureInputs=()=>null;export const SecureInputCard=()=>null;',
+  },
   {
     path: '../../agents/access-mode-list',
     importer: mobile,

@@ -11,8 +11,8 @@ import {
   canonicalRuntimeIdForSource,
   captainAttachSupported,
   updateCaptainCrew,
-  useToggleCaptainMode,
 } from './captain-actions'
+import { useToggleCaptainMode } from './use-toggle-captain-mode'
 
 /** Context/dropdown menu actions for making/demoting a Captain and watching any thread in a Captain. */
 export function CaptainContextMenuItems({
@@ -75,7 +75,7 @@ export function CaptainContextMenuItems({
     for (const source of sources) {
       if (!source.online || !captainAttachSupported(source.snapshot)) continue
       const sourceRuntimeId = canonicalRuntimeIdForSource(source)
-      for (const candidate of source.workspace.tasks) {
+      for (const candidate of source.workspace?.tasks ?? []) {
         if (!isCaptain(candidate) || candidate.archivedAt || candidate.replica) continue
         if (sourceRuntimeId === targetRef.runtimeId && candidate.id === task.id) continue
         const attached = (candidate.captain?.attached ?? []).some((ref) =>

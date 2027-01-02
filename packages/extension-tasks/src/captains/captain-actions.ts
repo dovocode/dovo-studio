@@ -1,14 +1,11 @@
-import { useCallback, useState } from 'react'
 import { Schema } from 'effect'
 import {
   captainMigrateBotResultSchema,
   captainPeerGrantResultSchema,
   captainResultSchema,
   captainWakeResultSchema,
-  isCaptain,
   mutableArray,
   mutableStruct,
-  workspacePatchResultSchema,
   type CaptainCrewRefInput,
   type CaptainCrewSource,
   type CaptainResult,
@@ -17,16 +14,8 @@ import {
   type RuntimeSnapshot,
   type Task,
 } from '@dovo/protocol'
-import {
-  createTask,
-  resolveTaskDefaults,
-  useStudioHost,
-  useToast,
-  type WorkspaceContextValue,
-} from '@dovo/studio-core'
-import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import type { TaskEntry, TaskSource } from '../list/task-collection'
-import { taskActionClient } from '../list/task-row-actions'
+import type { useStudioHost, WorkspaceContextValue } from '@dovo/studio-core'
+import type { TaskSource } from '../list/task-collection'
 
 export const captainPeerListSchema = mutableStruct({
   ok: Schema.Literal(true),
@@ -186,118 +175,4 @@ export function openCaptainThread(
     threadId: target.threadId,
     title: target.title,
   })
-}
-
-/** Toggle Captain mode with an immediate reversible Undo toast. Works mid-run. */
-export function useToggleCaptainMode(
-  task: Task,
-  client: CaptainRequestClient,
-  onError?: (message: string) => void,
-) {
-  const uiText = useInterfaceText()
-  const toast = useToast()
-  const [busy, setBusy] = useState(false)
-
-  const toggle = useCallback(async () => {
-    if (busy) return
-    const nextEnabled = !isCaptain(task)
-    setBusy(true)
-    onError?.('')
-    try {
-      const updated = await setCaptainMode(client, {
-        taskId: task.id,
-        enabled: nextEnabled,
-        expectedRevision: task.captain?.revision,
-      })
-      toast.notify({
-        title: nextEnabled ? uiText('Thread is now a Captain') : uiText('Captain mode turned off'),
-        description: nextEnabled
-          ? uiText('Rules and watched threads are ready in the Crew panel.')
-          : uiText('Rules and watched threads stay saved if you turn it back on.'),
-        durationMs: 8000,
-        action: {
-          label: uiText('Undo'),
-          onClick: () => {
-            void setCaptainMode(client, {
-              taskId: task.id,
-              enabled: !nextEnabled,
-              expectedRevision: updated.revision,
-            }).catch((cause) => {
-              onError?.(cause instanceof Error ? cause.message : String(cause))
-            })
-          },
-        },
-      })
-    } catch (cause) {
-      onError?.(cause instanceof Error ? cause.message : String(cause))
-    } finally {
-      setBusy(false)
-    }
-  }, [busy, task, client, onError, toast, uiText])
-
-  return { busy, toggle }
-}
-
-/** Create a new Captain on the active computer watching all selected threads. */
-export async function startCaptainWatchingThreads(input: {
-  store: Pick<
-    WorkspaceContextValue,
-    | 'activeRuntimeId'
-    | 'connection'
-    | 'previewTask'
-    | 'runtimeRegistry'
-    | 'request'
-    | 'readRuntime'
-    | 'refreshRuntime'
-    | 'refreshRuntimes'
-  >
-  activeSource: TaskSource
-  entries: readonly TaskEntry[]
-  host: Pick<ReturnType<typeof useStudioHost>, 'navigate'>
-}): Promise<string> {
-  const { store, activeSource, entries, host } = input
-  const eligible = entries.filter(({ task }) => !task.bot && !task.replica && !task.archivedAt)
-  const localRepo =
-    activeSource.workspace.repositories.find(
-      (repo) => repo.id === eligible[0]?.task.repositoryId && repo.kind !== 'scratch',
-    ) ??
-    activeSource.workspace.repositories.find((repo) => repo.kind !== 'scratch' && !repo.archived) ??
-    activeSource.workspace.repositories[0]
-  const title =
-    eligible.length === 1
-      ? `Captain: ${eligible[0]!.task.title}`.slice(0, 80)
-      : `Captain (${eligible.length} threads)`
-  const draft = createTask({
-    title,
-    objective: '',
-    agentId: '',
-    ...resolveTaskDefaults(activeSource.snapshot?.defaults, localRepo),
-    repositoryId: localRepo?.id ?? '',
-  })
-  const client = taskActionClient(store, activeSource)
-  await client.request(
-    '/api/workspace',
-    { collection: 'tasks', record: draft },
-    workspacePatchResultSchema,
-    'PATCH',
-  )
-  let revision: string | undefined
-  const enabled = await setCaptainMode(client, {
-    taskId: draft.id,
-    enabled: true,
-  })
-  revision = enabled.revision
-  for (const entry of eligible) {
-    const runtimeId = canonicalRuntimeIdForSource(entry.source)
-    const attached = await updateCaptainCrew(client, {
-      taskId: draft.id,
-      expectedRevision: revision,
-      action: 'attach',
-      ref: { runtimeId, threadId: entry.task.id },
-    })
-    revision = attached.revision
-  }
-  await client.refresh().catch(() => undefined)
-  host.navigate({ viewId: 'tasks', entityId: draft.id })
-  return draft.id
 }
