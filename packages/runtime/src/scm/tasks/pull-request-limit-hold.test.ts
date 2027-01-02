@@ -64,7 +64,7 @@ async function setup() {
   const f = await fixture()
   cleanups.push(f.cleanup)
   const options = {
-    databasePath: join(f.directory, 'runtime.sqlite'),
+    databasePath: join(f.directory, '.git', 'runtime.sqlite'),
     ownerToken: 'pr-limit-hold-owner-token-at-least-32-characters',
     port: 0,
   }

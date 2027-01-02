@@ -654,6 +654,7 @@ return <div>{h.task.messages.map(message=><div data-pending-message={message.id}
                 // Quota controls have a separate desktop/mobile retry suite.
                 'quota-resume-notice': 'QuotaResumeNotice',
                 'spend-pause-notice': 'SpendPauseNotice',
+                'decision-deck-pause-notice': 'DecisionDeckPauseNotice',
                 'link-subthreads-dialog': 'LinkSubthreadsDialog',
                 'leapfrog-controls': 'LeapfrogControls',
                 'thread-move-notices': 'ThreadMoveNotices',

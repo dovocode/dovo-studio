@@ -625,6 +625,7 @@ async function checkSteerScroll(browser, css) {
     './active-subagents-strip': 'export const ActiveSubagentsStrip=()=>null;',
     './machine-handoff-notice': 'export const MachineHandoffNotice=()=>null;',
     './spend-pause-notice': 'export const SpendPauseNotice=()=>null;',
+    './decision-deck-pause-notice': 'export const DecisionDeckPauseNotice=()=>null;',
     './quota-resume-notice': 'export const QuotaResumeNotice=()=>null;',
     '../chat/thread/preparation-progress': 'export const PreparationProgress=()=>null;',
     './task-activity':
@@ -903,6 +904,7 @@ async function checkSendFollowAndHistoryRetention(browser, css) {
     './active-subagents-strip': 'export const ActiveSubagentsStrip=()=>null;',
     './machine-handoff-notice': 'export const MachineHandoffNotice=()=>null;',
     './spend-pause-notice': 'export const SpendPauseNotice=()=>null;',
+    './decision-deck-pause-notice': 'export const DecisionDeckPauseNotice=()=>null;',
     './quota-resume-notice': 'export const QuotaResumeNotice=()=>null;',
     '../chat/thread/preparation-progress': 'export const PreparationProgress=()=>null;',
     './task-activity':
